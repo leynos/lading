@@ -57,6 +57,9 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   dry runs][execplan-bump-documentation-diff] - delivered plan for the opt-in
   `--diff` flag that closes issue #373.
 
+- [Record adapter compatibility policy](execplans/5-1-5-record-adapter-compatibility-policy.md)
+  - draft plan for roadmap 5.1.5, targeting cuprum beta2.
+
 ## Decision records
 
 - [ADR-003: Use multi-stage Python linting][adr-003] - accepted linting policy
