@@ -97,6 +97,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 - [ADR-014: Show documentation rewrite diffs during bump dry
   runs][adr-014] - accepted design for the opt-in `--diff` flag, exact
   documentation previews, deterministic rendering, and the deferred JSON format.
+- [ADR-015: Preserve the command runner contract in the cuprum
+  adapter][adr-015] - accepted policy for the tuple and failure boundary,
+  exact environment replacement, exact-executable authorization, and
+  text-first relay behind `CommandRunner`.
 
 ## Reference documents
 
@@ -136,5 +140,6 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-013]: adrs/adr-0013-check-live-publish-registry-credentials.md
 [adr-014]: adrs/adr-0014-show-documentation-rewrite-diffs.md
 [execplan-bump-documentation-diff]: execplans/issue-373-bump-show-what-dry-run-would-change-in-documentation-not-just-which-files.md
+[adr-015]: adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md
