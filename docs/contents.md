@@ -93,6 +93,11 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   before mutation][adr-012] - accepted policy for canonical-root lexical
   checks, component-wise confinement, read-only `--no-deps` discovery, and
   prepare-then-commit.
+- [ADR-012: Verify archives against caller-supplied digests before
+  upload][adr-012-digests] - accepted design for `lading publish
+  --expect-digests`: validation before staging, three comparison points,
+  locked builds, and the crates.io-only scope.
+
 - [ADR-013: Check live publish registry credentials before the
   pre-flight][adr-013] - accepted policy for the pure credential resolver,
   provider deferral, conservative failure, bounded metric labels, and the
@@ -140,6 +145,8 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-010]: adrs/adr-0010-adopt-nose-duplication-gate.md
 [adr-011]: adrs/adr-0011-cyclopts-4-cli-result-and-diagnostic-boundary.md
 [adr-012]: adrs/adr-0012-confine-bump-write-targets.md
+[adr-012-digests]: adrs/adr-0012-verify-archives-against-expected-digests.md
+
 [adr-013]: adrs/adr-0013-check-live-publish-registry-credentials.md
 [adr-014]: adrs/adr-0014-show-documentation-rewrite-diffs.md
 [execplan-bump-documentation-diff]: execplans/issue-373-bump-show-what-dry-run-would-change-in-documentation-not-just-which-files.md
