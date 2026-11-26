@@ -1,229 +1,94 @@
-"""Merge Cargo configuration and predict the credential source Cargo uses.
+r"""Find the registry Cargo will publish to by default.
 
-This is the policy half of the Cargo credential reader. It merges the layers
-that :mod:`lading.commands.publish_cargo_files` discovers, resolves the
-default registry and provider chain, and answers whether an environment
-variable, a credentials file, or a configuration file holds a token.
+``lading publish --expect-digests`` can only compare against crates.io, so it
+must refuse a run whose effective default registry is anything else. Cargo
+decides that default from its environment and configuration files; this module
+follows the documented order so the refusal comes before anything is staged,
+rather than leaving ``--registry crates-io`` to override the configuration
+silently:
 
-The module never retains a token value. Every query returns a boolean or a
-provider identifier, so callers cannot log or retain a secret. The documented
-Cargo rules reproduced here are:
+1. the ``CARGO_REGISTRY_DEFAULT`` environment variable;
+2. ``.cargo/config.toml`` (or the legacy ``.cargo/config``) in the workspace
+   root, then in each ancestor directory, nearest first;
+3. ``config.toml`` (or ``config``) in the Cargo home directory.
 
-- Environment variables override configuration files.
-- Deeper configuration directories take precedence; the Cargo home is the
-  lowest priority. Arrays join in increasing precedence order.
-- ``CARGO_REGISTRY_DEFAULT`` outranks ``registry.default``.
-
-Provider precedence and alias resolution live in
-:mod:`lading.commands.publish_cargo_providers`.
+The environment value and the Cargo home are passed in, resolved once by the
+command-line entry point, so nothing here reads ambient state.
 
 Examples
 --------
-```python
-from pathlib import Path
-
-from lading.commands.publish_cargo_config import discover_cargo_configuration
-
-configuration = discover_cargo_configuration(Path("."), Path.home() / ".cargo")
-configuration.default_registry is None
-```
+>>> import tempfile
+>>> from pathlib import Path
+>>> with tempfile.TemporaryDirectory() as directory:
+...     root = Path(directory) / "ws"
+...     (root / ".cargo").mkdir(parents=True)
+...     _ = (root / ".cargo" / "config.toml").write_text(
+...         '[registry]\ndefault = "internal"\n', encoding="utf-8"
+...     )
+...     effective_default_registry(root, cargo_home=None, env_default=None)
+'internal'
 """
 
 import collections.abc as cabc
-import dataclasses as dc
+import tomllib
 from pathlib import Path
 
-from lading.commands.publish_cargo_files import (
-    CargoConfigLayer,
-    ConfigurationSearch,
-    CredentialFile,
-    ProviderSpec,
-    read_configuration_layers,
-)
-from lading.commands.publish_cargo_providers import (
-    BUILT_IN_PROVIDERS as BUILT_IN_PROVIDERS,
-)
-from lading.commands.publish_cargo_providers import (
-    CARGO_PLAINTEXT_PROVIDER as CARGO_PLAINTEXT_PROVIDER,
-)
-from lading.commands.publish_cargo_providers import (
-    CRATES_IO_REGISTRY as CRATES_IO_REGISTRY,
-)
-from lading.commands.publish_cargo_providers import (
-    DEFAULT_REGISTRY as DEFAULT_REGISTRY,
-)
-from lading.commands.publish_cargo_providers import (
-    credential_alias_variable as credential_alias_variable,
-)
-from lading.commands.publish_cargo_providers import (
-    provider_identifier as provider_identifier,
-)
-from lading.commands.publish_cargo_providers import (
-    registry_provider_variable as registry_provider_variable,
-)
-from lading.commands.publish_cargo_providers import (
-    registry_token_variable as registry_token_variable,
-)
-from lading.commands.publish_cargo_providers import (
-    resolve_provider_chain as resolve_provider_chain,
-)
+from lading.commands.publish_errors import ExpectedDigestsError
+
+_CONFIG_NAMES = ("config.toml", "config")
 
 
-@dc.dataclass(frozen=True, slots=True)
-class CargoConfiguration:
-    """The merged credential-relevant Cargo configuration.
-
-    Attributes
-    ----------
-    layers : tuple[CargoConfigLayer, ...]
-        Parsed files in increasing precedence order: the Cargo home first, the
-        outermost ancestor next, and the workspace root last.
-    default_registry : str | None
-        Effective ``registry.default`` before environment overrides.
-    global_providers : tuple[ProviderSpec, ...] | None
-        Merged ``registry.global-credential-providers``; ``None`` when no layer
-        configured the key.
-    crates_io_provider : ProviderSpec | None
-        Effective ``registry.credential-provider``.
-    registry_providers : cabc.Mapping[str, ProviderSpec]
-        Effective per-registry credential providers.
-    crates_io_token_present : bool
-        Whether any layer configured a non-empty ``registry.token``.
-    registry_tokens : frozenset[str]
-        Registry names for which any layer configured a non-empty token.
-    credential_aliases : cabc.Mapping[str, ProviderSpec]
-        Effective credential provider aliases.
-    registry_indexes : cabc.Mapping[str, str]
-        Effective ``registries.<name>.index`` URL per registry. Cargo resolves
-        a registry's credential name by this URL.
-    """
-
-    layers: tuple[CargoConfigLayer, ...]
-    default_registry: str | None
-    global_providers: tuple[ProviderSpec, ...] | None
-    crates_io_provider: ProviderSpec | None
-    registry_providers: cabc.Mapping[str, ProviderSpec]
-    crates_io_token_present: bool
-    registry_tokens: frozenset[str]
-    credential_aliases: cabc.Mapping[str, ProviderSpec]
-    registry_indexes: cabc.Mapping[str, str]
+def _candidate_files(workspace_root: Path, cargo_home: Path | None) -> list[Path]:
+    """Return Cargo's config files for ``workspace_root``, highest precedence first."""
+    directories = [workspace_root, *workspace_root.parents]
+    locations = [directory / ".cargo" for directory in directories]
+    if cargo_home is not None:
+        locations.append(cargo_home)
+    return [location / name for location in locations for name in _CONFIG_NAMES]
 
 
-def discover_cargo_configuration(
-    workspace_root: Path,
-    cargo_home: Path,
-    *,
-    options: ConfigurationSearch | None = None,
-) -> CargoConfiguration:
-    """Return the merged Cargo configuration one publish would read.
+def _default_from(config_file: Path) -> str | None:
+    """Return the ``[registry] default`` ``config_file`` sets, if any."""
+    try:
+        document = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        message = f"Cannot read Cargo configuration {config_file}: {exc}"
+        raise ExpectedDigestsError(message) from exc
+    registry = document.get("registry")
+    default = registry.get("default") if isinstance(registry, cabc.Mapping) else None
+    return default if isinstance(default, str) else None
+
+
+def effective_default_registry(
+    workspace_root: Path, *, cargo_home: Path | None, env_default: str | None
+) -> str | None:
+    """Return the default registry Cargo would publish to, or ``None``.
 
     Parameters
     ----------
     workspace_root : Path
-        Root directory of the workspace being published.
-    cargo_home : Path
-        Effective Cargo home directory.
-    options : ConfigurationSearch | None, optional
-        The staged context: the publishable crate's directory, the staging
-        parent, and the staging exclusion patterns.
+        The workspace root; it and its ancestors are searched for
+        ``.cargo/config.toml``.
+    cargo_home : Path | None
+        The Cargo home directory, searched last, or ``None`` to skip it.
+    env_default : str | None
+        The value of ``CARGO_REGISTRY_DEFAULT``, which takes precedence.
 
     Returns
     -------
-    CargoConfiguration
-        Merged credential-relevant settings in Cargo's precedence order.
-    """
-    return _merge_layers(
-        read_configuration_layers(workspace_root, cargo_home, options=options)
-    )
+    str | None
+        The registry name, or ``None`` when nothing configures one, which
+        means crates.io.
 
-
-def effective_default_registry(
-    configuration: CargoConfiguration, environ: cabc.Mapping[str, str]
-) -> str:
-    """Return the registry Cargo selects when no ``--registry`` is passed.
-
-    Parameters
-    ----------
-    configuration : CargoConfiguration
-        Merged Cargo configuration.
-    environ : cabc.Mapping[str, str]
-        Environment Cargo commands will inherit.
-
-    Returns
-    -------
-    str
-        ``CARGO_REGISTRY_DEFAULT`` when set, then ``registry.default``, then
-        ``crates-io``.
-
-    Examples
-    --------
-    >>> from pathlib import Path
-    >>> configuration = discover_cargo_configuration(
-    ...     Path("/nonexistent/workspace"), Path("/nonexistent/cargo-home")
-    ... )
-    >>> effective_default_registry(
-    ...     configuration, {"CARGO_REGISTRY_DEFAULT": "internal"}
-    ... )
-    'internal'
-    """
-    override = environ.get("CARGO_REGISTRY_DEFAULT")
-    if override:
-        return override
-    return configuration.default_registry or DEFAULT_REGISTRY
-
-
-def _merge_layers(layers: tuple[CargoConfigLayer, ...]) -> CargoConfiguration:
-    """Merge configuration layers in increasing precedence order."""
-    default_registry: str | None = None
-    global_providers: tuple[ProviderSpec, ...] | None = None
-    crates_io_provider: ProviderSpec | None = None
-    crates_io_token = False
-    providers: dict[str, ProviderSpec] = {}
-    aliases: dict[str, ProviderSpec] = {}
-    indexes: dict[str, str] = {}
-    tokens: set[str] = set()
-    for layer in layers:
-        default_registry = _prefer(layer.default_registry, default_registry)
-        crates_io_provider = _prefer(layer.crates_io_provider, crates_io_provider)
-        if layer.global_providers is not None:
-            previous = global_providers or ()
-            global_providers = (*previous, *layer.global_providers)
-        providers.update(layer.registry_providers)
-        aliases.update(layer.credential_aliases)
-        indexes.update(layer.registry_indexes)
-        tokens.update(layer.registry_tokens)
-        crates_io_token = crates_io_token or layer.crates_io_token_present
-    return CargoConfiguration(
-        layers=layers,
-        default_registry=default_registry,
-        global_providers=global_providers or None,
-        crates_io_provider=crates_io_provider,
-        registry_providers=providers,
-        crates_io_token_present=crates_io_token,
-        registry_tokens=frozenset(tokens),
-        credential_aliases=aliases,
-        registry_indexes=indexes,
-    )
-
-
-def _prefer[T](candidate: T | None, current: T | None) -> T | None:
-    """Return ``candidate`` when set, otherwise ``current``."""
-    return current if candidate is None else candidate
-
-
-__all__ = [
-    "BUILT_IN_PROVIDERS",
-    "CARGO_PLAINTEXT_PROVIDER",
-    "CRATES_IO_REGISTRY",
-    "DEFAULT_REGISTRY",
-    "CargoConfigLayer",
-    "CargoConfiguration",
-    "CredentialFile",
-    "credential_alias_variable",
-    "discover_cargo_configuration",
-    "effective_default_registry",
-    "provider_identifier",
-    "registry_provider_variable",
-    "registry_token_variable",
-    "resolve_provider_chain",
-]
+    Raises
+    ------
+    ExpectedDigestsError
+        If a Cargo configuration file that exists cannot be read or parsed;
+        Cargo would fail on it too, and guessing past it could hide a registry.
+    """  # ruff: ignore[docstring-extraneous-exception] -- raised by _default_from
+    if env_default:
+        return env_default
+    for config_file in _candidate_files(workspace_root, cargo_home):
+        if config_file.is_file() and (default := _default_from(config_file)):
+            return default
+    return None
