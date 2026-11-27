@@ -665,6 +665,9 @@ reason = "Independent frozen value objects with different domains: Cargo credent
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/bump_commands.py::_composed_version", "lading/commands/bump_commands.py::_is_rewritable"]
 reason = "The predicate decides whether a value is safe to compose; the composer applies the target version and compares the result. Keeping them separate leaves the safety rule independently testable, and an extraction would merge policy with transformation."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/publish_failures.py", "lading/commands/bump_pipeline.py"]
+reason = "Type-checking import blocks, each listing the types that module alone needs in the conventional grouped order. The publish failure handlers and the bump pipeline share no behaviour; merging their blocks would create a shared typing module that couples publish and bump, which is the cross-layer coupling these blocks exist to avoid."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"
