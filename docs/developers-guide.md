@@ -1687,7 +1687,7 @@ The adapter owns:
   `lstat` and `stat.S_ISLNK` instead of `Path.is_symlink`, which reports every
   `OSError` as `False`. A genuinely unreadable workspace therefore raises
   `StageExcludeInspectionError`, a `PublishPreparationError` subclass that
-  `_stage` counts apart from a refused pattern.
+  `_recorded_stage` counts apart from a refused pattern.
 
 Spelling rules are shared by both entry routes. `publish.stage_exclude` can
 come from `lading.toml` or from a direct call to the public staging functions,
