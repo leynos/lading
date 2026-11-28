@@ -72,6 +72,7 @@ pytest_plugins = (
     "tests.e2e.steps.test_e2e_steps",
     "tests.e2e.steps.test_e2e_dirty_steps",
     "tests.e2e.steps.test_e2e_publish_steps",
+    "tests.bdd.steps.test_bump_docs_steps",
 )
 
 

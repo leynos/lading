@@ -53,6 +53,9 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   - plan for resolving Cargo registry credentials before the live publish
   pre-flight, reporting the source and effective `CARGO_HOME`, and hinting
   after a late missing-token failure.
+- [Show documentation rewrite diffs for `lading bump`
+  dry runs][execplan-bump-documentation-diff] - delivered plan for the opt-in
+  `--diff` flag that closes issue #373.
 
 ## Decision records
 
@@ -88,6 +91,9 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   pre-flight][adr-013] - accepted policy for the pure credential resolver,
   provider deferral, conservative failure, bounded metric labels, and the
   staging-parent and relative-`CARGO_HOME` limitations.
+- [ADR-014: Show documentation rewrite diffs during bump dry
+  runs][adr-014] - accepted design for the opt-in `--diff` flag, exact
+  documentation previews, deterministic rendering, and the deferred JSON format.
 
 ## Reference documents
 
@@ -125,5 +131,7 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-011]: adrs/adr-0011-cyclopts-4-cli-result-and-diagnostic-boundary.md
 [adr-012]: adrs/adr-0012-confine-bump-write-targets.md
 [adr-013]: adrs/adr-0013-check-live-publish-registry-credentials.md
+[adr-014]: adrs/adr-0014-show-documentation-rewrite-diffs.md
+[execplan-bump-documentation-diff]: execplans/issue-373-bump-show-what-dry-run-would-change-in-documentation-not-just-which-files.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md
