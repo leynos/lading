@@ -296,6 +296,11 @@ increase. Any further threshold breach requires escalation.
   with them, and skipping the superseded BDD helper-extraction commit because
   upstream had already extracted those steps. Full gates pass: 2090 tests, 115
   snapshots; hosted checks pass on the second-rebase head.
+- [x] (2026-11-29) The second-rebase formal review completed on `a9fd7e01`
+  with no inline findings and 13 passing pre-merge checks. Its User-Facing
+  Documentation warning asked for the dependency identity rule in
+  `docs/v0-4-0-migration-guide.md`; section 6 now states the rule, the location
+  scope, and the unusable-`package` skip.
 - [ ] Reply in the review thread, request approval, and merge PR #422 once it
   reaches equilibrium.
 
@@ -589,3 +594,5 @@ issue's expected behaviour and the section scope.
 - 2026-11-28: Recorded the second rebase onto `6768763c`: updated the target,
   file breakdown, module sizes, mutation trace, and verification evidence, and
   recorded the helper-split integration and the superseded BDD commit.
+- 2026-11-29: Recorded the second-rebase formal review and updated the 0.4.0
+  migration guide with the dependency identity rule.
