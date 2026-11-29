@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 
 from lading.commands.publish_errors import ArchiveUnavailableError
-from lading.commands.publish_target_dir import CargoTargetLocator
+from lading.commands.publish_target_dir import (
+    CargoOutputDirectories,
+    CargoTargetLocator,
+    fresh_archive_path,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -47,8 +51,12 @@ def test_each_crate_root_is_asked_once_and_remembered() -> None:
     again = locator(Path("/ws/alpha"))
     other = locator(Path("/ws/beta"))
 
-    assert first == again == Path("/targets/alpha"), "the same root gives one answer"
-    assert other == Path("/targets/beta"), "another root has its own target"
+    assert (
+        first
+        == again
+        == CargoOutputDirectories(Path("/targets/alpha"), Path("/targets/alpha"))
+    ), "the same root gives one answer, and absent build_directory falls back to target"
+    assert other.target == Path("/targets/beta"), "another root has its own target"
     assert cargo.cwds == [Path("/ws/alpha"), Path("/ws/beta")], "one call per root"
 
 
@@ -63,3 +71,18 @@ def test_unusable_cargo_metadata_is_reported(stdout: str) -> None:
 
     with pytest.raises(ArchiveUnavailableError, match="target directory"):
         locator(Path("/ws/alpha"))
+
+
+def test_multiple_fresh_publish_candidates_are_ambiguous(tmp_path: Path) -> None:
+    """Fresh files in both layouts cannot establish which one Cargo sent."""
+    directories = CargoOutputDirectories(
+        tmp_path / "artifacts", tmp_path / "intermediates"
+    )
+    paths = directories.archive_paths("alpha-0.1.0.crate", publishing=True)
+    before = tuple((path, None) for path in paths)
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"test archive")
+
+    with pytest.raises(ArchiveUnavailableError, match="multiple possible archives"):
+        fresh_archive_path(before)

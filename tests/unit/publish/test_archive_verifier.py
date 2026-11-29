@@ -17,6 +17,7 @@ from lading.commands.publish_errors import (
     ArchiveUnavailableError,
 )
 from lading.commands.publish_registry import PublishedArchiveUnavailableError
+from lading.commands.publish_target_dir import CargoOutputDirectories
 from lading.utils import metrics
 from tests.helpers.publish_digests import (
     OTHER_ARCHIVE,
@@ -136,7 +137,7 @@ def _injected(
     expected = ExpectedDigests("d", {"alpha-0.1.0.crate": digest(PLAIN_ARCHIVE)})
     verifier = ArchiveVerifier(
         expected,
-        lambda root: root / "target",
+        lambda root: CargoOutputDirectories(root / "target", root / "target"),
         lambda name, version: published,
         observer,
     )

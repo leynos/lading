@@ -33,7 +33,7 @@ if typ.TYPE_CHECKING:
     from lading.commands.publish_execution import _TimedCargoResult
     from lading.commands.publish_plan import PublishPlan
     from lading.commands.publish_staging_types import PublishPreparation
-    from lading.commands.publish_target_dir import ArchiveStamp
+    from lading.commands.publish_target_dir import ArchiveSnapshot
     from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
@@ -150,7 +150,7 @@ def _package_crate(
     previous = (
         None
         if options.verifier is None
-        else options.verifier.snapshot_archive(crate, crate_root)
+        else options.verifier.snapshot_archive(crate, crate_root, PACKAGED)
     )
     LOGGER.info("Running cargo package for crate %s (%s)", crate.name, position)
     result = _run_recorded_cargo(
@@ -206,7 +206,9 @@ def _publish_crate(
     previous = (
         None
         if options.verifier is None
-        else options.verifier.snapshot_archive(crate, crate_root)
+        else options.verifier.snapshot_archive(
+            crate, crate_root, UPLOADED if options.live else DRY_RUN_PUBLISH
+        )
     )
     LOGGER.info(
         "Running cargo publish%s for crate %s (%s)",
@@ -227,7 +229,7 @@ def _handle_publish_result(
     result: _TimedCargoResult,
     *,
     state: _PublicationPipelineState,
-    previous: ArchiveStamp | None,
+    previous: ArchiveSnapshot | None,
 ) -> None:
     """Handle a completed ``cargo publish`` invocation."""
     options = state.options

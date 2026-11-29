@@ -61,3 +61,20 @@ def test_each_phase_requires_a_new_archive(
     assert digest_rig.cargo.crates_run("publish") == expected_publish, (
         "the pipeline must stop at the unchecked archive"
     )
+
+
+@pytest.mark.parametrize("use_scratch", [True, False], ids=["current", "historical"])
+def test_publish_reads_the_archive_in_cargos_separate_build_directory(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch, *, use_scratch: bool
+) -> None:
+    """Review both observed Cargo layouts independently of the package copy."""
+    digest_rig.cargo.build_name = "compile-output"
+    digest_rig.cargo.publish_in_scratch = use_scratch
+
+    result = digest_rig.run(
+        monkeypatch, expect_digests=digest_rig.digests_file(), cleanup=False
+    )
+
+    assert "alpha 0.1.0: verified (dry-run publish archive matches)" in result, (
+        "the dry-run must check the bytes in the reported build directory"
+    )

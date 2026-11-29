@@ -23,11 +23,6 @@ The publish pipeline calls it at these points in a crate's life:
 4. :meth:`~ArchiveVerifier.confirm_already_published` when Cargo reports a
    version the earlier check missed.
 
-Each crate ends with one outcome; a crate whose archive cannot be reached
-ends as unavailable, recorded before the error propagates. Digests, crate
-names and paths are the only things recorded; lading never reads a registry
-credential here.
-
 Examples
 --------
 >>> PACKAGED.matches_detail
@@ -58,11 +53,18 @@ from lading.commands.publish_errors import (
     PublishPreflightError,
     UploadedArchiveMismatchError,
 )
-from lading.commands.publish_target_dir import CargoTargetLocator, archive_stamp
+from lading.commands.publish_target_dir import (
+    CargoTargetLocator,
+    archive_stamp,
+    fresh_archive_path,
+)
 
 if typ.TYPE_CHECKING:
     from lading.commands.publish_registry import PublishedDigestFetcher
-    from lading.commands.publish_target_dir import ArchiveStamp
+    from lading.commands.publish_target_dir import (
+        ArchiveSnapshot,
+        CargoOutputDirectories,
+    )
     from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
@@ -137,8 +139,8 @@ class ArchiveVerifier:
     ----------
     expected : ExpectedDigests
         The validated digests, covering exactly the planned crates.
-    locate_target : Callable[[Path], Path]
-        Returns the Cargo target directory for a crate root.
+    locate_target : Callable[[Path], CargoOutputDirectories]
+        Returns Cargo's target and build directories for a crate root.
     fetch : PublishedDigestFetcher
         Reports the digest of an already-published archive.
     observer : ArchiveObserver
@@ -146,7 +148,7 @@ class ArchiveVerifier:
     """
 
     expected: ExpectedDigests
-    locate_target: cabc.Callable[[Path], Path]
+    locate_target: cabc.Callable[[Path], CargoOutputDirectories]
     fetch: PublishedDigestFetcher
     observer: ArchiveObserver
     _outcomes: dict[str, CrateOutcome] = dc.field(default_factory=dict, init=False)
@@ -159,54 +161,48 @@ class ArchiveVerifier:
         self._outcomes[crate.name] = decided
         self.observer.outcome_decided(decided)
 
-    def _archive_path(self, crate: WorkspaceCrate, crate_root: Path) -> Path:
-        """Find the archive path in the target directory Cargo reports."""
-        return (
-            self.locate_target(crate_root) / "package" / crate_archive_filename(crate)
+    def _archive_paths(
+        self, crate: WorkspaceCrate, crate_root: Path, phase: ArchivePhase
+    ) -> tuple[Path, ...]:
+        """Locate Cargo's candidate archive paths for the given subcommand."""
+        directories = self.locate_target(crate_root)
+        return directories.archive_paths(
+            crate_archive_filename(crate), publishing=phase is not PACKAGED
         )
 
     def snapshot_archive(
-        self, crate: WorkspaceCrate, crate_root: Path
-    ) -> ArchiveStamp | None:
-        """Remember any archive at Cargo's output path before running Cargo.
+        self, crate: WorkspaceCrate, crate_root: Path, phase: ArchivePhase
+    ) -> ArchiveSnapshot:
+        """Remember Cargo's possible output files before running the command.
 
         Returns
         -------
-        ArchiveStamp | None
-            An existing file's identity and change times, or ``None`` if absent.
+        ArchiveSnapshot
+            Candidate paths and previous file identities and change times.
 
         Raises
         ------
         ArchiveUnavailableError
-            If Cargo's output path cannot be resolved or inspected.
+            If Cargo's output paths cannot be resolved or inspected.
         """
         try:
-            path = self._archive_path(crate, crate_root)
-            return archive_stamp(path)
+            return tuple(
+                (path, archive_stamp(path))
+                for path in self._archive_paths(crate, crate_root, phase)
+            )
         except ArchiveUnavailableError:
             self._record(
                 crate, ArchiveOutcome.UNAVAILABLE, "archive path could not be inspected"
             )
             raise
 
-    def _digest_archive(
-        self, crate: WorkspaceCrate, crate_root: Path, previous: ArchiveStamp | None
-    ) -> str:
-        """Hash an archive only if the preceding command produced it."""
-        path = self._archive_path(crate, crate_root)
+    def _digest_archive(self, previous: ArchiveSnapshot) -> str:
+        """Hash the archive the preceding command produced."""
+        path = fresh_archive_path(previous)
         try:
-            if previous is not None and previous == archive_stamp(path):
-                message = (
-                    f"Cargo left the existing archive for crate "
-                    f"{crate.name} {crate.version} unchanged at {path}"
-                )
-                raise ArchiveUnavailableError(message)
             return sha256_file(path)
         except OSError as exc:
-            message = (
-                f"Cannot read the archive for crate {crate.name} {crate.version} "
-                f"at {path}: {exc}"
-            )
+            message = f"Cannot read the archive at {path}: {exc}"
             raise ArchiveUnavailableError(message) from exc
 
     def check_archive(
@@ -215,7 +211,7 @@ class ArchiveVerifier:
         crate_root: Path,
         phase: ArchivePhase,
         *,
-        previous: ArchiveStamp | None = None,
+        previous: ArchiveSnapshot | None = None,
     ) -> None:
         """Require the archive Cargo wrote for ``crate`` to match its digest.
 
@@ -237,7 +233,15 @@ class ArchiveVerifier:
             The crate is recorded as unavailable before the error propagates.
         """  # ruff: ignore[docstring-extraneous-exception]  # raised through phase.error_cls and _digest_archive
         try:
-            actual = self._digest_archive(crate, crate_root, previous)
+            candidates = (
+                previous
+                if previous is not None
+                else tuple(
+                    (path, None)
+                    for path in self._archive_paths(crate, crate_root, phase)
+                )
+            )
+            actual = self._digest_archive(candidates)
         except ArchiveUnavailableError:
             self._record(crate, ArchiveOutcome.UNAVAILABLE, "archive could not be read")
             raise

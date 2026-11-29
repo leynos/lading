@@ -2270,7 +2270,12 @@ narrow and everything it needs is injected:
   is downgraded to a warning and `confirm_already_published` compares a version
   Cargo reports as taken.
 - `publish_target_dir.CargoTargetLocator` asks `cargo metadata --no-deps` for
-  each crate root's target directory once, through the command runner.
+  each crate root's target and build directories once. Packaging exposes a copy
+  in `target_directory/package`. Modern Cargo publishes the file in
+  `build_directory/package/tmp-crate`, and earlier Cargo used
+  `build_directory/package`. When metadata omits `build_directory`, use the
+  reported target directory. The publish check accepts exactly one new or
+  changed candidate.
 - `publish_archive_outcomes` holds `ArchiveOutcome`, `CrateOutcome` and the
   `ArchiveObserver` port; `LoggingObserver` logs each outcome and increments the
   `publish.archive_check` counter, so the verifier itself neither logs nor

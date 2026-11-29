@@ -69,11 +69,14 @@ with one `<64 hex digits>  <name>-<version>.crate` entry per line.
   `--locked` and workspace discovery runs `cargo metadata --locked`. After
   pre-flight, rediscover and revalidate the plan before staging so an auxiliary
   build cannot change the set of crate names or versions.
-- **Locating the archive.** Each crate's target directory comes from
-  `cargo metadata` run in that crate, not from an assumed `target/` or another
-  crate's directory. Record any archive's file identity and change times before
-  Cargo runs. Reject an unchanged existing archive in the comparison that
-  follows.
+- **Locating the archive.** Cargo metadata gives each crate's target and build
+  directories. Check `target_directory/package` after `cargo package`.
+  `cargo publish` uploads the intermediate archive from
+  `build_directory/package/tmp-crate` on current Cargo, or
+  `build_directory/package` on older versions. Cargo versions that omit
+  `build_directory` use the target directory for both. Record the candidates'
+  file identities and change times before Cargo runs, and require exactly one
+  created or changed archive.
 - **Published archives.** The comparison downloads
   `https://static.crates.io/crates/<name>/<name>-<version>.crate` through an
   injectable `PublishedDigestFetcher` port, hashing the stream with a size

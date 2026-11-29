@@ -4,7 +4,8 @@ It is run as a script from a ``cargo`` file placed on ``PATH``. It records its
 argv and working directory to the file named by ``STUB_CARGO_LOG``, answers
 ``cargo metadata`` from the workspace manifests it finds above its working
 directory, and, for ``package`` and ``publish``, writes a ``.crate`` under the
-workspace's ``target/package`` where Cargo would. The archive's bytes are
+workspace's ``target/package/tmp-crate`` as modern Cargo does. Packaging also
+copies the archive to ``target/package``. The archive's bytes are
 ``archive:<name>`` unless ``STUB_ARCHIVE_<NAME>`` overrides them.
 """
 
@@ -45,17 +46,20 @@ def _packages(root: Path, members: list[str]) -> list[dict[str, object]]:
     return packages
 
 
-def _write_archive(root: Path) -> None:
+def _write_archive(root: Path, *, packaging: bool) -> None:
     """Write the ``.crate`` for the crate in the current directory."""
     package = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["package"]
     name = package["name"]
     payload = os.environ.get(f"STUB_ARCHIVE_{name.upper()}", f"archive:{name}")
     target = root / "target" / "package"
-    target.mkdir(parents=True, exist_ok=True)
-    archive = target / f"{name}-{package['version']}.crate"
-    pending = archive.with_suffix(".tmp")
+    filename = f"{name}-{package['version']}.crate"
+    scratch = target / "tmp-crate" / filename
+    scratch.parent.mkdir(parents=True, exist_ok=True)
+    pending = scratch.with_suffix(".tmp")
     pending.write_bytes(payload.encode())
-    pending.replace(archive)
+    pending.replace(scratch)
+    if packaging:
+        (target / filename).write_bytes(payload.encode())
 
 
 def main(args: list[str]) -> None:
@@ -74,12 +78,13 @@ def main(args: list[str]) -> None:
                 json.dumps({
                     "workspace_root": str(root),
                     "target_directory": str(root / "target"),
+                    "build_directory": str(root / "target"),
                     "packages": packages,
                     "workspace_members": [package["id"] for package in packages],
                 })
             )
         case "package" | "publish":
-            _write_archive(root)
+            _write_archive(root, packaging=args[0] == "package")
         case _:
             pass
 

@@ -70,10 +70,9 @@ class FakeRegistry:
 class FakeCargo:
     """Stand-in for ``cargo`` that writes archives where Cargo would.
 
-    ``cargo package`` leaves ``packaged[name]`` in ``<target>/package``, and
-    ``cargo publish`` (live or not) repackages and leaves ``uploaded[name]``,
-    falling back to the packaged bytes. ``cargo metadata`` reports the target
-    directory, which tests move away from ``target/`` to prove it is honoured.
+    Packaging writes the build directory's archive and exposes a copy in the
+    target directory. Publication repackages in the build directory using the
+    files that current or historical Cargo versions leave there.
 
     Attributes
     ----------
@@ -84,6 +83,10 @@ class FakeCargo:
         ``None`` to leave an existing archive alone.
     target_name : str
         The target directory's name, beside the staged crates.
+    build_name : str | None
+        A separate build directory name, if reported by Cargo.
+    publish_in_scratch : bool
+        Write under ``package/tmp-crate`` as modern Cargo does.
     crate_targets : dict[str, str]
         Per-crate target directory names that override ``target_name``, as a
         crate's own ``.cargo/config.toml`` would.
@@ -100,6 +103,8 @@ class FakeCargo:
     packaged: dict[str, bytes] = dc.field(default_factory=dict)
     uploaded: dict[str, bytes | None] = dc.field(default_factory=dict)
     target_name: str = "target"
+    build_name: str | None = None
+    publish_in_scratch: bool = True
     crate_targets: dict[str, str] = dc.field(default_factory=dict)
     stray_archives: dict[str, dict[str, bytes]] = dc.field(default_factory=dict)
     failing: dict[tuple[str, str], tuple[int, str]] = dc.field(default_factory=dict)
@@ -133,13 +138,25 @@ class FakeCargo:
         for filename, payload in self.stray_archives.get(directory.name, {}).items():
             (package_dir / filename).write_bytes(payload)
 
-    def _write(self, directory: Path, payload: bytes | None) -> None:
-        """Write ``payload`` as the crate's archive under the target directory."""
+    def _build_target(self, directory: Path) -> Path:
+        """Return Cargo's build directory, which may differ from its target."""
+        return (
+            self._target(directory)
+            if self.build_name is None
+            else directory.parent / self.build_name
+        )
+
+    def _publish_directory(self, directory: Path) -> Path:
+        """Return the directory the selected Cargo layout writes for publish."""
+        package_dir = self._build_target(directory) / "package"
+        return package_dir / "tmp-crate" if self.publish_in_scratch else package_dir
+
+    def _write(self, crate: str, payload: bytes | None, package_dir: Path) -> None:
+        """Write ``payload`` as a crate archive when Cargo produced bytes."""
         if payload is None:
             return
-        package_dir = self._target(directory) / "package"
         package_dir.mkdir(parents=True, exist_ok=True)
-        archive = package_dir / f"{directory.name}-0.1.0.crate"
+        archive = package_dir / f"{crate}-0.1.0.crate"
         pending = archive.with_suffix(".tmp")
         pending.write_bytes(payload)
         pending.replace(archive)
@@ -165,14 +182,20 @@ class FakeCargo:
             return exit_code, "", stderr
         match subcommand:
             case "metadata":
-                target = str(self._target(cwd))
-                return 0, json.dumps({"target_directory": target}), ""
+                metadata = {"target_directory": str(self._target(cwd))}
+                if self.build_name is not None:
+                    metadata["build_directory"] = str(self._build_target(cwd))
+                return 0, json.dumps(metadata), ""
             case "package":
-                self._write(cwd, self.packaged.get(cwd.name))
+                payload = self.packaged.get(cwd.name)
+                self._write(cwd.name, payload, self._publish_directory(cwd))
+                self._write(cwd.name, payload, self._target(cwd) / "package")
                 self._write_strays(cwd)
             case "publish":
                 self._write(
-                    cwd, self.uploaded.get(cwd.name, self.packaged.get(cwd.name))
+                    cwd.name,
+                    self.uploaded.get(cwd.name, self.packaged.get(cwd.name)),
+                    self._publish_directory(cwd),
                 )
         return 0, "", ""
 
