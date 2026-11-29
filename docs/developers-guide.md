@@ -2592,10 +2592,17 @@ surface as `PublishPreflightError`.
 
 Roadmap 5.2 replaces the production backend with a cuprum adapter behind the
 same `CommandRunner` port. The adapter does not exist yet: `subprocess_runner`
-is still the production implementation, the only cuprum execution in the tree
-is the release uploader's, and `LADING_CATALOGUE` is still staged rather than
-enforced. What follows is the agreed policy the adapter must satisfy, not a
-description of current execution.
+is still the production implementation and `LADING_CATALOGUE` is still staged
+rather than enforced. What follows is the agreed policy the adapter must
+satisfy, not a description of current execution.
+
+Cuprum does execute processes elsewhere in the tree today, and those paths are
+independent of this port rather than instances of it: `scripts/release_gh.py`
+runs `gh` for release publication, `scripts/format_markdown.py` runs the
+Markdown formatter through `_invoke`, and `tests/helpers/cuprum_harness.py`
+executes child interpreters via `run_child` to pin dependency behaviour. None
+of them routes through `CommandRunner`, and this policy neither governs nor
+migrates them.
 
 The normative statement is
 [design §7.6](lading-design.md#76-adapter-compatibility-policy-step-515); [ADR-015](adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md)

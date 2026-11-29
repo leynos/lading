@@ -311,6 +311,19 @@ All of it is recorded in assessment §9.
   own 5.2.2 contradicts by requiring a facade that absorbs `BrokenPipeError`
   and emits the relay events; the bullet now distinguishes the retired
   environment shim from `BEST_EFFORT`'s secondary-guard role.
+- (2026-11-29) The follow-up round found the same two claims surviving in
+  neighbouring text, which is the predictable cost of fixing a claim where it
+  was reported rather than everywhere it appears. The developer guide still
+  said "the only cuprum execution in the tree is the release uploader's";
+  `scripts/format_markdown.py:_invoke` also calls `run_sync`, and
+  `tests/helpers/cuprum_harness.py:run_child` executes children through cuprum,
+  so the guide now names all three independent paths and says plainly that none
+  routes through `CommandRunner`. Design §7.5 item 2 still read "neither needs
+  a shim" and called `BEST_EFFORT` a reproduction of the relay policy; it now
+  separates one retirement from one demotion. `docs/contents.md` still
+  described the beta2 follow-up as retiring "the environment and broken-pipe
+  shims", now corrected to match. A grep sweep for the phrases confirms none
+  survives.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the

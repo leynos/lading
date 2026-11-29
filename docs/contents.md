@@ -21,7 +21,9 @@ looking for project guidance, then follow the link that matches the task.
   tasks.
 - [Cuprum beta assessment](cuprum-v0-2-0-beta1-adoption-assessment.md) -
   phase 5 compatibility, migration workarounds, remaining upstream features,
-  and the beta2 follow-up that retires the environment and broken-pipe shims.
+  and the beta2 follow-up: it retires the environment shim, and records the
+  broken-pipe policy that leaves lading's text facade in place with
+  `BEST_EFFORT` as its guard.
 
 ## Migration guides
 

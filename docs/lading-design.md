@@ -1519,14 +1519,20 @@ and returns the command result to the Lading caller._
 1. The streaming requirement is already met by cuprum's live stdout/stderr
    relay, so no line-iteration API is required for lading's publish streaming
    requirement.
-2. Two differences recorded against 0.2.0-beta1 now have native answers, so
-   neither needs a shim. `ExecutionContext(env_mode=EnvMode.REPLACE)` starts
-   the child from an empty environment and applies only the supplied mapping,
-   which reproduces the runner's existing `Popen(env=...)` contract; the
-   default remains an overlay.
-   `RunOutputOptions(broken_pipe_policy= BrokenPipePolicy.BEST_EFFORT)` stops
+2. Two differences recorded against 0.2.0-beta1 now have native answers, but
+   they are not the same kind of answer.
+   `ExecutionContext(env_mode=EnvMode.REPLACE)` starts the child from an empty
+   environment and applies only the supplied mapping, which reproduces the
+   runner's existing `Popen(env=...)` contract; the default remains an overlay.
+   That retires the environment shim outright.
+   `RunOutputOptions(broken_pipe_policy=BrokenPipePolicy.BEST_EFFORT)` stops
    echoing a stream whose reader has gone away while capture and child reaping
-   continue, which reproduces lading's relay policy. The default stays strict.
+   continue, and the default stays strict. That does _not_ retire lading's
+   relay facade: `BEST_EFFORT` does not preserve the encoding-fallback decision
+   or the ADR-007 event, so §7.6.4 still requires a text facade over
+   `write_to_relay_sink`, with `BEST_EFFORT` as the guard that should stay
+   unfired. Read this item as one retirement and one demotion, not two
+   retirements.
 3. The adapter therefore passes `c_locale_env(normalize_environment(...))` as
    a `REPLACE` environment and bootstraps no `os.execve` child. Echo still goes
    through a text facade over `write_to_relay_sink`, as §7.6.4 requires: the
