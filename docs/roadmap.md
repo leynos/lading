@@ -400,8 +400,12 @@ production execution. See the assessment §§1-3 and §7.
     exposing a bypassing raw buffer.
   - beta2 changes two inputs to this decision: exact replacement is
     `EnvMode.REPLACE`, which replaces the beta1 plan's `os.execve` bootstrap,
-    and broken-pipe relay is `BrokenPipePolicy.BEST_EFFORT`, so neither needs
-    a compatibility shim. §7.5 of the design document records both.
+    so no environment shim is needed. For relay, `BrokenPipePolicy.BEST_EFFORT`
+    is a *secondary guard*, not a replacement for the text facade that 5.2.2
+    requires: the facade absorbs `BrokenPipeError`, keeps the encoding
+    fallback and emits the existing relay events, and `BEST_EFFORT` only
+    ensures a failure escaping the facade cannot abort the run. §7.5 and §7.6.4
+    of the design document record both.
   - Success met: the policy is recorded in
     [design §7.6](lading-design.md#76-adapter-compatibility-policy-step-515)
     as requirements R1 to R5, and the decision itself, with the rejected

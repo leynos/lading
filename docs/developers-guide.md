@@ -2603,8 +2603,14 @@ records the decision and the rejected alternatives. This subsection is the
 short form a maintainer needs before touching the runner.
 
 - **Result.** The signature and `(exit_code, stdout, stderr)` result are
-  unchanged. Both streams are always captured, and a non-zero exit is data. No
-  module outside the adapter imports a cuprum type.
+  unchanged. Both streams are always captured, and a non-zero exit is data. A
+  module that runs commands through `CommandRunner` does not import a cuprum
+  type; that is the point of the port. Cuprum use elsewhere is unaffected and
+  stays as it is: `scripts/release_gh.py` owns the release catalogue and its own
+  `gh` process edge, and `tests/unit/test_cuprum_policies.py` and
+  `tests/unit/test_cuprum_echo_policies.py` import cuprum directly to pin the
+  dependency's behaviour. The rule is scoped to runner callers, not to every
+  module in the repository.
 - **Failures.** Map cuprum's preparation errors, then the launch `OSError`, and
   do not infer the class from the hierarchy: `ForbiddenProgramError` is an
   `OSError`, so a blanket handler reports policy rejection as a missing binary.

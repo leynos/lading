@@ -300,6 +300,17 @@ All of it is recorded in assessment §9.
   because both entry points observe it in a `finally`. The design now states
   that consequence, and 5.2.1's obligation is to widen the catch and assert
   attempt-all behaviour rather than just add a label.
+- (2026-11-29) The first review of the rebased head found two internal
+  contradictions, both of which the earlier rounds missed because the claims
+  were true of the adapter in isolation and false of the repository. The
+  developer guide said "No module outside the adapter imports a cuprum type";
+  `scripts/release_gh.py` and the two cuprum policy test modules do, by design.
+  The rule is now scoped to `CommandRunner` callers, with the independent
+  cuprum uses named so the boundary is explicit. The roadmap's 5.1.5 bullet
+  also still said broken-pipe relay "needs no compatibility shim", which its
+  own 5.2.2 contradicts by requiring a facade that absorbs `BrokenPipeError`
+  and emits the relay events; the bullet now distinguishes the retired
+  environment shim from `BEST_EFFORT`'s secondary-guard role.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the
