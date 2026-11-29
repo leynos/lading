@@ -39,7 +39,10 @@ the cmd-mox test adapter -- is written against that signature, its
 and the rule that a failure to launch raises `CommandSpawnError`.
 
 The current backend is `lading/runtime/subprocess_runner.py`. It contains the
-only production `subprocess.Popen` call, it applies
+only direct `subprocess.Popen` call in lading's own code, and therefore the
+only production process-spawning boundary reached through `CommandRunner`;
+release publication reaches a process through cuprum in `scripts/release_gh.py`
+instead, on a separate path this decision does not cover. The backend applies
 `c_locale_env(normalize_environment(env))` and passes the result as
 `Popen(env=...)`, and it relays both pipes through threads whose policy lives in
 `lading/runtime/stream_relay.py`: UTF-8 replacement decoding, a binary

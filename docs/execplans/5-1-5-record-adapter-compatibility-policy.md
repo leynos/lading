@@ -324,6 +324,16 @@ All of it is recorded in assessment §9.
   described the beta2 follow-up as retiring "the environment and broken-pipe
   shims", now corrected to match. A grep sweep for the phrases confirms none
   survives.
+- (2026-11-29) The next round found the same class of error in the design's
+  scope claims: §7.6's introduction and §7.2 item 1 both called
+  `subprocess_runner` `the only production spawn call` / `boundary`, while
+  `scripts/release_gh.py:run_gh` calls cuprum's `run_sync` on the release path.
+  §7.2 item 6 already said the uploader has its own edge, so the document
+  contradicted itself. Both claims are now scoped to the `CommandRunner`
+  backend with the release path named as separate, and the same qualification
+  is applied to §7.5's `subprocess.Popen` sentence and to ADR-013, which
+  carried it too. The lesson stands: a claim about "the only" needs a
+  repository-wide check, not a check of the subsystem it describes.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the

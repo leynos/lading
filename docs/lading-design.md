@@ -1262,7 +1262,9 @@ The migration covers six areas:
    behind the existing `lading/runtime/runner.py` `CommandRunner` protocol. The
    module's public `subprocess_runner` entry point and the `subprocess.Popen`
    call inside `_spawn_process` form the only production process-spawning
-   boundary, so replacing that backend is the primary migration point.
+   boundary reached through `CommandRunner`, so replacing that backend is the
+   primary migration point. Release publication runs through cuprum directly in
+   `scripts/release_gh.py` (item 6) and is not part of this boundary.
    Preserving real-time stream relay through the same boundary is what makes it
    the most complex one.
 2. **Production callers**: Route every remaining caller through the selected
@@ -1479,13 +1481,16 @@ taken at runtime.
 
 ### 7.5. Streaming Output Migration
 
-The `lading/runtime/subprocess_runner.py` module owns the subprocess boundary:
-it holds the only `subprocess.Popen` call, inside `_spawn_process`, which is
-reached through `subprocess_runner` and `invoke_via_subprocess`. Threaded
-stream relay in that module provides real-time output during long-running cargo
-operations. `lading/commands/publish_execution.py` only delegates to that
-runner and owns error translation and per-crate duration timing. The migration
-will retain this behaviour through a cuprum adapter, as follows:
+The `lading/runtime/subprocess_runner.py` module owns the `CommandRunner`
+subprocess boundary: it holds the only direct `subprocess.Popen` call in
+lading's own code, inside `_spawn_process`, which is reached through
+`subprocess_runner` and `invoke_via_subprocess`. Release publication reaches a
+process through cuprum in `scripts/release_gh.py` instead (see §7.2 item 6), so
+that path is outside this boundary. Threaded stream relay in that module
+provides real-time output during long-running cargo operations.
+`lading/commands/publish_execution.py` only delegates to that runner and owns
+error translation and per-crate duration timing. The migration will retain this
+behaviour through a cuprum adapter, as follows:
 
 For screen readers: The following sequence shows a Lading caller passing its
 working directory, standard input, environment, and relay policy to the Cuprum
@@ -1558,9 +1563,11 @@ these outcomes.
 
 This section is the policy a maintainer implements in 5.2. It is not the
 adapter: `lading/runtime/subprocess_runner.py` still owns the only production
-spawn call, and every statement below is about the boundary that replaces it.
-The substantive decision, its alternatives, and the rejected options are
-[ADR-015](adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md).
+spawn call _behind `CommandRunner`_, and every statement below is about the
+boundary that replaces it. It is not the only production process edge in the
+repository -- the release workflow's `scripts/release_gh.py` runs `gh` through
+cuprum on its own path -- but that path is a separate boundary this policy
+neither covers nor changes.
 
 Five requirements bound the adapter. R1 is the result and failure boundary, R2
 the child environment, R3 executable authorization and resolution, R4 the
