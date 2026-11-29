@@ -1284,9 +1284,13 @@ exactly as it appears on disk, while the rewrite and the restore comparison
 work on LF text.
 
 `BumpOptions.diff` is a keyword-only flag that requires `dry_run`.
-`bump._initialize_bump_context` raises `BumpOptionsError` when it is set
-without a dry run, before any preparation stage executes; `cli_entrypoint.main`
-writes the message to stderr and exits 1.
+`lading.commands.bump.validate_bump_options(options)` is the public validator:
+it raises `BumpOptionsError` when `diff` is set without `dry_run`. Its three
+callers are `cli.bump`, `bump_command.run`, and `bump._initialize_bump_context`
+(which also applies it before any preparation stage). `cli.bump` validates
+before workspace discovery and root resolution, so a non-workspace directory
+still receives the flag diagnostic; `cli_entrypoint.main` writes the message to
+stderr and exits 1.
 
 `lading.commands.bump_output` is the sole owner of `BumpChanges` and all bump
 result-message formatting; `bump.py` imports these helpers and must not
@@ -1496,7 +1500,8 @@ Option defaulting is the command layer's responsibility, not the CLI adapter's.
 `rebuild_lockfiles` against `configuration.bump.rebuild_lockfiles` happens in
 `bump._initialize_bump_context`. (The Cyclopts TOML loader may hydrate the CLI
 flags from `lading.toml` before dispatch, but `cli.bump` itself performs no
-coalescing.)
+coalescing.) Before forwarding, `cli.bump` calls `bump.validate_bump_options`
+so the `--diff`/`--dry-run` rule is enforced ahead of workspace discovery.
 
 Bump-time crate-set derivation is centralized in the bump context: the
 `excluded` and `updated_crate_names` sets are computed exactly once in
