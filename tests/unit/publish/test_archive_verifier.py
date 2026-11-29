@@ -10,6 +10,7 @@ from lading.commands.publish_archive_check import (
     create_verifier,
 )
 from lading.commands.publish_archive_outcomes import ArchiveOutcome, CrateOutcome
+from lading.commands.publish_digest_files import sha256_file
 from lading.commands.publish_digest_run import archive_summary
 from lading.commands.publish_digests import ExpectedDigests
 from lading.commands.publish_errors import (
@@ -17,7 +18,7 @@ from lading.commands.publish_errors import (
     ArchiveUnavailableError,
 )
 from lading.commands.publish_registry import PublishedArchiveUnavailableError
-from lading.commands.publish_target_dir import CargoOutputDirectories
+from lading.commands.publish_target_dir import CargoOutputDirectories, archive_stamp
 from lading.utils import metrics
 from tests.helpers.publish_digests import (
     OTHER_ARCHIVE,
@@ -140,6 +141,8 @@ def _injected(
         lambda root: CargoOutputDirectories(root / "target", root / "target"),
         lambda name, version: published,
         observer,
+        sha256_file,
+        archive_stamp,
     )
     return verifier, observer
 
@@ -163,7 +166,7 @@ def test_settling_a_published_version_is_an_explicit_command(tmp_path: Path) -> 
     crate = make_crate(tmp_path, "alpha")
     verifier, observer = _injected(tmp_path, digest(PLAIN_ARCHIVE))
 
-    skipped = verifier.settle_published(crate)
+    skipped = verifier.decide_published(crate)
 
     assert skipped is True, "an identical archive means the crate is skipped"
     assert verifier.is_already_published(crate), "the outcome must be recorded"
@@ -177,7 +180,7 @@ def test_settling_an_unpublished_version_decides_nothing(tmp_path: Path) -> None
     crate = make_crate(tmp_path, "alpha")
     verifier, observer = _injected(tmp_path, None)
 
-    assert verifier.settle_published(crate) is False, "not published means proceed"
+    assert verifier.decide_published(crate) is False, "not published means proceed"
     assert not verifier.outcomes, "nothing may be recorded"
     assert not observer.seen, "nothing may be announced"
 
@@ -231,7 +234,7 @@ def test_failed_lookup_is_recorded_and_counted_as_unavailable(tmp_path: Path) ->
     verifier = create_verifier(expected, FakeCargo(), _unavailable_fetch)
 
     with pytest.raises(PublishedArchiveUnavailableError):
-        verifier.settle_published(crate)
+        verifier.decide_published(crate)
 
     assert verifier.outcome_of(crate) is ArchiveOutcome.UNAVAILABLE, (
         "the failed lookup is recorded as unavailable"
@@ -257,4 +260,28 @@ def test_cargo_reported_version_missing_from_crates_io_is_unavailable(
 
     assert verifier.outcome_of(crate) is ArchiveOutcome.UNAVAILABLE, (
         "the uncomparable version is recorded as unavailable"
+    )
+
+
+def test_archive_verifier_uses_injected_stamp_and_hash(tmp_path: Path) -> None:
+    """Check a synthetic Cargo output without reading an archive file."""
+    crate = make_crate(tmp_path, "alpha")
+    verifier, observer = _injected(tmp_path, None)
+    archive = crate.root_path / "target" / "package" / "alpha-0.1.0.crate"
+    reads: list[Path] = []
+
+    def hash_archive(path: Path) -> str:
+        """Record the chosen archive and return its synthetic digest."""
+        reads.append(path)
+        return digest(PLAIN_ARCHIVE)
+
+    verifier.stamp_archive = lambda _path: (1, 2, 3, 4, 5)
+    verifier.hash_archive = hash_archive
+    verifier.check_archive(
+        crate, crate.root_path, PACKAGED, previous=((archive, None),)
+    )
+
+    assert reads == [archive], "the verifier must hash through the supplied adapter"
+    assert observer.seen[0].outcome is ArchiveOutcome.VERIFIED, (
+        "report the verified result"
     )

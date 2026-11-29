@@ -8,7 +8,11 @@ from pathlib import Path
 import pytest
 
 from lading import cli, cli_environment
-from lading.commands import publish, publish_digest_run, publish_pipeline
+from lading.commands import (
+    publish,
+    publish_digest_run,
+    publish_execution,
+)
 from lading.commands.publish_cargo_config import CargoEnvironment
 from lading.commands.publish_preflight import _AuxBuildContext
 from lading.runtime import subprocess_runner
@@ -151,7 +155,7 @@ def test_programmatic_default_runner_redacts_when_digests_are_expected(
         "the default runner must hide the secret from the relay"
     )
     assert publish_digest_run.command_runner(publish.PublishOptions(), None) is (
-        publish_pipeline._invoke
+        publish_execution.invoke
     ), "without digests the default runner is unchanged"
 
 

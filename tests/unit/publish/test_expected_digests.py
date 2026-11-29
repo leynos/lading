@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from lading.commands import publish_digests
+from lading.commands import publish_digest_files, publish_digests
 from lading.commands.publish_digests import ExpectedDigests
 from lading.commands.publish_errors import ExpectedDigestsError
 
@@ -135,7 +135,7 @@ def test_load_reads_the_file(tmp_path: Path) -> None:
     path = tmp_path / "digests.txt"
     path.write_text(f"{_DIGEST_A}  alpha-0.1.0.crate\n", encoding="utf-8")
 
-    expected = publish_digests.load_expected_digests(path)
+    expected = publish_digest_files.load_expected_digests(path)
 
     assert expected.source == str(path), "messages must be able to name the file"
     assert expected.digests == {"alpha-0.1.0.crate": _DIGEST_A}, (
@@ -148,7 +148,7 @@ def test_load_reports_an_unreadable_file(tmp_path: Path) -> None:
     path = tmp_path / "absent.txt"
 
     with pytest.raises(ExpectedDigestsError) as excinfo:
-        publish_digests.load_expected_digests(path)
+        publish_digest_files.load_expected_digests(path)
 
     assert f"Cannot read expected digests from {path}" in str(excinfo.value), (
         "the message must name the unreadable path"
@@ -162,7 +162,7 @@ def test_load_reports_a_file_that_is_not_text(tmp_path: Path) -> None:
     path.write_bytes(b"\xff\xfe\x00")
 
     with pytest.raises(ExpectedDigestsError, match="Cannot read expected digests"):
-        publish_digests.load_expected_digests(path)
+        publish_digest_files.load_expected_digests(path)
 
 
 def test_validate_accepts_exactly_the_planned_archives(tmp_path: Path) -> None:
@@ -226,13 +226,13 @@ def test_validate_matches_on_version_as_well_as_name(tmp_path: Path) -> None:
 
 def test_sha256_file_matches_hashlib_across_chunk_boundaries(tmp_path: Path) -> None:
     """Hashing in chunks gives the same digest as hashing in one piece."""
-    payload = b"crate" * (publish_digests._READ_CHUNK_BYTES // 5 + 17)
+    payload = b"crate" * (publish_digest_files._READ_CHUNK_BYTES // 5 + 17)
     path = tmp_path / "big.crate"
     path.write_bytes(payload)
 
-    assert publish_digests.sha256_file(path) == hashlib.sha256(payload).hexdigest(), (
-        "chunked hashing must equal one-shot hashing"
-    )
+    assert (
+        publish_digest_files.sha256_file(path) == hashlib.sha256(payload).hexdigest()
+    ), "chunked hashing must equal one-shot hashing"
 
 
 def test_digest_for_looks_up_by_name_and_version(tmp_path: Path) -> None:

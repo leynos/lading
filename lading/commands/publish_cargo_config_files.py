@@ -1,6 +1,7 @@
 """Read Cargo's candidate registry defaults from files in precedence order."""
 
 import collections.abc as cabc
+import stat
 import tomllib
 import typing as typ
 
@@ -15,21 +16,43 @@ _CONFIG_NAMES = ("config", "config.toml")
 
 
 def _config_in(location: Path) -> Path | None:
-    """Return the one config file Cargo reads in ``location``, if any."""
-    return next(
-        (location / name for name in _CONFIG_NAMES if (location / name).is_file()),
-        None,
-    )
+    """Return the one config file Cargo reads in ``location``, if any.
+
+    Returns
+    -------
+    Path | None
+        The preferred configuration file, or ``None`` if absent.
+
+    Raises
+    ------
+    ExpectedDigestsError
+        If a configured path cannot be inspected or is not a regular file.
+    """
+    for name in _CONFIG_NAMES:
+        path = location / name
+        try:
+            mode = path.stat().st_mode
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            message = f"Cannot inspect Cargo configuration {path}: {exc}"
+            raise ExpectedDigestsError(message) from exc
+        if not stat.S_ISREG(mode):
+            message = f"Cargo configuration {path} is not a regular file"
+            raise ExpectedDigestsError(message)
+        return path
+    return None
 
 
-def _candidate_files(start: Path, cargo_home: Path | None) -> list[Path]:
-    """Return Cargo's config files for a run in ``start``, highest precedence first."""
+def _candidate_files(start: Path, cargo_home: Path | None) -> cabc.Iterator[Path]:
+    """Yield the files in Cargo's precedence order and stop with the caller."""
     locations = [directory / ".cargo" for directory in (start, *start.parents)]
     if cargo_home is not None:
-        # Cargo resolves a relative CARGO_HOME against the directory it runs in
-        # (so each start differs); an absolute one is unaffected by the join.
+        # Relative Cargo homes resolve against the directory Cargo runs in.
         locations.append(start / cargo_home)
-    return [file for location in locations if (file := _config_in(location))]
+    for location in locations:
+        if path := _config_in(location):
+            yield path
 
 
 def _default_from(config_file: Path) -> str | None:

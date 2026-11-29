@@ -190,3 +190,13 @@ def test_response_protocol_errors_keep_the_cause() -> None:
 
     assert failure.value.__cause__ is protocol_error, "retain the transport's error"
     assert len(script.requests) == 1, "a protocol error is permanent"
+
+
+@pytest.mark.parametrize("header", ["42", " 42 ", "\t42\t"])
+def test_content_length_ignores_http_optional_whitespace(header: str) -> None:
+    """Read the same declared length across ordinary HTTP field formatting."""
+    body = _Body(b"", 42)
+    body.headers["Content-Length"] = header
+    assert publish_registry_reads.declared_length(body) == 42, (
+        "surrounding HTTP whitespace does not change the field value"
+    )

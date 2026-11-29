@@ -22,6 +22,7 @@ import dataclasses as dc
 import enum
 import http.client
 import logging
+import typing as typ
 import urllib.error
 
 from lading.commands.publish_registry_reads import BudgetExhaustedError
@@ -74,6 +75,13 @@ def failure_category(cause: BaseException | None) -> str:
     return category
 
 
+class _IncrementCounter(typ.Protocol):
+    """Observe one archive lookup result."""
+
+    def __call__(self, name: str, *, result: str) -> None:
+        """Count an attempt under the fixed result label."""
+
+
 @dc.dataclass(slots=True)
 class FetchTelemetry:
     """The counter and log lines of one archive lookup.
@@ -86,11 +94,16 @@ class FetchTelemetry:
         The lookup's monotonic clock.
     max_attempts : int
         How many attempts the lookup may make.
+    increment : _IncrementCounter
+        Counter sink, defaulting to the process metrics accumulator.
     """
 
     url: str
     clock: cabc.Callable[[], float]
     max_attempts: int
+    increment: _IncrementCounter = dc.field(
+        default=metrics.increment_counter, kw_only=True
+    )
     attempts: int = dc.field(default=0, init=False)
     _started_at: float = dc.field(default=0.0, init=False)
 
@@ -108,9 +121,7 @@ class FetchTelemetry:
 
     def retrying(self, error: BaseException, remaining_seconds: float) -> None:
         """Count a failed attempt that will be retried, and log it."""
-        metrics.increment_counter(
-            ARCHIVE_FETCH_METRIC, result=FetchResult.RETRIED.value
-        )
+        self.increment(ARCHIVE_FETCH_METRIC, result=FetchResult.RETRIED.value)
         LOGGER.warning(
             "Fetching %s failed on attempt %d of %d after %d ms (%s); "
             "retrying with %d ms of the time budget left",
@@ -125,13 +136,11 @@ class FetchTelemetry:
     def finished(self, *, is_published: bool) -> None:
         """Count an attempt that settled the lookup."""
         result = FetchResult.SUCCEEDED if is_published else FetchResult.NOT_PUBLISHED
-        metrics.increment_counter(ARCHIVE_FETCH_METRIC, result=result.value)
+        self.increment(ARCHIVE_FETCH_METRIC, result=result.value)
 
     def gave_up(self, cause: BaseException | None) -> None:
         """Count the final failed attempt and log the lookup's summary."""
-        metrics.increment_counter(
-            ARCHIVE_FETCH_METRIC, result=FetchResult.UNAVAILABLE.value
-        )
+        self.increment(ARCHIVE_FETCH_METRIC, result=FetchResult.UNAVAILABLE.value)
         LOGGER.error(
             "Giving up on %s after %d attempt(s) and %d ms (%s)",
             self.url,

@@ -20,6 +20,7 @@ from lading.commands import (
     publish_sccache_report,
 )
 from lading.utils import metrics
+from lading.utils.secret_scope import use_secrets
 from tests.helpers.path_normalization import normalized
 
 from .sccache_doubles import (
@@ -423,4 +424,26 @@ def test_create_session_resolves_a_relative_report_path(tmp_path: Path) -> None:
     assert session is not None, "a relative report path must still create a session"
     assert session.json_path == tmp_path / "target" / "sccache.json", (
         "relative report paths must be resolved against the workspace root"
+    )
+
+
+def test_report_masks_string_values_and_preserves_counters(tmp_path: Path) -> None:
+    """Write valid JSON while retaining its numeric fields and structure."""
+    report = tmp_path / "sample.json"
+    session = _session(ScriptedRunner([]), tmp_path)
+    with use_secrets(("7",)):
+        session._write_report(
+            report,
+            {
+                "baseline": {"language-7": 7},
+                "crates": [{"crate": "sample-7", "hits": 7}],
+            },
+        )
+
+    written = json.loads(report.read_text(encoding="utf-8"))
+    assert written["baseline"] == {"language-<redacted>": 7}, (
+        "raw snapshot keys are redacted while counts stay numeric"
+    )
+    assert written["crates"] == [{"crate": "sample-<redacted>", "hits": 7}], (
+        "crate values are redacted while schema keys and counts are preserved"
     )

@@ -14,14 +14,14 @@ Examples
 '/t'
 """
 
+import collections.abc as cabc
 import dataclasses as dc
 import json
 import typing as typ
 from pathlib import Path
 
 from lading.commands.publish_errors import ArchiveUnavailableError
-from lading.utils.process import command_detail
-from lading.utils.secret_scope import active_secrets
+from lading.utils.process import selected_command_output
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
@@ -59,9 +59,12 @@ class CargoTargetLocator:
     ----------
     runner : CommandRunner
         Runs ``cargo metadata`` in the crate root.
+    redact : Callable[[str], str]
+        Transform raw output before formatting a lookup failure.
     """
 
     runner: CommandRunner
+    redact: cabc.Callable[[str], str] = str
     _cache: dict[Path, CargoOutputDirectories] = dc.field(
         default_factory=dict, init=False
     )
@@ -73,34 +76,58 @@ class CargoTargetLocator:
         -------
         CargoOutputDirectories
             The target and build directories Cargo uses.
+
+        Raises
+        ------
+        ArchiveUnavailableError
+            If Cargo does not supply usable output directories.
         """
         if crate_root not in self._cache:
-            self._cache[crate_root] = self._ask(crate_root)
+            result = _query_cargo_directories(self.runner, crate_root)
+            if isinstance(result, _CargoDirectoryFailure):
+                raise ArchiveUnavailableError(
+                    _directory_failure_message(result, self.redact)
+                ) from result.cause
+            self._cache[crate_root] = result
         return self._cache[crate_root]
 
-    def _ask(self, crate_root: Path) -> CargoOutputDirectories:
-        """Run ``cargo metadata`` in ``crate_root`` and read its output directories."""
-        # The JSON is read here, not shown: echoing it would bury the publish
-        # log under the whole workspace's metadata for every crate.
-        exit_code, stdout, stderr = self.runner(
-            _METADATA_COMMAND, cwd=crate_root, env=None, echo_stdout=False
+
+@dc.dataclass(frozen=True, slots=True)
+class _CargoDirectoryFailure:
+    """Raw information to display safely when directory lookup fails."""
+
+    exit_code: int
+    detail: str = dc.field(repr=False)
+    cause: Exception = dc.field(repr=False)
+
+
+def _directory_failure_message(
+    failure: _CargoDirectoryFailure, redact: cabc.Callable[[str], str]
+) -> str:
+    """Describe the failure after redacting and shortening the text."""
+    detail = redact(failure.detail).strip()[:200]
+    return (
+        "Cannot find the Cargo target directory and build directory for the "
+        f"archive (cargo metadata exited {failure.exit_code}): {detail}"
+    )
+
+
+def _query_cargo_directories(
+    runner: CommandRunner, crate_root: Path
+) -> CargoOutputDirectories | _CargoDirectoryFailure:
+    """Read the output directories or return why Cargo's answer was unusable."""
+    exit_code, stdout, stderr = runner(
+        _METADATA_COMMAND, cwd=crate_root, env=None, echo_stdout=False
+    )
+    try:
+        metadata = json.loads(stdout)
+        target = Path(metadata["target_directory"])
+        build = metadata.get("build_directory")
+        return CargoOutputDirectories(target, target if build is None else Path(build))
+    except (ValueError, KeyError, TypeError) as exc:
+        return _CargoDirectoryFailure(
+            exit_code, selected_command_output(stdout, stderr), exc
         )
-        try:
-            metadata = json.loads(stdout)
-            target = Path(metadata["target_directory"])
-            build = metadata.get("build_directory")
-            return CargoOutputDirectories(
-                target, target if build is None else Path(build)
-            )
-        except (ValueError, KeyError, TypeError) as exc:
-            # Redacted before it is cut: a sink that hid the secret later
-            # would find only a fragment of it, and leave that showing.
-            detail = command_detail(stdout, stderr, secrets=active_secrets())
-            message = (
-                "Cannot find the Cargo target directory and build directory for the "
-                f"archive (cargo metadata exited {exit_code}): {detail[:200]}"
-            )
-            raise ArchiveUnavailableError(message) from exc
 
 
 #: Identity and change times used to reject an archive left by an earlier command.
@@ -134,7 +161,11 @@ def archive_stamp(path: Path) -> ArchiveStamp | None:
 type ArchiveSnapshot = tuple[tuple[Path, ArchiveStamp | None], ...]
 
 
-def fresh_archive_path(previous: ArchiveSnapshot) -> Path:
+def fresh_archive_path(
+    previous: ArchiveSnapshot,
+    *,
+    stamp: cabc.Callable[[Path], ArchiveStamp | None] = archive_stamp,
+) -> Path:
     """Find the only candidate archive Cargo created or changed.
 
     Returns
@@ -150,7 +181,7 @@ def fresh_archive_path(previous: ArchiveSnapshot) -> Path:
     changed = [
         path
         for path, before in previous
-        if (after := archive_stamp(path)) is not None and after != before
+        if (after := stamp(path)) is not None and after != before
     ]
     if len(changed) == 1:
         return changed[0]

@@ -59,6 +59,28 @@ LOGGER = logging.getLogger(__name__)
 QUERY_METRIC = "publish.sccache.query"
 
 
+def _redact_report_values(
+    value: object, *, redact_key: cabc.Callable[[str], str] = str
+) -> object:
+    """Redact report text without transforming the JSON schema or counters."""
+    match value:
+        case str():
+            return redact_active(value)
+        case dict():
+            return {
+                (
+                    redact_key(key) if isinstance(key, str) else key
+                ): _redact_report_values(item, redact_key=redact_key)
+                for key, item in value.items()
+            }
+        case list():
+            return [
+                _redact_report_values(item, redact_key=redact_key) for item in value
+            ]
+        case _:
+            return value
+
+
 @dc.dataclass(slots=True)
 class SccacheSession:
     """Sequence the sccache queries around one publish pipeline.
@@ -184,9 +206,14 @@ class SccacheSession:
     def _write_report(self, json_path: Path, report: dict[str, object]) -> None:
         """Write ``report`` to ``json_path`` atomically, warning on failure."""
         try:
-            write_atomically(
-                json_path, redact_active(json.dumps(report, sort_keys=True))
-            )
+            clean = {
+                key: _redact_report_values(
+                    value,
+                    redact_key=redact_active if key in {"baseline", "final"} else str,
+                )
+                for key, value in report.items()
+            }
+            write_atomically(json_path, json.dumps(clean, sort_keys=True))
         except OSError as exc:
             LOGGER.warning(
                 "Could not write compiler cache report to %s: %s",

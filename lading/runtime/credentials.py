@@ -55,14 +55,15 @@ def _tokens_in(document: cabc.Mapping[str, object]) -> list[str]:
 
 
 def credential_file_tokens(
-    cargo_home: Path | None, *, secrets: cabc.Sequence[str] = ()
+    cargo_home: Path | tuple[Path, ...] | None, *, secrets: cabc.Sequence[str] = ()
 ) -> tuple[str, ...]:
-    """Return the token values stored in Cargo home's credentials files.
+    """Return the token values from the applicable Cargo credential files.
 
     Parameters
     ----------
-    cargo_home : Path | None
-        Cargo's home directory, or ``None`` when there is none.
+    cargo_home : Path | tuple[Path, ...] | None
+        Cargo's home, candidate homes when older and current Cargo disagree,
+        or ``None`` when no home is known.
     secrets : Sequence[str]
         Values already known to the caller and hidden in paths reported by
         warnings. Tokens from readable files are also hidden.
@@ -73,9 +74,8 @@ def credential_file_tokens(
         The distinct token values, longest first. An unreadable or malformed
         file is skipped with a warning that never includes its contents.
     """
-    paths = (
-        () if cargo_home is None else (cargo_home / name for name in _CREDENTIAL_FILES)
-    )
+    homes = (cargo_home,) if isinstance(cargo_home, Path) else cargo_home or ()
+    paths = (home / name for home in homes for name in _CREDENTIAL_FILES)
     values: set[str] = set()
     failures: list[tuple[Path, str]] = []
     for path in paths:

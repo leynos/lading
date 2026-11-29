@@ -27,6 +27,7 @@ Examples
 import collections.abc as cabc
 import dataclasses as dc
 import functools
+import os
 import re
 
 REDACTED = "<redacted>"
@@ -146,13 +147,17 @@ def ordered_secrets(values: cabc.Iterable[str]) -> tuple[str, ...]:
     )
 
 
-def registry_token_values(environ: cabc.Mapping[str, object]) -> tuple[str, ...]:
+def registry_token_values(
+    environ: cabc.Mapping[str, object], *, is_windows: bool = os.name == "nt"
+) -> tuple[str, ...]:
     """Return the non-empty registry token values held in ``environ``.
 
     Parameters
     ----------
     environ : cabc.Mapping[str, object]
         An environment mapping, such as the one lading was started with.
+    is_windows : bool
+        Match variable names case-insensitively, as Windows does.
 
     Returns
     -------
@@ -161,7 +166,9 @@ def registry_token_values(environ: cabc.Mapping[str, object]) -> tuple[str, ...]
         value that contains another is replaced whole.
     """
     return ordered_secrets(
-        str(value) for key, value in environ.items() if _TOKEN_VARIABLE.fullmatch(key)
+        str(value)
+        for key, value in environ.items()
+        if _TOKEN_VARIABLE.fullmatch(key.upper() if is_windows else key)
     )
 
 

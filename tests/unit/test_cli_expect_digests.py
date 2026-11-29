@@ -204,11 +204,14 @@ def test_cargo_home_defaults_to_the_dot_cargo_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """With no environment-supplied home, use the platform home fallback."""
-    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-
-    assert cli_environment.cargo_home({}) == tmp_path / "home" / ".cargo", (
-        "the default Cargo home is ~/.cargo"
+    monkeypatch.setattr(
+        cli_environment, "unix_account_cargo_home", lambda: tmp_path / "home" / ".cargo"
     )
+
+    assert (
+        cli_environment._resolve_credential_homes({}).inherited
+        == tmp_path / "home" / ".cargo"
+    ), "the default Cargo home is ~/.cargo"
 
 
 def test_runner_without_digests_is_the_plain_one_even_with_a_token(

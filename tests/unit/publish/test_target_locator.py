@@ -12,6 +12,7 @@ from lading.commands.publish_target_dir import (
     CargoTargetLocator,
     fresh_archive_path,
 )
+from lading.utils.secret_scope import use_secrets
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -86,3 +87,20 @@ def test_multiple_fresh_publish_candidates_are_ambiguous(tmp_path: Path) -> None
 
     with pytest.raises(ArchiveUnavailableError, match="multiple possible archives"):
         fresh_archive_path(before)
+
+
+def test_locator_uses_the_supplied_redaction_outside_ambient_scope() -> None:
+    """The adapter formats diagnostics with its explicit dependency."""
+    output = "  illustrative phrase  "
+    locator = CargoTargetLocator(
+        _Cargo(exit_code=101, stdout="{}"), lambda _text: output
+    )
+    with (
+        use_secrets(("illustrative phrase",)),
+        pytest.raises(ArchiveUnavailableError) as failed,
+    ):
+        locator(Path("/ws/sample"))
+
+    assert str(failed.value).endswith("illustrative phrase"), (
+        "only the supplied transform should determine the adapter's message"
+    )

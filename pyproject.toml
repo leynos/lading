@@ -753,7 +753,7 @@ full_name = [
     "lading.commands.publish_archive_check.ArchiveVerifier.lookup_published_digest",
     "lading.commands.publish_archive_check.ArchiveVerifier.snapshot_archive",
     "lading.commands.publish_archive_check.ArchiveVerifier._archive_paths",
-    "lading.commands.publish_archive_check.ArchiveVerifier.settle_published",
+    "lading.commands.publish_archive_check.ArchiveVerifier.decide_published",
     "lading.commands.publish_archive_check.ArchiveVerifier.confirm_already_published",
     "lading.commands.publish_archive_check.ArchiveVerifier._record",
     "lading.commands.publish_archive_check.ArchiveVerifier._digest_archive",
@@ -767,7 +767,7 @@ type = "method"
 full_name = [
     "lading.commands.publish_archive_check._Comparison.describe",
 ]
-reason = "The verifier's check_archive and settle_published format their mismatch messages with it."
+reason = "The verifier's check_archive and decide_published format their mismatch messages with it."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "class"

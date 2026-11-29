@@ -36,14 +36,15 @@ def test_archive_lookup_error_hides_the_secret_even_across_the_truncation(
         """Fail like a ``cargo metadata`` that echoes the secret."""
         return 101, "", noisy
 
-    verifier = create_verifier(
-        ExpectedDigests("d", {"alpha-0.1.0.crate": "0" * 64}),
-        runner,
-        lambda name, version: None,
-    )
-
-    with use_secrets((_LEAK,)), pytest.raises(ArchiveUnavailableError) as excinfo:
-        verifier.check_archive(crate, crate.root_path, PACKAGED)
+    with use_secrets((_LEAK,)) as scope:
+        verifier = create_verifier(
+            ExpectedDigests("d", {"alpha-0.1.0.crate": "0" * 64}),
+            runner,
+            lambda name, version: None,
+            redact=scope.redact,
+        )
+        with pytest.raises(ArchiveUnavailableError) as excinfo:
+            verifier.check_archive(crate, crate.root_path, PACKAGED)
 
     assert _LEAK[:8] not in str(excinfo.value), "no fragment of the secret may remain"
     assert REDACTED[:6] in str(excinfo.value), "the redaction must show"

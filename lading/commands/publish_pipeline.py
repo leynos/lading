@@ -19,9 +19,6 @@ from lading.commands.publish_execution import (
     _CargoInvocation,
     _run_timed_cargo,
 )
-from lading.commands.publish_execution import (
-    _invoke as _invoke,
-)
 from lading.commands.publish_manifest import PublishPreparationError
 from lading.commands.publish_sccache import SccacheSession, create_session
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
@@ -142,7 +139,7 @@ def _package_crate(
     """
     plan = state.plan
     options = state.options
-    if options.verifier is not None and options.verifier.settle_published(crate):
+    if options.verifier is not None and options.verifier.decide_published(crate):
         return
     package_args = _cargo_flags(options)
     crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)

@@ -370,10 +370,11 @@ def test_handle_cmd_mox_passthrough_uses_pwd_for_cwd(
     )
 
 
+@pytest.mark.usefixtures("use_real_invoke")
 def test_invoke_via_subprocess_surfaces_spawn_errors() -> None:
     """Failed spawns should raise PublishPreflightError with context."""
     with pytest.raises(PublishPreflightError):
-        publish_execution._invoke(("definitely-not-a-command",))
+        publish_execution.invoke(("definitely-not-a-command",))
 
 
 def test_invoke_via_subprocess_writes_stdin() -> None:

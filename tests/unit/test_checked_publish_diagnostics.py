@@ -94,10 +94,10 @@ def test_target_locator_redacts_before_shortening(
         return 1, "", _DISPLAY_MARKER
 
     with (
-        use_secrets((_DISPLAY_MARKER,)),
+        use_secrets((_DISPLAY_MARKER,)) as scope,
         pytest.raises(ArchiveUnavailableError) as raised,
     ):
-        CargoTargetLocator(metadata)(tmp_path)
+        CargoTargetLocator(metadata, scope.redact)(tmp_path)
 
     assert REDACTED in str(raised.value), "the target lookup should show the marker"
 

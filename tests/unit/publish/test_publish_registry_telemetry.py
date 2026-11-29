@@ -130,3 +130,22 @@ def test_unobserved_lookup_does_not_emit_telemetry(
     assert script.sleeps == [2.0], "the observer does not drive retry decisions"
     assert not any(_counts().values()), "an unobserved adapter call emits no metrics"
     assert not caplog.records, "an unobserved adapter call emits no logs"
+
+
+def test_fetch_observer_accepts_a_counter_sink() -> None:
+    """The observer can report fixed labels without using global metrics."""
+    counts: list[tuple[str, str]] = []
+
+    def increment(name: str, *, result: str) -> None:
+        """Record one telemetry observation."""
+        counts.append((name, result))
+
+    telemetry = FetchTelemetry(
+        "https://example.invalid", lambda: 1.0, 3, increment=increment
+    )
+    telemetry.finished(is_published=True)
+
+    assert counts == [(ARCHIVE_FETCH_METRIC, "succeeded")], (
+        "the sink observes the outcome"
+    )
+    assert not any(_counts().values()), "the process accumulator stays unchanged"

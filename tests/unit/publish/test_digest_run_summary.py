@@ -4,9 +4,10 @@ import typing as typ
 
 from lading.commands.publish_archive_check import ArchiveVerifier
 from lading.commands.publish_archive_outcomes import LoggingObserver
+from lading.commands.publish_digest_files import sha256_file
 from lading.commands.publish_digest_run import archive_summary
 from lading.commands.publish_digests import ExpectedDigests
-from lading.commands.publish_target_dir import CargoOutputDirectories
+from lading.commands.publish_target_dir import CargoOutputDirectories, archive_stamp
 
 from .conftest import make_crate
 
@@ -21,6 +22,8 @@ def test_summary_names_the_digest_source_then_each_outcome(tmp_path: Path) -> No
         lambda root: CargoOutputDirectories(root, root),
         lambda name, version: None,
         LoggingObserver(),
+        sha256_file,
+        archive_stamp,
     )
     crate = make_crate(tmp_path, "alpha")
     verifier.mark_unverified(crate, "no archive")

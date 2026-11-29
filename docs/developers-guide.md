@@ -2247,17 +2247,15 @@ downgraded by `allow_unpublished_workspace_deps` during dry-run publication.
 `publish_digests.py`, `publish_archive_check.py`, `publish_archive_outcomes.py`
 and the `publish_registry` modules implement `--expect-digests` (issue
 [#419](https://github.com/leynos/lading/issues/419); [ADR-013](adrs/adr-0013-verify-archives-against-expected-digests.md)).
-`publish_digests` is the pure half: `parse_digest_text`,
-`load_expected_digests` and `validate_against_plan` turn the file into
-`ExpectedDigests` and reject it before anything is staged,
-`require_crates_io_crates` refuses a crate limited to another registry, and
-`sha256_file` hashes an archive in bounded chunks. The verifier is deliberately
-narrow and everything it needs is injected:
+`publish_digests` parses supplied text, validates it against the plan and
+refuses crates limited to another registry. `publish_digest_files` reads
+expectations and hashes local archives in bounded chunks. The verifier is
+deliberately narrow and everything it needs is injected:
 
 - `publish_archive_check.ArchiveVerifier` computes and compares digests and
   records outcomes. `publish_digest_run` selects the registry adapter and
   `create_verifier` binds it with the target locator and outcome observer.
-  Before packaging, `settle_published` invokes the network-capable
+  Before packaging, `decide_published` invokes the network-capable
   `lookup_published_digest`, compares the result and records the outcome.
   Packaging precedes publishing for each crate in both pipeline modes, so
   `is_already_published` reads the outcome of that crate's packaging step
@@ -2269,12 +2267,13 @@ narrow and everything it needs is injected:
   a live publish. The pipeline calls `mark_unverified` when a failed Cargo step
   is downgraded to a warning and `confirm_already_published` compares a version
   Cargo reports as taken.
-- `publish_target_dir.CargoTargetLocator` asks `cargo metadata --no-deps` for
-  each crate root's target and build directories once. Packaging exposes a copy
-  in `target_directory/package`. Modern Cargo publishes the file in
-  `build_directory/package/tmp-crate`, and earlier Cargo used
-  `build_directory/package`. When metadata omits `build_directory`, use the
-  reported target directory. The publish check accepts exactly one new or
+- `publish_target_dir.CargoTargetLocator` caches the directory query for
+  each crate root and formats failures with the supplied redaction function.
+  Archive hashing and file-stamp inspection are injected into the verifier.
+  Packaging exposes a copy in `target_directory/package`. Modern Cargo
+  publishes the file in `build_directory/package/tmp-crate`, and earlier Cargo
+  used `build_directory/package`. When metadata omits `build_directory`, use
+  the reported target directory. The publish check accepts exactly one new or
   changed candidate.
 - `publish_archive_outcomes` holds `ArchiveOutcome`, `CrateOutcome` and the
   `ArchiveObserver` port; `LoggingObserver` logs each outcome and increments the
@@ -2288,7 +2287,7 @@ choice (`command_runner`, `discovery_runner`), early validation
 (`digest_checks`), post-preflight validation of a fresh locked plan
 (`recheck_plan`), and `refuse_staged_defaults`, which repeats the registry
 check from the staged paths. `publish_cargo_config_files` supplies lazy
-filesystem reads, and `publish_cargo_config.select_default_registry` selects
+filesystem reads, and `publish_cargo_config.effective_default_registry` selects
 among the resulting values using Cargo's own order (`CARGO_REGISTRY_DEFAULT`,
 then `.cargo/config` or `.cargo/config.toml`, the extensionless file winning,
 from a start directory up through its ancestors, then Cargo home);
@@ -2307,38 +2306,39 @@ caller: `hidden_secrets` yields the run's scope and `command_runner` and
 `discovery_runner` build their redacting runners on it. The entry point's file
 is only the first: a relative `CARGO_HOME` is resolved by Cargo against each
 command's working directory, so before starting each command `redacting_runner`
-reads the credentials file of the home that command runs with
-(`invocation_cargo_home`: the call's own non-empty `CARGO_HOME`, Unix `HOME`
-even when empty, or a non-empty Windows `USERPROFILE`). An empty Unix `HOME`
-gives `.cargo` under the command's working directory. Relative paths resolve
-from that directory. The runner falls back to the entry point's resolved Cargo
-home when the command supplies no applicable value. It adds the file's tokens
-and those in the call's own `env` to the scope it was given with
-`SecretScope.hide`, so that command's relay hides them and, through the scope,
-so do later diagnostics and logs. A runner changes only the scope it is handed,
-never an enclosing one; when a `use_secrets` block ends, what its scope holds
-is handed to the enclosing scope (`SecretScope.parent`), so a learned token
-stays hidden until the outermost scope ends. A scope's `secrets` are its own
-values plus every enclosing scope's, read live, so a child sees what its parent
-learns later. The relative home is never made absolute once for the whole run.
-`redact_text` replaces, left to right, the longest secret starting at each
-position, so the result does not depend on the order secrets are given in.
-Every known secret is replaced, including one that could overlap the
-`<redacted>` marker, as a named-registry token that is just `redacted` could:
-`marker_for` then builds the marker from one character found in no secret
-(framed by `<` and `>` when no secret has a bracket), so no secret can show
-through it, and fails closed with `ValueError` if none is left. The marker
-depends only on the set of secrets, so `SecretRedactor` reproduces it exactly
-for any chunking by keeping the tail raw until later input settles it (a
-Hypothesis property checks the equivalence). The runner captures each stream
-raw and filters only the mirrored text (`stream_relay.relay_decoded` with a
-`RelayCapture`). Messages built from captured output use the live secret scope
-before any trimming or truncation. `command_detail` and `append_detail` still
-redact only the `secrets` passed explicitly. Diagnostics that also classify
-Cargo or Git failures inspect the raw capture for classification and redact the
-detail they show. The spawn error, the logged command line and the debug
-environment log redact by value too. `use_secrets` sanitizes an exception that
-propagates out of its scope
+reads the credentials file of the home that command runs with using non-empty
+`CARGO_HOME`, Unix `HOME`, or Windows `USERPROFILE`. Relative paths resolve
+from the command's working directory. Stable checked publishing requires Cargo
+1.90 or later for `cargo package --registry`. On Unix, Cargo 1.90 and newer in
+the tested range use the account home when `HOME` is empty. Cargo 1.88 and 1.89
+used `.cargo` in the working directory. For an explicitly empty `HOME` and
+absent or empty `CARGO_HOME`, lading inspects both locations for credentials,
+including when the command inherits that environment. The runner adds file and
+environment token values to its scope before entering the subprocess adapter.
+Windows token variable names are matched case-insensitively. A runner changes
+only the scope it is handed, never an enclosing one; when a `use_secrets` block
+ends, what its scope holds is handed to the enclosing scope
+(`SecretScope.parent`), so a learned token stays hidden until the outermost
+scope ends. A scope's `secrets` are its own values plus every enclosing
+scope's, read live, so a child sees what its parent learns later. The relative
+home is never made absolute once for the whole run. `redact_text` replaces,
+left to right, the longest secret starting at each position, so the result does
+not depend on the order secrets are given in. Every known secret is replaced,
+including one that could overlap the `<redacted>` marker, as a named-registry
+token that is just `redacted` could: `marker_for` then builds the marker from
+one character found in no secret (framed by `<` and `>` when no secret has a
+bracket), so no secret can show through it, and fails closed with `ValueError`
+if none is left. The marker depends only on the set of secrets, so
+`SecretRedactor` reproduces it exactly for any chunking by keeping the tail raw
+until later input settles it (a Hypothesis property checks the equivalence).
+The runner captures each stream raw and filters only the mirrored text
+(`stream_relay.relay_decoded` with a `RelayCapture`). Messages built from
+captured output use the live secret scope before any trimming or truncation.
+`command_detail` and `append_detail` still redact only the `secrets` passed
+explicitly. Diagnostics that also classify Cargo or Git failures inspect the
+raw capture for classification and redact the detail they show. The spawn
+error, the logged command line and the debug environment log redact by value
+too. `use_secrets` sanitizes an exception that propagates out of its scope
 (`lading.utils.exception_redaction.sanitize_exception`: strings at any depth of
 `args` and attributes, notes and the whole cause and context chain, in place,
 (containers that contain themselves terminate; any traversal failure falls back

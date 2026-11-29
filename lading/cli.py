@@ -155,7 +155,11 @@ def _run_with_context(
     str
         The command's rendered summary.
     """
-    home = None if environment is None else environment.cargo_home
+    home = (
+        None
+        if environment is None
+        else environment.credential_homes or environment.cargo_home
+    )
     hidden: AbstractContextManager[SecretScope | None] = (
         nullcontext() if environment is None else use_secrets(environment.secrets)
     )

@@ -23,9 +23,13 @@ Examples
 """
 
 import collections.abc as cabc
+import dataclasses as dc
 import os
 import typing as typ
 from pathlib import Path
+
+if os.name != "nt":
+    import pwd
 
 from lading.runtime.credentials import credential_file_tokens
 from lading.runtime.subprocess_runner import SubprocessContext, run_logged
@@ -36,19 +40,97 @@ if typ.TYPE_CHECKING:
     from lading.utils.secret_scope import SecretScope
 
 
+_IS_WINDOWS = os.name == "nt"
+
+
+def unix_account_cargo_home() -> Path | None:
+    """Find the current Unix account's Cargo directory independently of HOME.
+
+    Returns
+    -------
+    Path | None
+        The native Cargo home when the user database supplies one.
+    """
+    if os.name == "nt":
+        return None
+    try:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        return None
+    return Path(home) / ".cargo" if home else None
+
+
+def has_ambiguous_home(
+    environment: cabc.Mapping[str, str], *, is_windows: bool
+) -> bool:
+    """Whether old and current Cargo disagree on an explicitly empty HOME."""
+    if is_windows:
+        return False
+    return (
+        "HOME" in environment
+        and not environment["HOME"]
+        and not environment.get("CARGO_HOME")
+    )
+
+
+@dc.dataclass(frozen=True, slots=True)
+class CargoCredentialHomes:
+    """Resolve where a checked command could read its Cargo credentials.
+
+    Current Unix Cargo ignores an empty HOME. Older versions appended
+    ``.cargo`` to it and opened that relative path in the command directory.
+    Both directories are inspected only in that ambiguous case.
+    """
+
+    inherited: Path | None
+    account: Path | None = None
+    inherited_legacy: bool = False
+    is_windows: bool = _IS_WINDOWS
+
+    def for_command(
+        self, cwd: Path | None, env: cabc.Mapping[str, str] | None
+    ) -> tuple[Path, ...]:
+        """Return the candidate credential homes for one command.
+
+        Returns
+        -------
+        tuple[Path, ...]
+            Resolved directories to inspect before the command starts.
+        """
+        default = self.inherited if env is None else self.account or self.inherited
+        selected = invocation_cargo_home(default, cwd, env, is_windows=self.is_windows)
+        legacy = (
+            self.inherited_legacy
+            if env is None
+            else has_ambiguous_home(env, is_windows=self.is_windows)
+        )
+        return _credential_candidates(selected, cwd, legacy=legacy)
+
+
+def _credential_candidates(
+    selected: Path | None, cwd: Path | None, *, legacy: bool
+) -> tuple[Path, ...]:
+    """Include the old Cargo location when the selected home is ambiguous."""
+    paths = () if selected is None else (selected,)
+    if not legacy:
+        return paths
+    old = Path(".cargo") if cwd is None else cwd / ".cargo"
+    return tuple(dict.fromkeys((*paths, old)))
+
+
 def invocation_cargo_home(
     default: Path | None,
     cwd: Path | None,
     env: cabc.Mapping[str, str] | None,
     *,
-    is_windows: bool = os.name == "nt",
+    is_windows: bool = _IS_WINDOWS,
 ) -> Path | None:
     """Return the Cargo home one command runs with, as seen from lading.
 
     The command's own ``CARGO_HOME`` wins over ``default`` (the entry point's).
-    Otherwise Cargo appends ``.cargo`` to Unix ``HOME`` (even when empty) or a
-    non-empty Windows ``USERPROFILE``. In the absence of an applicable
-    override, use the entry point's resolved default. Join relative homes to
+    Otherwise current Cargo appends ``.cargo`` to the non-empty Unix
+    ``HOME`` or Windows ``USERPROFILE``. The caller supplies the fallback
+    for an absent or empty setting. Join relative homes to
     the command's working directory.
 
     Parameters
@@ -97,11 +179,11 @@ def _environment_cargo_home(
         profile = variables.get("USERPROFILE")
         return Path(profile) / ".cargo" if profile else None
     home = variables.get("HOME")
-    return None if home is None else Path(home) / ".cargo"
+    return Path(home) / ".cargo" if home else None
 
 
 def redacting_runner(
-    scope: SecretScope, *, cargo_home: Path | None = None
+    scope: SecretScope, *, cargo_home: CargoCredentialHomes | Path | None = None
 ) -> CommandRunner:
     """Return a runner whose relayed output and logs never show the scope's secrets.
 
@@ -114,9 +196,8 @@ def redacting_runner(
         in its own ``env`` and in the credentials file of the Cargo home it
         runs with are added to it, so they are hidden from that command's
         output and, through the scope, from later messages.
-    cargo_home : Path | None
-        The entry point's Cargo home, possibly relative, from which each
-        command's own home is resolved (see :func:`invocation_cargo_home`).
+    cargo_home : CargoCredentialHomes | Path | None
+        The home resolver, or the entry point's inherited home alone.
 
     Returns
     -------
@@ -127,6 +208,11 @@ def redacting_runner(
         them must be redacted with the active redaction helpers before it is
         shown.
     """
+    homes = (
+        cargo_home
+        if isinstance(cargo_home, CargoCredentialHomes)
+        else CargoCredentialHomes(cargo_home)
+    )
 
     def run(
         command: cabc.Sequence[str],
@@ -138,9 +224,9 @@ def redacting_runner(
         """Execute ``command`` through the subprocess adapter."""
         # Hidden before the credentials file is read: a warning about it
         # names a path that can hold one of these values.
-        scope.hide(registry_token_values(env or {}))
-        home = invocation_cargo_home(cargo_home, cwd, env)
-        scope.hide(credential_file_tokens(home, secrets=scope.secrets))
+        scope.hide(registry_token_values(env or {}, is_windows=homes.is_windows))
+        candidates = homes.for_command(cwd, env)
+        scope.hide(credential_file_tokens(candidates, secrets=scope.secrets))
         context = SubprocessContext(
             cwd=cwd, env=env, echo_stdout=echo_stdout, secrets=scope.secrets
         )

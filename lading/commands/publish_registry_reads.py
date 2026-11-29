@@ -77,7 +77,8 @@ def declared_length(response: Response) -> int | None:
     """
     headers = getattr(response, "headers", None)
     raw = None if headers is None else headers.get("Content-Length")
-    return int(raw) if raw is not None and str(raw).isdigit() else None
+    value = "" if raw is None else str(raw).strip(" \t")
+    return int(value) if value.isascii() and value.isdecimal() else None
 
 
 def _limit_socket_wait(response: Response, seconds: float) -> None:

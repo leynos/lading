@@ -8,14 +8,25 @@ import pytest
 from lading.commands import publish
 from lading.commands.publish_cargo_config import (
     CargoEnvironment,
+    RegistryDefault,
     effective_default_registry,
     refuse_alternate_default_at,
-    select_default_registry,
 )
+from lading.commands.publish_cargo_config_files import configured_registry_defaults
+from lading.commands.publish_digest_run import registry_defaults_at
 from lading.commands.publish_errors import ExpectedDigestsError
 
 if typ.TYPE_CHECKING:
     from tests.helpers.publish_digests import PublishRig
+
+
+def _read_default(
+    start: Path, *, cargo_home: Path | None, env_default: str | None
+) -> str | None:
+    """Run the adapter and selection policy with a filesystem fixture."""
+    return effective_default_registry(
+        env_default, configured_registry_defaults(start, cargo_home)
+    )
 
 
 def _write_config(directory: Path, text: str, *, name: str = "config.toml") -> Path:
@@ -33,9 +44,9 @@ def _default(registry: str) -> str:
 
 def test_nothing_configured_means_no_default(tmp_path: Path) -> None:
     """An empty tree and no Cargo home leave Cargo on crates.io."""
-    assert (
-        effective_default_registry(tmp_path, cargo_home=None, env_default=None) is None
-    ), "no configuration must give no default"
+    assert _read_default(tmp_path, cargo_home=None, env_default=None) is None, (
+        "no configuration must give no default"
+    )
 
 
 def test_nearest_configuration_wins(tmp_path: Path) -> None:
@@ -47,13 +58,13 @@ def test_nearest_configuration_wins(tmp_path: Path) -> None:
     (home).mkdir()
     (home / "config.toml").write_text(_default("home"), encoding="utf-8")
 
-    assert effective_default_registry(root, cargo_home=home, env_default=None) == (
-        "ancestor"
-    ), "an ancestor must beat Cargo home"
+    assert _read_default(root, cargo_home=home, env_default=None) == ("ancestor"), (
+        "an ancestor must beat Cargo home"
+    )
     _write_config(root, _default("workspace"))
-    assert effective_default_registry(root, cargo_home=home, env_default=None) == (
-        "workspace"
-    ), "the workspace root must beat its ancestors"
+    assert _read_default(root, cargo_home=home, env_default=None) == ("workspace"), (
+        "the workspace root must beat its ancestors"
+    )
 
 
 def test_environment_beats_every_file(tmp_path: Path) -> None:
@@ -61,8 +72,7 @@ def test_environment_beats_every_file(tmp_path: Path) -> None:
     _write_config(tmp_path, _default("configured"))
 
     assert (
-        effective_default_registry(tmp_path, cargo_home=None, env_default="from-env")
-        == "from-env"
+        _read_default(tmp_path, cargo_home=None, env_default="from-env") == "from-env"
     ), "the environment must win"
 
 
@@ -70,9 +80,9 @@ def test_legacy_config_name_is_read(tmp_path: Path) -> None:
     """The legacy ``.cargo/config`` is honoured as Cargo does."""
     _write_config(tmp_path, _default("legacy"), name="config")
 
-    assert effective_default_registry(tmp_path, cargo_home=None, env_default=None) == (
-        "legacy"
-    ), "the legacy file name must be read"
+    assert _read_default(tmp_path, cargo_home=None, env_default=None) == ("legacy"), (
+        "the legacy file name must be read"
+    )
 
 
 def test_file_without_a_default_defers_to_the_next(tmp_path: Path) -> None:
@@ -82,9 +92,9 @@ def test_file_without_a_default_defers_to_the_next(tmp_path: Path) -> None:
     _write_config(root, "[build]\njobs = 2\n")
     _write_config(tmp_path, _default("ancestor"))
 
-    assert effective_default_registry(root, cargo_home=None, env_default=None) == (
-        "ancestor"
-    ), "only a file that sets registry.default decides"
+    assert _read_default(root, cargo_home=None, env_default=None) == ("ancestor"), (
+        "only a file that sets registry.default decides"
+    )
 
 
 def test_malformed_configuration_is_reported(tmp_path: Path) -> None:
@@ -92,7 +102,7 @@ def test_malformed_configuration_is_reported(tmp_path: Path) -> None:
     _write_config(tmp_path, "[registry\n")
 
     with pytest.raises(ExpectedDigestsError, match="Cannot read Cargo configuration"):
-        effective_default_registry(tmp_path, cargo_home=None, env_default=None)
+        _read_default(tmp_path, cargo_home=None, env_default=None)
 
 
 @pytest.mark.parametrize("where", ["workspace", "ancestor", "cargo_home"])
@@ -163,9 +173,9 @@ def test_extensionless_config_wins_when_both_files_exist(tmp_path: Path) -> None
     _write_config(tmp_path, _default("internal"), name="config")
     _write_config(tmp_path, _default("crates-io"), name="config.toml")
 
-    assert effective_default_registry(tmp_path, cargo_home=None, env_default=None) == (
-        "internal"
-    ), "the extensionless file must be the one that is read"
+    assert _read_default(tmp_path, cargo_home=None, env_default=None) == ("internal"), (
+        "the extensionless file must be the one that is read"
+    )
 
 
 def test_toml_config_is_ignored_when_the_extensionless_file_exists(
@@ -175,9 +185,9 @@ def test_toml_config_is_ignored_when_the_extensionless_file_exists(
     _write_config(tmp_path, "[build]\njobs = 1\n", name="config")
     _write_config(tmp_path, _default("internal"), name="config.toml")
 
-    assert (
-        effective_default_registry(tmp_path, cargo_home=None, env_default=None) is None
-    ), "Cargo would not read the shadowed file, so neither does lading"
+    assert _read_default(tmp_path, cargo_home=None, env_default=None) is None, (
+        "Cargo would not read the shadowed file, so neither does lading"
+    )
 
 
 def test_digests_without_a_resolved_cargo_environment_are_refused(
@@ -231,16 +241,16 @@ def test_relative_cargo_home_is_resolved_against_each_invocation_directory(
     relative_home = Path("chome")
 
     assert (
-        effective_default_registry(original, cargo_home=relative_home, env_default=None)
-        is None
+        _read_default(original, cargo_home=relative_home, env_default=None) is None
     ), "the checkout's Cargo home has no alternate default"
     assert (
-        effective_default_registry(staged, cargo_home=relative_home, env_default=None)
-        == "internal"
+        _read_default(staged, cargo_home=relative_home, env_default=None) == "internal"
     ), "the staged invocation directory's Cargo home must be read"
     with pytest.raises(ExpectedDigestsError, match="staged crate"):
         refuse_alternate_default_at(
-            [("staged crate alpha", staged)], CargoEnvironment(None, relative_home)
+            registry_defaults_at(
+                [("staged crate alpha", staged)], CargoEnvironment(None, relative_home)
+            )
         )
 
 
@@ -254,10 +264,9 @@ def test_an_absolute_cargo_home_is_read_wherever_the_invocation_is(
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
 
-    assert (
-        effective_default_registry(elsewhere, cargo_home=home, env_default=None)
-        == "internal"
-    ), "the absolute home must apply from any directory"
+    assert _read_default(elsewhere, cargo_home=home, env_default=None) == "internal", (
+        "the absolute home must apply from any directory"
+    )
 
 
 @pytest.mark.parametrize(
@@ -273,6 +282,40 @@ def test_select_default_registry_uses_supplied_precedence(
     environment: str | None, configured: tuple[str | None, ...], expected: str | None
 ) -> None:
     """Select a default from resolved values without a filesystem."""
-    assert select_default_registry(environment, configured) == expected, (
+    assert effective_default_registry(environment, configured) == expected, (
         "environment wins first, then the nearest non-empty configured default"
     )
+
+
+def test_registry_refusal_uses_only_resolved_input_values() -> None:
+    """The policy chooses the first unsupported registry without reading files."""
+    defaults = (
+        RegistryDefault("workspace", "crates-io"),
+        RegistryDefault("member", "private"),
+    )
+    with pytest.raises(ExpectedDigestsError, match="registry for member is 'private'"):
+        refuse_alternate_default_at(defaults)
+
+
+def test_configuration_permission_failure_is_preserved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed inspection is different from an absent configuration."""
+    check = tmp_path / ".cargo" / "config"
+    original = Path.stat
+    denial = PermissionError("synthetic operating-system denial")
+
+    def stat(path: Path, *, follow_symlinks: bool = True) -> object:
+        """Report a controlled inspection result for this candidate only."""
+        if path == check:
+            raise denial
+        return original(path, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    with pytest.raises(
+        ExpectedDigestsError, match="Cannot inspect Cargo configuration"
+    ) as failed:
+        _read_default(tmp_path, cargo_home=None, env_default=None)
+
+    assert failed.value.__cause__ is denial, "the adapter should preserve the cause"

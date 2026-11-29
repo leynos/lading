@@ -12,14 +12,20 @@ import contextlib
 import functools
 import typing as typ
 
-from lading.commands import publish_cargo_config, publish_digests, publish_pipeline
+from lading.commands import (
+    publish_cargo_config,
+    publish_digest_files,
+    publish_digests,
+    publish_execution,
+)
 from lading.commands.publish_archive_check import ArchiveVerifier, create_verifier
+from lading.commands.publish_cargo_config_files import configured_registry_defaults
 from lading.commands.publish_execution import redacting_invoke
 from lading.commands.publish_registry import fetch_crates_io_digest
 from lading.commands.publish_registry_telemetry import FetchTelemetry
-from lading.commands.publish_staging import _resolve_staged_crate_root
+from lading.commands.publish_staging_tree import resolve_staged_crate_root
 from lading.runtime.redacting_runner import redacting_runner
-from lading.utils.secret_scope import SecretScope, use_secrets
+from lading.utils.secret_scope import SecretScope, redact_active, use_secrets
 
 if typ.TYPE_CHECKING:
     import pathlib
@@ -49,8 +55,33 @@ def discovery_runner(
     if scope is None or environment is None:
         return None
     return options.command_runner or redacting_runner(
-        scope, cargo_home=environment.cargo_home
+        scope, cargo_home=environment.credential_homes or environment.cargo_home
     )
+
+
+def registry_defaults_at(
+    starts: cabc.Iterable[tuple[str, pathlib.Path]],
+    environment: publish_cargo_config.CargoEnvironment,
+    *,
+    read: cabc.Callable[
+        [pathlib.Path, pathlib.Path | None], cabc.Iterable[str | None]
+    ] = configured_registry_defaults,
+) -> cabc.Iterator[publish_cargo_config.RegistryDefault]:
+    """Resolve registry inputs for the policy through the supplied adapter.
+
+    Yields
+    ------
+    RegistryDefault
+        The effective registry and its location label for each Cargo invocation.
+    """
+    for label, start in starts:
+        configured = (
+            () if environment.default_registry else read(start, environment.cargo_home)
+        )
+        default = publish_cargo_config.effective_default_registry(
+            environment.default_registry, configured
+        )
+        yield publish_cargo_config.RegistryDefault(label, default)
 
 
 def refuse_staged_defaults(
@@ -69,11 +100,13 @@ def refuse_staged_defaults(
     starts += [
         (
             f"staged crate {crate.name}",
-            _resolve_staged_crate_root(crate, plan, staging_root),
+            resolve_staged_crate_root(crate, plan, staging_root),
         )
         for crate in plan.publishable
     ]
-    publish_cargo_config.refuse_alternate_default_at(starts, options.cargo_environment)
+    publish_cargo_config.refuse_alternate_default_at(
+        registry_defaults_at(starts, options.cargo_environment)
+    )
 
 
 def command_runner(options: PublishOptions, scope: SecretScope | None) -> CommandRunner:
@@ -92,8 +125,10 @@ def command_runner(options: PublishOptions, scope: SecretScope | None) -> Comman
         return options.command_runner
     environment = options.cargo_environment
     if scope is None or environment is None:
-        return publish_pipeline._invoke
-    return redacting_invoke(scope, cargo_home=environment.cargo_home)
+        return publish_execution.invoke
+    return redacting_invoke(
+        scope, cargo_home=environment.credential_homes or environment.cargo_home
+    )
 
 
 def digest_checks(
@@ -119,7 +154,7 @@ def digest_checks(
     fetch = options.published_digest_fetcher
     if fetch is None:
         fetch = functools.partial(fetch_crates_io_digest, observe=FetchTelemetry)
-    return create_verifier(expected, runner, fetch)
+    return create_verifier(expected, runner, fetch, redact=redact_active)
 
 
 def recheck_plan(
@@ -129,8 +164,12 @@ def recheck_plan(
 ) -> None:
     """Require the planned crates to match the recorded identities and registry."""
     if options.cargo_environment is not None:
-        publish_cargo_config.refuse_alternate_default(
-            plan, plan.workspace_root, options.cargo_environment
+        starts = [("the workspace", plan.workspace_root)]
+        starts += [
+            (f"crate {crate.name}", crate.root_path) for crate in plan.publishable
+        ]
+        publish_cargo_config.refuse_alternate_default_at(
+            registry_defaults_at(starts, options.cargo_environment)
         )
     publish_digests.validate_against_plan(expected, plan)
     publish_digests.require_crates_io_crates(plan)
@@ -142,7 +181,7 @@ def load_expected_digests(
     """Read the ``--expect-digests`` file, if one was given, before any work."""
     if options.expect_digests is None:
         return None
-    return publish_digests.load_expected_digests(
+    return publish_digest_files.load_expected_digests(
         workspace_root / options.expect_digests
     )
 

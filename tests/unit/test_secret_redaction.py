@@ -282,3 +282,18 @@ def test_a_longer_secret_that_completes_later_beats_a_shorter_prefix() -> None:
     streamed = redactor.feed("abc") + redactor.feed("def") + redactor.flush()
 
     assert streamed == REDACTED, "the longer secret must be replaced whole"
+
+
+@pytest.mark.parametrize("is_windows", [False, True])
+def test_registry_token_matching_respects_environment_key_rules(
+    *, is_windows: bool
+) -> None:
+    """Match both key spellings on Windows and exact spelling on Unix."""
+    inputs = {
+        "CARGO_REGISTRY_TOKEN": "alpha-mark",
+        "cargo_registries_test_token": "beta-mark",
+    }
+    expected = {"alpha-mark", "beta-mark"} if is_windows else {"alpha-mark"}
+    assert set(registry_token_values(inputs, is_windows=is_windows)) == expected, (
+        "the platform controls matching without changing the supplied environment"
+    )

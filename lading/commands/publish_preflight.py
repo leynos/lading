@@ -43,7 +43,7 @@ from pathlib import Path
 from lading.commands.lockfile_repository import CargoLockfileInspectionRepository
 from lading.commands.publish_diagnostics import _append_compiletest_diagnostics
 from lading.commands.publish_errors import PublishPreflightError
-from lading.commands.publish_execution import _invoke
+from lading.commands.publish_execution import invoke
 from lading.commands.publish_lockfile_preflight import _validate_lockfile_freshness
 from lading.commands.publish_skip import SkipPreflightDecision, resolve_skip_preflight
 from lading.utils import metrics
@@ -318,7 +318,7 @@ def _run_checks(
     support the cargo checks, so they are skipped alongside them.
     """
     started_at = request.clock()
-    command_runner = request.runner or _invoke
+    command_runner = request.runner or invoke
     preflight_config = request.configuration.preflight
     base_env = _build_preflight_environment(preflight_config.env_overrides)
     decision = resolve_skip_preflight(request.skip, configured=preflight_config.skip)

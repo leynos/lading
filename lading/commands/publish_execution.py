@@ -2,7 +2,7 @@
 
 Two concerns live here, both used by :mod:`lading.commands.publish_pipeline`:
 
-* :func:`_invoke` runs a command through the production subprocess runner
+* :func:`invoke` runs a command through the production subprocess runner
   and maps spawn and argument failures onto
   :class:`~lading.commands.publish_errors.PublishPreflightError`, so the
   publish workflow reports them through its own error boundary.
@@ -30,6 +30,7 @@ from lading.utils import metrics
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
+    from lading.runtime.redacting_runner import CargoCredentialHomes
     from lading.utils.secret_scope import SecretScope
 
 # Duration of each per-crate cargo invocation, labelled by ``subcommand``
@@ -65,7 +66,7 @@ def _map_errors(runner: CommandRunner) -> CommandRunner:
     return invoke
 
 
-def _invoke(
+def invoke(
     command: cabc.Sequence[str],
     *,
     cwd: Path | None = None,
@@ -79,14 +80,14 @@ def _invoke(
 
 
 def redacting_invoke(
-    scope: SecretScope, *, cargo_home: Path | None = None
+    scope: SecretScope, *, cargo_home: CargoCredentialHomes | Path | None = None
 ) -> CommandRunner:
     """Return the default publish runner with ``scope``'s secrets hidden.
 
     Returns
     -------
     CommandRunner
-        Behaves like :func:`_invoke`, with the same error mapping. The
+        Behaves like :func:`invoke`, with the same error mapping. The
         scope's secrets (and registry tokens a call brings) are hidden from
         what it relays to the console and logs. The captured stdout and
         stderr it returns are raw, exactly as the child wrote them, because
@@ -163,7 +164,7 @@ __all__ = [
     "CARGO_DURATION_METRIC",
     "_CargoInvocation",
     "_TimedCargoResult",
-    "_invoke",
     "_run_timed_cargo",
+    "invoke",
     "redacting_invoke",
 ]

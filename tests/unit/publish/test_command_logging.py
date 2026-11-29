@@ -25,7 +25,7 @@ def test_invoke_logs_command_with_cwd(
 ) -> None:
     """``_invoke`` should log the command line and working directory."""
     caplog.set_level(logging.INFO, logger="lading.runtime.subprocess_runner")
-    exit_code, stdout, stderr = publish_execution._invoke(
+    exit_code, stdout, stderr = publish_execution.invoke(
         ("echo", "hello"), cwd=tmp_path
     )
 
@@ -44,7 +44,7 @@ def test_invoke_logs_command_without_cwd(
     """``_invoke`` should omit ``cwd`` details when not provided."""
     caplog.set_level(logging.INFO, logger="lading.runtime.subprocess_runner")
 
-    exit_code, stdout, stderr = publish_execution._invoke(("echo", "hello"))
+    exit_code, stdout, stderr = publish_execution.invoke(("echo", "hello"))
 
     assert exit_code == 0, "the echo command must exit successfully"
     assert stdout.strip() == "hello", "stdout must carry the echoed payload"
@@ -69,7 +69,7 @@ sys.stderr.write("beta")
 sys.stderr.flush()
 """
 
-    exit_code, stdout, stderr = publish_execution._invoke((
+    exit_code, stdout, stderr = publish_execution.invoke((
         sys.executable,
         "-c",
         script,

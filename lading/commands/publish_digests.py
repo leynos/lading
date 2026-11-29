@@ -4,9 +4,8 @@ A release workflow can package the workspace in a job that holds no registry
 credential, record each archive's SHA-256 with ``sha256sum``, and ask a later,
 credentialed ``lading publish`` to upload only those bytes. This module owns
 the pure half of that contract: parsing the ``sha256sum``-format file,
-checking it against the publish plan, and hashing and comparing archives. The
-side effects that act on the result live in
-:mod:`lading.commands.publish_archive_check`.
+checking it against the publish plan, and naming the archive files. The
+filesystem adapter is :mod:`lading.commands.publish_digest_files`.
 
 Every failure here is an :class:`~lading.commands.publish_errors.ExpectedDigestsError`
 raised before lading stages, packages, or uploads anything, so a typo in the
@@ -22,10 +21,8 @@ Examples
 """
 
 import dataclasses as dc
-import hashlib
 import re
 import typing as typ
-from pathlib import Path
 
 from lading.commands.publish_errors import ExpectedDigestsError
 
@@ -38,7 +35,6 @@ if typ.TYPE_CHECKING:
 # ``sha256sum`` text mode writes the digest, two spaces, then the name. Crate
 # archive names never contain whitespace, so a name that does is malformed.
 _ENTRY_PATTERN = re.compile(r"(?P<digest>[0-9A-Fa-f]{64})  (?P<name>\S+)")
-_READ_CHUNK_BYTES = 1024 * 1024
 _ARCHIVE_SUFFIX = ".crate"
 
 
@@ -68,43 +64,6 @@ def archive_filename(name: str, version: str) -> str:
 def crate_archive_filename(crate: WorkspaceCrate) -> str:
     """Return the archive file name for ``crate``."""
     return archive_filename(crate.name, crate.version)
-
-
-def sha256_file(path: Path) -> str:
-    r"""Return the lowercase SHA-256 hex digest of the file at ``path``.
-
-    The file is read in bounded chunks, so a large archive is never held in
-    memory whole.
-
-    Parameters
-    ----------
-    path : Path
-        The file to hash.
-
-    Returns
-    -------
-    str
-        The 64-digit lowercase hex digest.
-
-    Raises
-    ------
-    OSError
-        If the file cannot be read.
-
-    Examples
-    --------
-    >>> import tempfile
-    >>> with tempfile.TemporaryDirectory() as directory:
-    ...     target = Path(directory) / "empty.crate"
-    ...     _ = target.write_bytes(b"")
-    ...     sha256_file(target)[:8]
-    'e3b0c442'
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by Path.open
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        while chunk := stream.read(_READ_CHUNK_BYTES):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -228,41 +187,6 @@ def parse_digest_text(text: str, *, source: str) -> dict[str, str]:
     if problems:
         raise ExpectedDigestsError("\n".join(problems))
     return digests
-
-
-def load_expected_digests(path: Path) -> ExpectedDigests:
-    r"""Read and parse the digest file at ``path``.
-
-    Parameters
-    ----------
-    path : Path
-        The ``--expect-digests`` file.
-
-    Returns
-    -------
-    ExpectedDigests
-        The parsed digests.
-
-    Raises
-    ------
-    ExpectedDigestsError
-        If the file cannot be read or decoded, or is malformed.
-
-    Examples
-    --------
-    >>> import tempfile
-    >>> with tempfile.TemporaryDirectory() as directory:
-    ...     target = Path(directory) / "digests.txt"
-    ...     _ = target.write_text("0" * 64 + "  a-1.0.0.crate\n", encoding="utf-8")
-    ...     sorted(load_expected_digests(target).digests)
-    ['a-1.0.0.crate']
-    """
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        message = f"Cannot read expected digests from {path}: {exc}"
-        raise ExpectedDigestsError(message) from exc
-    return ExpectedDigests(str(path), parse_digest_text(text, source=str(path)))
 
 
 def validate_against_plan(expected: ExpectedDigests, plan: PublishPlan) -> None:

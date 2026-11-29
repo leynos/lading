@@ -9,13 +9,19 @@ command, a scope that hides those token values from everything lading prints.
 """
 
 import collections.abc as cabc
+import os
 import sys
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 
 from lading.commands.publish_cargo_config import CargoEnvironment
 from lading.runtime.credentials import credential_file_tokens
-from lading.runtime.redacting_runner import invocation_cargo_home
+from lading.runtime.redacting_runner import (
+    CargoCredentialHomes,
+    has_ambiguous_home,
+    invocation_cargo_home,
+    unix_account_cargo_home,
+)
 from lading.utils.redaction import registry_token_values
 from lading.utils.secret_scope import redact_active, use_secrets
 
@@ -95,10 +101,17 @@ def print_error(message: str) -> None:
     print(redact_active(message), file=sys.stderr)
 
 
-def cargo_home(environment: cabc.Mapping[str, str]) -> Path:
-    """Return Cargo's home directory: ``CARGO_HOME``, else ``~/.cargo``."""
-    chosen = invocation_cargo_home(None, None, environment)
-    return chosen if chosen is not None else Path.home() / ".cargo"
+def _resolve_credential_homes(
+    environment: cabc.Mapping[str, str],
+) -> CargoCredentialHomes:
+    """Resolve inherited credential locations once at the entry point."""
+    account = unix_account_cargo_home()
+    inherited = invocation_cargo_home(account, None, environment)
+    return CargoCredentialHomes(
+        inherited or Path.home() / ".cargo",
+        account=account,
+        inherited_legacy=has_ambiguous_home(environment, is_windows=os.name == "nt"),
+    )
 
 
 def cargo_environment(environment: cabc.Mapping[str, str]) -> CargoEnvironment:
@@ -113,12 +126,13 @@ def cargo_environment(environment: cabc.Mapping[str, str]) -> CargoEnvironment:
     CargoEnvironment
         The resolved environment.
     """
-    home = cargo_home(environment)
+    homes = _resolve_credential_homes(environment)
     known = registry_token_values(environment)
-    found = credential_file_tokens(home, secrets=known)
+    found = credential_file_tokens(homes.for_command(None, None), secrets=known)
     secrets = {*known, *found}
     return CargoEnvironment(
         default_registry=environment.get(CARGO_REGISTRY_DEFAULT_ENV_VAR),
-        cargo_home=home,
+        cargo_home=homes.inherited,
         secrets=tuple(sorted(secrets, key=lambda value: (-len(value), value))),
+        credential_homes=homes,
     )

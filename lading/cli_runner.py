@@ -15,6 +15,8 @@ from .runtime import CommandRunner, subprocess_runner
 from .runtime.redacting_runner import redacting_runner
 
 if typ.TYPE_CHECKING:
+    from lading.runtime.redacting_runner import CargoCredentialHomes
+
     from .utils.secret_scope import SecretScope
 
 _CMD_MOX_STUB_ENV = "LADING_USE_CMD_MOX_STUB"
@@ -22,7 +24,9 @@ _CMD_MOX_TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
 def _select_runner(
-    scope: SecretScope | None = None, *, cargo_home: Path | None = None
+    scope: SecretScope | None = None,
+    *,
+    cargo_home: CargoCredentialHomes | Path | None = None,
 ) -> CommandRunner:
     """Return the command runner selected for this CLI invocation.
 

@@ -25,15 +25,7 @@ The selection policy works on those values in precedence order.
 
 Examples
 --------
->>> import tempfile
->>> from pathlib import Path
->>> with tempfile.TemporaryDirectory() as directory:
-...     root = Path(directory) / "ws"
-...     (root / ".cargo").mkdir(parents=True)
-...     _ = (root / ".cargo" / "config.toml").write_text(
-...         '[registry]\ndefault = "internal"\n', encoding="utf-8"
-...     )
-...     effective_default_registry(root, cargo_home=None, env_default=None)
+>>> effective_default_registry(None, (None, "internal", "crates-io"))
 'internal'
 """
 
@@ -41,13 +33,12 @@ import collections.abc as cabc
 import dataclasses as dc
 import typing as typ
 
-from lading.commands.publish_cargo_config_files import configured_registry_defaults
 from lading.commands.publish_errors import ExpectedDigestsError
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
-    from lading.commands.publish_plan import PublishPlan
+    from lading.runtime.redacting_runner import CargoCredentialHomes
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -68,14 +59,17 @@ class CargoEnvironment:
         Cargo's home directory, or ``None`` when it has none to search.
     secrets : tuple[str, ...]
         Registry credential values to hide from subprocess output.
+    credential_homes : CargoCredentialHomes | None
+        Credential lookup rules for commands with their own environments.
     """
 
     default_registry: str | None
     cargo_home: Path | None
     secrets: tuple[str, ...] = dc.field(default=(), repr=False)
+    credential_homes: CargoCredentialHomes | None = None
 
 
-def select_default_registry(
+def effective_default_registry(
     env_default: str | None, configured: cabc.Iterable[str | None]
 ) -> str | None:
     """Select the environment default or the first non-empty configured default.
@@ -87,93 +81,41 @@ def select_default_registry(
 
     Examples
     --------
-    >>> select_default_registry(None, (None, "local", "fallback"))
+    >>> effective_default_registry(None, (None, "local", "fallback"))
     'local'
-    >>> select_default_registry("crates-io", ("local",))
+    >>> effective_default_registry("crates-io", ("local",))
     'crates-io'
     """
     return env_default or next(filter(None, configured), None)
 
 
-def effective_default_registry(
-    start: Path, *, cargo_home: Path | None, env_default: str | None
-) -> str | None:
-    """Return the default registry Cargo would publish to, or ``None``.
+@dc.dataclass(frozen=True, slots=True)
+class RegistryDefault:
+    """The resolved registry and location label for one Cargo invocation."""
+
+    location: str
+    registry: str | None
+
+
+def refuse_alternate_default_at(defaults: cabc.Iterable[RegistryDefault]) -> None:
+    """Refuse the first resolved default that names another registry.
 
     Parameters
     ----------
-    start : Path
-        The directory Cargo runs in; it and its ancestors are searched for
-        ``.cargo/config``.
-    cargo_home : Path | None
-        The Cargo home directory, searched last, or ``None`` to skip it.
-    env_default : str | None
-        The value of ``CARGO_REGISTRY_DEFAULT``, which takes precedence.
-
-    Returns
-    -------
-    str | None
-        The registry name, or ``None`` when nothing configures one, which
-        means crates.io.
+    defaults : Iterable[RegistryDefault]
+        Resolved registry names and their location labels.
 
     Raises
     ------
     ExpectedDigestsError
-        If a Cargo configuration file that exists cannot be read or parsed;
-        Cargo would fail on it too, and guessing past it could hide a registry.
-    """  # ruff: ignore[docstring-extraneous-exception] -- raised while reading the adapter's iterator
-    return select_default_registry(
-        env_default, configured_registry_defaults(start, cargo_home)
-    )
-
-
-def refuse_alternate_default(
-    plan: PublishPlan, workspace_root: Path, environment: CargoEnvironment
-) -> None:
-    """Refuse when any directory publication runs from has another default.
-
-    Checks the workspace root and then each publishable crate's root, so a
-    member's own configuration is covered, not only the workspace's.
-
-    Raises
-    ------
-    ExpectedDigestsError
-        Naming the registry and where it applies, for the first directory whose
-        effective default is not crates.io.
-    """  # ruff: ignore[docstring-extraneous-exception] -- raised by refuse_alternate_default_at
-    starts = [("the workspace", workspace_root)]
-    starts += [(f"crate {crate.name}", crate.root_path) for crate in plan.publishable]
-    refuse_alternate_default_at(starts, environment)
-
-
-def refuse_alternate_default_at(
-    starts: cabc.Iterable[tuple[str, Path]], environment: CargoEnvironment
-) -> None:
-    """Refuse when Cargo run in any of ``starts`` would use another default.
-
-    Parameters
-    ----------
-    starts : cabc.Iterable[tuple[str, Path]]
-        ``(label, directory)`` pairs; the label names the place in the error.
-    environment : CargoEnvironment
-        The caller-resolved Cargo environment.
-
-    Raises
-    ------
-    ExpectedDigestsError
-        For the first directory whose effective default is not crates.io.
+        If a supplied default names an unsupported registry.
     """
-    for label, start in starts:
-        default = effective_default_registry(
-            start,
-            cargo_home=environment.cargo_home,
-            env_default=environment.default_registry,
-        )
-        if default not in {None, "", "crates-io"}:
+    for default in defaults:
+        if default.registry not in {None, "", "crates-io"}:
             message = (
                 "--expect-digests supports crates.io only, but the default "
-                f"registry for {label} is {default!r}. Remove the "
+                f"registry for {default.location} is {default.registry!r}. Remove the "
                 "`[registry] default` setting or CARGO_REGISTRY_DEFAULT, or drop "
-                "--expect-digests"
+                "`--expect-digests`"
             )
             raise ExpectedDigestsError(message)

@@ -7,21 +7,9 @@ archive (:mod:`lading.commands.publish_target_dir`), what crates.io holds
 (:class:`~lading.commands.publish_archive_outcomes.ArchiveObserver`). Rendering
 for the publish summary lives in :mod:`lading.commands.publish_digest_run`.
 
-The publish pipeline calls it at these points in a crate's life:
-
-1. before packaging, to skip a version whose identical archive is already on
-   crates.io and to refuse one whose archive differs.
-   :meth:`~ArchiveVerifier.lookup_published_digest` invokes the registry adapter.
-   :meth:`~ArchiveVerifier.settle_published` decides, records and may raise;
-2. :meth:`~ArchiveVerifier.check_archive` after ``cargo package`` writes the
-   archive, after ``cargo publish --dry-run`` packages again, and after a live
-   ``cargo publish`` (a difference there cannot undo the upload but fails the
-   run loudly);
-3. :meth:`~ArchiveVerifier.mark_unverified` when a dry run downgrades a failed
-   ``cargo package`` or ``cargo publish --dry-run`` to a warning, so no archive
-   exists to compare;
-4. :meth:`~ArchiveVerifier.confirm_already_published` when Cargo reports a
-   version the earlier check missed.
+The pipeline records registry decisions before packaging, checks the archive
+after packaging and publishing, and records unverified crates when dry runs
+downgrade an applicable failure. A post-upload mismatch fails the run.
 
 Examples
 --------
@@ -40,11 +28,8 @@ from lading.commands.publish_archive_outcomes import (
     CrateOutcome,
     LoggingObserver,
 )
-from lading.commands.publish_digests import (
-    ExpectedDigests,
-    crate_archive_filename,
-    sha256_file,
-)
+from lading.commands.publish_digest_files import sha256_file
+from lading.commands.publish_digests import ExpectedDigests, crate_archive_filename
 from lading.commands.publish_errors import (
     ArchiveMismatchError,
     ArchiveUnavailableError,
@@ -63,6 +48,7 @@ if typ.TYPE_CHECKING:
     from lading.commands.publish_registry import PublishedDigestFetcher
     from lading.commands.publish_target_dir import (
         ArchiveSnapshot,
+        ArchiveStamp,
         CargoOutputDirectories,
     )
     from lading.runtime import CommandRunner
@@ -145,12 +131,18 @@ class ArchiveVerifier:
         Reports the digest of an already-published archive.
     observer : ArchiveObserver
         Told of every outcome as it is decided.
+    hash_archive : Callable[[Path], str]
+        Read and hash the selected archive.
+    stamp_archive : Callable[[Path], ArchiveStamp | None]
+        Inspect a candidate file before and after Cargo runs.
     """
 
     expected: ExpectedDigests
     locate_target: cabc.Callable[[Path], CargoOutputDirectories]
     fetch: PublishedDigestFetcher
     observer: ArchiveObserver
+    hash_archive: cabc.Callable[[Path], str]
+    stamp_archive: cabc.Callable[[Path], ArchiveStamp | None]
     _outcomes: dict[str, CrateOutcome] = dc.field(default_factory=dict, init=False)
 
     def _record(
@@ -187,7 +179,7 @@ class ArchiveVerifier:
         """
         try:
             return tuple(
-                (path, archive_stamp(path))
+                (path, self.stamp_archive(path))
                 for path in self._archive_paths(crate, crate_root, phase)
             )
         except ArchiveUnavailableError:
@@ -198,9 +190,9 @@ class ArchiveVerifier:
 
     def _digest_archive(self, previous: ArchiveSnapshot) -> str:
         """Hash the archive the preceding command produced."""
-        path = fresh_archive_path(previous)
+        path = fresh_archive_path(previous, stamp=self.stamp_archive)
         try:
-            return sha256_file(path)
+            return self.hash_archive(path)
         except OSError as exc:
             message = f"Cannot read the archive at {path}: {exc}"
             raise ArchiveUnavailableError(message) from exc
@@ -284,7 +276,7 @@ class ArchiveVerifier:
         """  # ruff: ignore[docstring-extraneous-exception]  # raised by the injected fetcher
         return self.fetch(crate.name, crate.version)
 
-    def settle_published(self, crate: WorkspaceCrate) -> bool:
+    def decide_published(self, crate: WorkspaceCrate) -> bool:
         """Decide, record and report an already-published version (a command).
 
         Fetches the published digest, compares it with the expectation, records
@@ -335,7 +327,7 @@ class ArchiveVerifier:
         return None if decided is None else decided.outcome
 
     def is_already_published(self, crate: WorkspaceCrate) -> bool:
-        """Whether ``settle_published`` found the identical archive on crates.io."""
+        """Whether ``decide_published`` found the identical archive on crates.io."""
         return self.outcome_of(crate) is ArchiveOutcome.ALREADY_PUBLISHED
 
     def confirm_already_published(self, crate: WorkspaceCrate) -> None:
@@ -350,8 +342,8 @@ class ArchiveVerifier:
             If the published archive differs from the expectation.
         PublishedArchiveUnavailableError
             If the published archive cannot be fetched or hashed.
-        """  # ruff: ignore[docstring-extraneous-exception]  # raised by settle_published
-        if not self.settle_published(crate):
+        """  # ruff: ignore[docstring-extraneous-exception]  # raised by decide_published
+        if not self.decide_published(crate):
             self._record(
                 crate, ArchiveOutcome.UNAVAILABLE, "crates.io does not serve it"
             )
@@ -372,6 +364,8 @@ def create_verifier(
     expected: ExpectedDigests,
     runner: CommandRunner,
     fetch: PublishedDigestFetcher,
+    *,
+    redact: cabc.Callable[[str], str] = str,
 ) -> ArchiveVerifier:
     """Build the production verifier: Cargo-located archives, logged outcomes.
 
@@ -383,6 +377,8 @@ def create_verifier(
         Runs ``cargo metadata`` to locate archives.
     fetch : PublishedDigestFetcher
         The caller-selected adapter for looking up published archives.
+    redact : Callable[[str], str]
+        Redact cargo metadata diagnostics before rendering.
 
     Returns
     -------
@@ -392,7 +388,9 @@ def create_verifier(
     """
     return ArchiveVerifier(
         expected,
-        CargoTargetLocator(runner),
+        CargoTargetLocator(runner, redact),
         fetch,
         LoggingObserver(),
+        sha256_file,
+        archive_stamp,
     )
