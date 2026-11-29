@@ -2,6 +2,7 @@
 
 import collections.abc as cabc
 import logging
+import os
 import typing as typ
 from pathlib import Path
 
@@ -14,6 +15,16 @@ from lading.commands import publish as publish_command
 if typ.TYPE_CHECKING:
     from lading.commands.publish_cargo_config import CargoEnvironment
     from lading.workspace import WorkspaceCrate, WorkspaceGraph
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cargo_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep command-line tests independent of local Cargo credentials."""
+    monkeypatch.setenv("CARGO_HOME", str(tmp_path / "isolated-cargo-home"))
+    monkeypatch.delenv("CARGO_REGISTRY_TOKEN", raising=False)
+    for name in tuple(os.environ):
+        if name.startswith("CARGO_REGISTRIES_") and name.endswith("_TOKEN"):
+            monkeypatch.delenv(name)
 
 
 @pytest.fixture
@@ -190,19 +201,12 @@ def test_cargo_home_is_read_from_the_environment(
 
 
 def test_cargo_home_defaults_to_the_dot_cargo_directory(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    captured_options: dict[str, publish_command.PublishOptions],
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Without ``CARGO_HOME``, Cargo's home is ``~/.cargo``."""
-    monkeypatch.delenv("CARGO_HOME", raising=False)
+    """With no environment-supplied home, use the platform home fallback."""
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
 
-    assert _publish(tmp_path, "--expect-digests", "digests.txt") == 0, (
-        "publish must succeed with the stubbed run"
-    )
-
-    assert _environment(captured_options).cargo_home == tmp_path / "home" / ".cargo", (
+    assert cli_environment.cargo_home({}) == tmp_path / "home" / ".cargo", (
         "the default Cargo home is ~/.cargo"
     )
 

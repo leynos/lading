@@ -72,7 +72,7 @@ class CargoEnvironment:
 
     default_registry: str | None
     cargo_home: Path | None
-    secrets: tuple[str, ...] = ()
+    secrets: tuple[str, ...] = dc.field(default=(), repr=False)
 
 
 def select_default_registry(

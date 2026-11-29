@@ -178,7 +178,7 @@ class SccacheSession:
         metrics.increment_counter(QUERY_METRIC, outcome="success")
         LOGGER.info(
             "sccache statistics (cumulative for the server's lifetime):\n%s",
-            redact_active(text.rstrip()),
+            redact_active(text).rstrip(),
         )
 
     def _write_report(self, json_path: Path, report: dict[str, object]) -> None:

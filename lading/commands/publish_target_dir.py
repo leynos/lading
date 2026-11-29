@@ -21,7 +21,7 @@ from pathlib import Path
 
 from lading.commands.publish_errors import ArchiveUnavailableError
 from lading.utils.process import command_detail
-from lading.utils.secret_scope import redact_active
+from lading.utils.secret_scope import active_secrets
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
@@ -95,7 +95,7 @@ class CargoTargetLocator:
         except (ValueError, KeyError, TypeError) as exc:
             # Redacted before it is cut: a sink that hid the secret later
             # would find only a fragment of it, and leave that showing.
-            detail = redact_active(command_detail(stdout, stderr))
+            detail = command_detail(stdout, stderr, secrets=active_secrets())
             message = (
                 "Cannot find the Cargo target directory and build directory for the "
                 f"archive (cargo metadata exited {exit_code}): {detail[:200]}"

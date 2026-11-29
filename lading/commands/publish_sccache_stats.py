@@ -17,6 +17,7 @@ from pathlib import Path, PureWindowsPath
 from lading.exceptions import LadingError
 from lading.runtime import coerce_text
 from lading.utils.process import append_detail, command_detail
+from lading.utils.secret_scope import active_secrets
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
@@ -45,7 +46,8 @@ class SccacheQueryError(SccacheStatsError):
         self.stderr = stderr
         status = "could not be run" if exit_code is None else f"exited {exit_code}"
         message = append_detail(
-            f"{wrapper} --show-stats {status}", command_detail(stdout, stderr)
+            f"{wrapper} --show-stats {status}",
+            command_detail(stdout, stderr, secrets=active_secrets()),
         )
         super().__init__(message)
 

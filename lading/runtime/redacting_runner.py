@@ -36,22 +36,31 @@ if typ.TYPE_CHECKING:
     from lading.utils.secret_scope import SecretScope
 
 
-# Cargo finds the user's home through ``HOME`` on Unix; on Windows it asks the
-# operating system, so a ``HOME`` override does not move its default home.
-_HOME_NAMES_CARGO_HOME = os.name != "nt"
-
-
 def invocation_cargo_home(
-    default: Path | None, cwd: Path | None, env: cabc.Mapping[str, str] | None
+    default: Path | None,
+    cwd: Path | None,
+    env: cabc.Mapping[str, str] | None,
+    *,
+    is_windows: bool = os.name == "nt",
 ) -> Path | None:
     """Return the Cargo home one command runs with, as seen from lading.
 
     The command's own ``CARGO_HOME`` wins over ``default`` (the entry point's).
-    Without one, on Unix, a ``HOME`` the command's environment sets names the
-    home too, as ``$HOME/.cargo``: Cargo derives its default home from the
-    environment it runs with, not lading's. A relative home is relative to the
-    command's working directory, as Cargo resolves it, so it is joined to
-    ``cwd`` rather than made absolute once.
+    Otherwise Cargo appends ``.cargo`` to Unix ``HOME`` (even when empty) or a
+    non-empty Windows ``USERPROFILE``. In the absence of an applicable
+    override, use the entry point's resolved default. Join relative homes to
+    the command's working directory.
+
+    Parameters
+    ----------
+    default : Path | None
+        The entry point's resolved Cargo home.
+    cwd : Path | None
+        Working directory of the command.
+    env : Mapping[str, str] | None
+        The command's explicit environment, if supplied.
+    is_windows : bool
+        Use the Windows profile lookup rule instead of the Unix rule.
 
     Returns
     -------
@@ -64,23 +73,31 @@ def invocation_cargo_home(
     PosixPath('/w/member/chome')
     >>> invocation_cargo_home(None, Path("/w"), {"CARGO_HOME": "/opt/cargo"})
     PosixPath('/opt/cargo')
-    >>> invocation_cargo_home(Path("/root/.cargo"), None, {"HOME": "/home/ci"})
+    >>> invocation_cargo_home(
+    ...     Path("/root/.cargo"), None, {"HOME": "/home/ci"}, is_windows=False
+    ... )
     PosixPath('/home/ci/.cargo')
     """
-    home = _environment_cargo_home(env or {}) or default
+    home = _environment_cargo_home(env or {}, is_windows=is_windows) or default
     if home is None or cwd is None:
         return home
     return cwd / home
 
 
-def _environment_cargo_home(env: cabc.Mapping[str, str]) -> Path | None:
+def _environment_cargo_home(
+    env: cabc.Mapping[str, str], *, is_windows: bool
+) -> Path | None:
     """Return the Cargo home a command's own environment names, if any."""
-    if configured := env.get("CARGO_HOME"):
+    variables = (
+        {key.upper(): value for key, value in env.items()} if is_windows else env
+    )
+    if configured := variables.get("CARGO_HOME"):
         return Path(configured)
-    user_home = env.get("HOME")
-    if user_home and _HOME_NAMES_CARGO_HOME:
-        return Path(user_home) / ".cargo"
-    return None
+    if is_windows:
+        profile = variables.get("USERPROFILE")
+        return Path(profile) / ".cargo" if profile else None
+    home = variables.get("HOME")
+    return None if home is None else Path(home) / ".cargo"
 
 
 def redacting_runner(

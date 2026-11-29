@@ -15,6 +15,7 @@ from pathlib import Path
 
 from lading.commands.publish_cargo_config import CargoEnvironment
 from lading.runtime.credentials import credential_file_tokens
+from lading.runtime.redacting_runner import invocation_cargo_home
 from lading.utils.redaction import registry_token_values
 from lading.utils.secret_scope import redact_active, use_secrets
 
@@ -96,8 +97,8 @@ def print_error(message: str) -> None:
 
 def cargo_home(environment: cabc.Mapping[str, str]) -> Path:
     """Return Cargo's home directory: ``CARGO_HOME``, else ``~/.cargo``."""
-    configured = environment.get("CARGO_HOME")
-    return Path(configured) if configured else Path.home() / ".cargo"
+    chosen = invocation_cargo_home(None, None, environment)
+    return chosen if chosen is not None else Path.home() / ".cargo"
 
 
 def cargo_environment(environment: cabc.Mapping[str, str]) -> CargoEnvironment:

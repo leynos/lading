@@ -174,6 +174,18 @@ def _redact_logged(text: str) -> str:
     )
 
 
+def active_secrets() -> tuple[str, ...]:
+    """Return the current scope's complete redaction set.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Known values for transformations that must redact before trimming.
+    """
+    scope = _ACTIVE.get()
+    return () if scope is None else scope.secrets
+
+
 def redact_active(text: str) -> str:
     """Return ``text`` with the currently active secrets replaced.
 

@@ -47,9 +47,9 @@ from lading.commands.publish_execution import _invoke
 from lading.commands.publish_lockfile_preflight import _validate_lockfile_freshness
 from lading.commands.publish_skip import SkipPreflightDecision, resolve_skip_preflight
 from lading.utils import metrics
-from lading.utils.process import append_detail, command_detail, with_detail
+from lading.utils.process import append_detail, command_detail, selected_command_output
 from lading.utils.redaction import ordered_secrets, redact_text, registry_token_values
-from lading.utils.secret_scope import use_secrets
+from lading.utils.secret_scope import active_secrets, redact_active, use_secrets
 
 if typ.TYPE_CHECKING:
     from lading.commands.lockfile_repository import LockfileInspectionRepository
@@ -419,16 +419,13 @@ def _verify_clean_working_tree(
         env=env,
     )
     if exit_code != 0:
-        # Derive the detail once: it is both inspected (to choose the base
-        # message) and appended, so re-deriving via with_detail would repeat
-        # command_detail's work.
-        detail = command_detail(stdout, stderr)
+        detail = selected_command_output(stdout, stderr)
         base_message = (
             "Failed to verify workspace state; is this a git repository?"
             if "not a git repository" in detail.lower()
             else "Failed to verify workspace state with git status"
         )
-        message = append_detail(base_message, detail)
+        message = append_detail(base_message, redact_active(detail).strip())
         LOGGER.error(message)
         raise PublishPreflightError(message)
     if stdout.strip():
@@ -473,10 +470,9 @@ def _build_cargo_error_message(
     subcommand: str, exit_code: int, stdout: str, stderr: str
 ) -> str:
     """Return a consistent failure message for cargo pre-flight commands."""
-    return with_detail(
+    return append_detail(
         f"Pre-flight cargo {subcommand} failed with exit code {exit_code}",
-        stdout,
-        stderr,
+        command_detail(stdout, stderr, secrets=active_secrets()),
     )
 
 

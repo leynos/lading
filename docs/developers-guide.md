@@ -2308,47 +2308,49 @@ caller: `hidden_secrets` yields the run's scope and `command_runner` and
 is only the first: a relative `CARGO_HOME` is resolved by Cargo against each
 command's working directory, so before starting each command `redacting_runner`
 reads the credentials file of the home that command runs with
-(`invocation_cargo_home`: the call's own `CARGO_HOME`, else, on Unix,
-`$HOME/.cargo` for a `HOME` the call's environment sets, as Cargo derives its
-default home from the environment it runs with, else the entry point's, joined
-to the call's `cwd`), and adds its tokens, and those in the call's own `env`,
-to the scope it was given with `SecretScope.hide`, so that command's relay
-hides them and, through the scope, so do later diagnostics and logs. A runner
-changes only the scope it is handed, never an enclosing one; when a
-`use_secrets` block ends, what its scope holds is handed to the enclosing scope
-(`SecretScope.parent`), so a learned token stays hidden until the outermost
-scope ends. A scope's `secrets` are its own values plus every enclosing
-scope's, read live, so a child sees what its parent learns later. The relative
-home is never made absolute once for the whole run. `redact_text` replaces,
-left to right, the longest secret starting at each position, so the result does
-not depend on the order secrets are given in. Every known secret is replaced,
-including one that could overlap the `<redacted>` marker, as a named-registry
-token that is just `redacted` could: `marker_for` then builds the marker from
-one character found in no secret (framed by `<` and `>` when no secret has a
-bracket), so no secret can show through it, and fails closed with `ValueError`
-if none is left. The marker depends only on the set of secrets, so
-`SecretRedactor` reproduces it exactly for any chunking by keeping the tail raw
-until later input settles it (a Hypothesis property checks the equivalence).
-The runner captures each stream raw and filters only the mirrored text
-(`stream_relay.relay_decoded` with a `RelayCapture`). Messages built from
-captured output are hidden where they leave lading rather than where they are
-built: `command_detail` and `append_detail` are pure and redact only the
-`secrets` a caller passes explicitly. Auxiliary-build failures read them from
-the live scope before formatting the error. Other messages are hidden by the
-sinks below. The spawn error, the logged command line and the debug environment
-log redact by value too. `use_secrets` sanitizes an exception that propagates
-out of its scope (`lading.utils.exception_redaction.sanitize_exception`:
-strings at any depth of `args` and attributes, notes and the whole cause and
-context chain, in place, (containers that contain themselves terminate; any
-traversal failure falls back to a replacement), then a `str`/`repr` check that
-replaces any exception still rendering a secret, at its place in the chain,
-with a redacted `LadingError` carrying its type name), `publish.run` opens the
-scope before it logs or validates anything, and `use_secrets` also installs a
-log-record factory (`RecordFactory`, so a handler on any logger is covered), a
-wrapper around `Logger.makeRecord` (`MakeRecordPatch`, which redacts the
-`extra` fields applied after the factory, replacing any object that would
-render a secret with its redacted text), and `RedactingFilter` on the root log
-handlers (`protect_handler` covers handlers configured later). Those hooks are
+(`invocation_cargo_home`: the call's own non-empty `CARGO_HOME`, Unix `HOME`
+even when empty, or a non-empty Windows `USERPROFILE`). An empty Unix `HOME`
+gives `.cargo` under the command's working directory. Relative paths resolve
+from that directory. The runner falls back to the entry point's resolved Cargo
+home when the command supplies no applicable value. It adds the file's tokens
+and those in the call's own `env` to the scope it was given with
+`SecretScope.hide`, so that command's relay hides them and, through the scope,
+so do later diagnostics and logs. A runner changes only the scope it is handed,
+never an enclosing one; when a `use_secrets` block ends, what its scope holds
+is handed to the enclosing scope (`SecretScope.parent`), so a learned token
+stays hidden until the outermost scope ends. A scope's `secrets` are its own
+values plus every enclosing scope's, read live, so a child sees what its parent
+learns later. The relative home is never made absolute once for the whole run.
+`redact_text` replaces, left to right, the longest secret starting at each
+position, so the result does not depend on the order secrets are given in.
+Every known secret is replaced, including one that could overlap the
+`<redacted>` marker, as a named-registry token that is just `redacted` could:
+`marker_for` then builds the marker from one character found in no secret
+(framed by `<` and `>` when no secret has a bracket), so no secret can show
+through it, and fails closed with `ValueError` if none is left. The marker
+depends only on the set of secrets, so `SecretRedactor` reproduces it exactly
+for any chunking by keeping the tail raw until later input settles it (a
+Hypothesis property checks the equivalence). The runner captures each stream
+raw and filters only the mirrored text (`stream_relay.relay_decoded` with a
+`RelayCapture`). Messages built from captured output use the live secret scope
+before any trimming or truncation. `command_detail` and `append_detail` still
+redact only the `secrets` passed explicitly. Diagnostics that also classify
+Cargo or Git failures inspect the raw capture for classification and redact the
+detail they show. The spawn error, the logged command line and the debug
+environment log redact by value too. `use_secrets` sanitizes an exception that
+propagates out of its scope
+(`lading.utils.exception_redaction.sanitize_exception`: strings at any depth of
+`args` and attributes, notes and the whole cause and context chain, in place,
+(containers that contain themselves terminate; any traversal failure falls back
+to a replacement), then a `str`/`repr` check that replaces any exception still
+rendering a secret, at its place in the chain, with a redacted `LadingError`
+carrying its type name), `publish.run` opens the scope before it logs or
+validates anything, and `use_secrets` also installs a log-record factory
+(`RecordFactory`, so a handler on any logger is covered), a wrapper around
+`Logger.makeRecord` (`MakeRecordPatch`, which redacts the `extra` fields
+applied after the factory, replacing any object that would render a secret with
+its redacted text), and `RedactingFilter` on the root log handlers
+(`protect_handler` covers handlers configured later). Those hooks are
 process-wide and stack when scopes nest, the outermost running first, so every
 one of them redacts with the combined secrets of all open scopes (longest
 first) rather than its own: an outer secret that prefixes an inner one cannot
@@ -2356,7 +2358,8 @@ split it and leave the rest showing. And `lading.cli_environment` activates the
 environment's token values before it reads the credentials file (so a warning
 about it is redacted) and prints errors and summaries through `redact_active`,
 so a message built without any redaction is still hidden where it leaves lading
-for a digest-checked run. Every runner logs through
+for a digest-checked run. The entry point also passes Cyclopts a formatter that
+redacts parse diagnostics before Rich renders them. Every runner logs through
 `subprocess_runner.run_logged`, so the `Running external command` line is
 identical with or without redaction; `env_redaction` is the older key-based
 masking for logged environment overrides. `publish_registry` is the injectable

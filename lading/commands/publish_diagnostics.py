@@ -34,7 +34,7 @@ def _read_tail_lines(path: Path, count: int) -> tuple[str, ...]:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ()
-    lines = text.splitlines()
+    lines = redact_active(text).splitlines()
     return tuple(lines[-count:]) if lines else ()
 
 

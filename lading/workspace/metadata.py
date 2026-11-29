@@ -32,6 +32,7 @@ from lading.runtime import (
 )
 from lading.utils import normalize_workspace_root
 from lading.utils.process import command_detail
+from lading.utils.secret_scope import active_secrets
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from pathlib import Path
@@ -54,7 +55,7 @@ class CargoMetadataInvocationError(CargoMetadataError):
 
     def __init__(self, exit_code: int, stdout: str, stderr: str) -> None:
         """Summarise the failing invocation for the caller."""
-        message = command_detail(stdout, stderr) or (
+        message = command_detail(stdout, stderr, secrets=active_secrets()) or (
             f"cargo metadata exited with status {exit_code}"
         )
         super().__init__(message)

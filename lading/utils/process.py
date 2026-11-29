@@ -97,6 +97,17 @@ def log_command_invocation(
         logger.info("Running external command: %s (cwd=%s)", rendered, cwd)
 
 
+def selected_command_output(stdout: str, stderr: str) -> str:
+    """Select the raw command output before redaction or classification.
+
+    Returns
+    -------
+    str
+        Non-blank standard error, falling back to standard output.
+    """
+    return stderr if stderr.strip() else stdout
+
+
 def command_detail(
     stdout: str, stderr: str, *, secrets: cabc.Sequence[str] = ()
 ) -> str:
@@ -132,8 +143,7 @@ def command_detail(
     >>> command_detail("", "token abc", secrets=("abc",))
     'token <redacted>'
     """
-    selected = stderr if stderr.strip() else stdout
-    return redact_text(selected, secrets).strip()
+    return redact_text(selected_command_output(stdout, stderr), secrets).strip()
 
 
 def append_detail(
@@ -261,5 +271,6 @@ __all__ = [
     "command_detail",
     "format_command",
     "log_command_invocation",
+    "selected_command_output",
     "with_detail",
 ]

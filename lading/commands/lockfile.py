@@ -49,7 +49,8 @@ from pathlib import Path
 
 from lading.exceptions import LadingError
 from lading.utils import metrics
-from lading.utils.process import append_detail, command_detail
+from lading.utils.process import append_detail, selected_command_output
+from lading.utils.secret_scope import redact_active
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
@@ -112,7 +113,7 @@ def _raise_git_ls_files_failure(
     ``git ls-files`` exits 128 for every fatal condition, so the status code
     alone cannot separate a non-repository from an unrelated failure.
     """
-    detail = command_detail(stdout, stderr)
+    detail = selected_command_output(stdout, stderr)
     if "not a git repository" in detail.lower():
         metrics.increment_counter(DISCOVERY_FAILURE_METRIC, reason="not_git")
         raise NotAGitRepositoryError(workspace_root)
@@ -121,7 +122,7 @@ def _raise_git_ls_files_failure(
     fallback = f"git ls-files exited with status {exit_code}"
     message = append_detail(
         f"Failed to discover tracked Cargo.lock files in {workspace_root}",
-        detail or fallback,
+        redact_active(detail).strip() or fallback,
     )
     metrics.increment_counter(DISCOVERY_FAILURE_METRIC, reason="git_error")
     LOGGER.error(message)
@@ -255,7 +256,7 @@ def validate_lockfile_freshness(
         echo_stdout=False,
     )
     metrics.observe_duration(VALIDATE_DURATION_METRIC, time.perf_counter() - started_at)
-    detail = command_detail(stdout, stderr)
+    detail = selected_command_output(stdout, stderr)
     is_fresh = exit_code == 0
     is_stale = _is_lockfile_stale_detail(detail)
     state = "fresh"
@@ -267,7 +268,9 @@ def validate_lockfile_freshness(
         manifest_path,
         state,
     )
-    return LockfileFreshness(is_fresh=is_fresh, is_stale=is_stale, detail=detail)
+    return LockfileFreshness(
+        is_fresh=is_fresh, is_stale=is_stale, detail=redact_active(detail).strip()
+    )
 
 
 def _is_lockfile_stale_detail(detail: str) -> bool:

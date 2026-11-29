@@ -9,6 +9,8 @@ import collections.abc as cabc
 import os
 import sys
 
+from cyclopts import CycloptsError
+
 from . import config
 from .cli_app import app
 from .cli_environment import hidden_for, print_error
@@ -23,14 +25,23 @@ from .commands.bump import BumpOptionsError
 from .commands.bump_manifest_rewrite_model import ManifestRewriteError
 from .utils import metrics, normalize_workspace_root
 from .utils.confinement import BumpPreflightError
-from .utils.secret_scope import redact_active
+from .utils.secret_scope import active_secrets, redact_active
 from .workspace import WorkspaceModelError
+
+
+def _redact_parse_error(error: CycloptsError) -> CycloptsError:
+    """Replace the diagnostic text before Cyclopts sends it to Rich."""
+    return CycloptsError(msg=redact_active(str(error)))
 
 
 def _dispatch_and_print(tokens: cabc.Sequence[str]) -> int:
     """Execute the Cyclopts app and print command results."""
     try:
-        result = app(tokens)
+        result = (
+            app(tokens, error_formatter=_redact_parse_error)
+            if active_secrets()
+            else app(tokens)
+        )
     except SystemExit as err:
         code = err.code
         if code is None:
