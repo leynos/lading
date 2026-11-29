@@ -23,51 +23,30 @@ Examples
 """
 
 import collections.abc as cabc
-import contextlib
-import dataclasses as dc
-import hashlib
-import http
 import http.client
-import re
-import time
 import typing as typ
-import urllib.error
-import urllib.request
 
-from lading.commands.publish_errors import PublishError
-from lading.commands.publish_registry_reads import (
-    REQUEST_TIMEOUT_SECONDS,
-    BudgetExhaustedError,
-    Deadline,
-    Response,
-    declared_length,
-    read_chunk,
+from lading.commands.publish_errors import (
+    PublishedArchiveUnavailableError as PublishedArchiveUnavailableError,
 )
-from lading.commands.publish_registry_telemetry import FetchTelemetry
+from lading.commands.publish_registry_reads import Deadline
+from lading.commands.publish_registry_retry import ATTEMPTS, retry_delay
+from lading.commands.publish_registry_transport import FetchTransport as FetchTransport
+from lading.commands.publish_registry_transport import fetch_once
+from lading.commands.publish_registry_url import (
+    crates_io_archive_url as crates_io_archive_url,
+)
 
-_ARCHIVE_HOST = "https://static.crates.io/crates"
-_USER_AGENT = "lading"
-# One budget for the whole lookup: connecting, every read, the waits between
-# retries, and closing. Each blocking read waits at most what is left, and a
-# result that arrives after expiry is rejected; a ``read1`` or a close already
-# in progress cannot be interrupted, so the bound is not strict.
+if typ.TYPE_CHECKING:
+    from lading.commands.publish_registry_telemetry import FetchTelemetry
+
+# Connecting, reads, waits and closing all spend from one lookup budget.
 _TOTAL_BUDGET_SECONDS = 180.0
-_ATTEMPTS = 3
-_RETRY_DELAY_SECONDS = 2.0
-# crates.io accepts uploads of 10 MiB unless a crate is granted more. A cap
-# well above that still stops an endless response from filling the disk.
-_MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
-_RETRYABLE_STATUSES = frozenset({
-    http.HTTPStatus.TOO_MANY_REQUESTS,
-    http.HTTPStatus.INTERNAL_SERVER_ERROR,
-    http.HTTPStatus.BAD_GATEWAY,
-    http.HTTPStatus.SERVICE_UNAVAILABLE,
-    http.HTTPStatus.GATEWAY_TIMEOUT,
-})
-# What Cargo itself accepts, so a value outside it cannot be a published crate
-# and must never be interpolated into a URL.
-_CRATE_NAME = re.compile(r"[A-Za-z0-9_-]+")
-_CRATE_VERSION = re.compile(r"[0-9A-Za-z.+-]+")
+
+#: Construct the optional observer for one lookup.
+type TelemetryFactory = cabc.Callable[
+    [str, cabc.Callable[[], float], int], FetchTelemetry
+]
 
 
 class PublishedDigestFetcher(typ.Protocol):
@@ -84,107 +63,6 @@ class PublishedDigestFetcher(typ.Protocol):
         """
 
 
-class PublishedArchiveUnavailableError(PublishError):
-    """Raise when the published archive cannot be fetched or hashed.
-
-    This is neither "not published" nor a mismatch: lading cannot tell whether
-    the version is safe to skip, so it stops instead of guessing.
-    """
-
-
-class _Opener(typ.Protocol):
-    """Callable that opens a request and yields a readable response."""
-
-    def __call__(
-        self, request: urllib.request.Request, /, *, timeout: float
-    ) -> contextlib.AbstractContextManager[Response]:
-        """Open ``request`` and return a context manager over its response."""
-
-
-def crates_io_archive_url(name: str, version: str) -> str:
-    """Return the static-host URL of a published crate archive.
-
-    Parameters
-    ----------
-    name : str
-        The crate's package name.
-    version : str
-        The crate's version.
-
-    Returns
-    -------
-    str
-        The ``https`` URL of ``<name>-<version>.crate``.
-
-    Raises
-    ------
-    PublishedArchiveUnavailableError
-        If ``name`` or ``version`` could not be a crates.io crate, which would
-        otherwise let it alter the URL's path.
-
-    Examples
-    --------
-    >>> crates_io_archive_url("wireframe_testing", "0.4.0-alpha1")
-    'https://static.crates.io/crates/wireframe_testing/wireframe_testing-0.4.0-alpha1.crate'
-    """
-    if not _CRATE_NAME.fullmatch(name) or not _CRATE_VERSION.fullmatch(version):
-        message = f"Cannot look up crate {name!r} version {version!r} on crates.io"
-        raise PublishedArchiveUnavailableError(message)
-    return f"{_ARCHIVE_HOST}/{name}/{name}-{version}.crate"
-
-
-def _hash_response(response: Response, *, url: str, deadline: Deadline) -> str:
-    """Hash ``response`` as it streams, within the size cap and the time budget.
-
-    Returns
-    -------
-    str
-        The lowercase hex SHA-256 of the whole body.
-
-    Raises
-    ------
-    PublishedArchiveUnavailableError
-        If the body exceeds the size cap.
-    http.client.IncompleteRead
-        If fewer bytes arrived than ``Content-Length`` promised, so the caller
-        retries rather than trusting a truncated archive.
-    """
-    digest = hashlib.sha256()
-    total = 0
-    while chunk := read_chunk(response, deadline):
-        total += len(chunk)
-        if total > _MAX_ARCHIVE_BYTES:
-            message = f"Published archive at {url} exceeds {_MAX_ARCHIVE_BYTES} bytes"
-            raise PublishedArchiveUnavailableError(message)
-        digest.update(chunk)
-    declared = declared_length(response)
-    if declared is not None and total < declared:
-        nothing_received_back = b""
-        raise http.client.IncompleteRead(nothing_received_back, declared - total)
-    return digest.hexdigest()
-
-
-@dc.dataclass(frozen=True, slots=True)
-class FetchTransport:
-    """The seams :func:`fetch_crates_io_digest` reaches the network through.
-
-    Attributes
-    ----------
-    opener : _Opener
-        Opens a request; tests substitute a fake so nothing touches the network.
-    sleep : Callable[[float], None]
-        Waits between retries; tests substitute a recorder.
-    clock : Callable[[], float]
-        Monotonic clock the total time budget is measured with.
-    """
-
-    # The URL handed to it is always built by `crates_io_archive_url`: a fixed
-    # https host plus a validated name and version.
-    opener: _Opener = urllib.request.urlopen  # ruff: ignore[suspicious-url-open-usage] -- fixed https host
-    sleep: cabc.Callable[[float], None] = time.sleep
-    clock: cabc.Callable[[], float] = time.monotonic
-
-
 def _unavailable(
     url: str, error: BaseException | None
 ) -> PublishedArchiveUnavailableError:
@@ -194,86 +72,12 @@ def _unavailable(
     )
 
 
-def _is_retryable(error: BaseException) -> bool:
-    """Whether ``error`` is a transient failure worth another attempt."""
-    match error:
-        case BudgetExhaustedError():
-            result = False
-        case urllib.error.HTTPError():
-            result = error.code in _RETRYABLE_STATUSES
-        case OSError() | http.client.IncompleteRead():
-            result = True
-        case _:
-            result = False
-    return result
-
-
-@dc.dataclass(frozen=True, slots=True)
-class _Retry:
-    """What a retry decision needs: the budget, the transport and the telemetry."""
-
-    deadline: Deadline
-    transport: FetchTransport
-    telemetry: FetchTelemetry
-
-    def wait_for_next(self, error: BaseException) -> bool:
-        """Log and wait before the next attempt, if one is allowed.
-
-        Returns
-        -------
-        bool
-            ``False`` when attempts or the time budget are spent.
-        """
-        remaining = self.deadline.remaining()
-        telemetry: FetchTelemetry = self.telemetry
-        if telemetry.attempts >= _ATTEMPTS or remaining <= _RETRY_DELAY_SECONDS:
-            return False
-        telemetry.retrying(error, remaining)
-        # Never wait longer than the budget has left.
-        self.transport.sleep(min(_RETRY_DELAY_SECONDS, remaining))
-        return True
-
-
-def _open_and_hash(
-    url: str, transport: FetchTransport, deadline: Deadline
-) -> str | None:
-    """Make one request; return the digest, or ``None`` for a 404."""
-    # The URL comes from `crates_io_archive_url`: a fixed https host.
-    request = urllib.request.Request(  # ruff: ignore[suspicious-url-open-usage] -- fixed https host
-        url, headers={"User-Agent": _USER_AGENT}
-    )
-    timeout = min(REQUEST_TIMEOUT_SECONDS, deadline.remaining())
-    try:
-        with transport.opener(request, timeout=timeout) as response:
-            deadline.check()  # Connecting and reading headers used the budget too.
-            return _hash_response(response, url=url, deadline=deadline)
-    except urllib.error.HTTPError as error:
-        # The error owns the response, which `urlopen` raised before the `with`
-        # could close it; the status and headers stay readable once closed.
-        error.close()
-        if error.code == http.HTTPStatus.NOT_FOUND:
-            return None
-        raise
-    except OSError as error:
-        # A timeout while connecting or reading headers that spent the budget is
-        # the budget expiring, whatever urllib wrapped it in; it is never a 404.
-        if not isinstance(error, BudgetExhaustedError):
-            deadline.check()
-        raise
-
-
-def _attempt(url: str, transport: FetchTransport, deadline: Deadline) -> str | None:
-    """Make one request within the budget; return the digest, or ``None``."""
-    deadline.check()
-    result = _open_and_hash(url, transport, deadline)
-    # Reads are bounded one by one and closing not at all, so a late end of
-    # body, a late 404 or a slow close is the budget expiring, never a result.
-    deadline.check()
-    return result
-
-
 def fetch_crates_io_digest(
-    name: str, version: str, *, transport: FetchTransport | None = None
+    name: str,
+    version: str,
+    *,
+    transport: FetchTransport | None = None,
+    observe: TelemetryFactory | None = None,
 ) -> str | None:
     """Return the SHA-256 of ``name`` ``version`` as published on crates.io.
 
@@ -289,6 +93,9 @@ def fetch_crates_io_digest(
     transport : FetchTransport | None
         Test seam for the network and the retry delay; production leaves it
         unset.
+    observe : TelemetryFactory | None
+        Builds the observer for this lookup. With no observer, the adapter
+        performs network I/O without emitting telemetry.
 
     Returns
     -------
@@ -307,17 +114,24 @@ def fetch_crates_io_digest(
     deadline = Deadline(
         active.clock, active.clock() + _TOTAL_BUDGET_SECONDS, _TOTAL_BUDGET_SECONDS
     )
-    telemetry = FetchTelemetry(url, active.clock, _ATTEMPTS)
+    telemetry = None if observe is None else observe(url, active.clock, ATTEMPTS)
     try:
-        digest = _fetch_with_retries(url, _Retry(deadline, active, telemetry))
+        digest = _fetch_with_retries(url, active, deadline, telemetry)
     except PublishedArchiveUnavailableError as error:
-        telemetry.gave_up(error.__cause__)
+        if telemetry is not None:
+            telemetry.gave_up(error.__cause__)
         raise
-    telemetry.finished(is_published=digest is not None)
+    if telemetry is not None:
+        telemetry.finished(is_published=digest is not None)
     return digest
 
 
-def _fetch_with_retries(url: str, retry: _Retry) -> str | None:
+def _fetch_with_retries(
+    url: str,
+    transport: FetchTransport,
+    deadline: Deadline,
+    telemetry: FetchTelemetry | None,
+) -> str | None:
     """Make attempts until one settles the lookup or retrying is spent.
 
     Returns
@@ -331,15 +145,18 @@ def _fetch_with_retries(url: str, retry: _Retry) -> str | None:
         If a failure is permanent, or the attempts or the budget run out.
     """  # ruff: ignore[docstring-missing-exception, docstring-extraneous-exception]  # raised through _unavailable
     failure: BaseException | None = None
-    telemetry: FetchTelemetry = retry.telemetry
-    for _ in range(_ATTEMPTS):
-        telemetry.attempt_started()
+    for attempt in range(1, ATTEMPTS + 1):
+        if telemetry is not None:
+            telemetry.attempt_started()
         try:
-            return _attempt(url, retry.transport, retry.deadline)
-        except (OSError, http.client.IncompleteRead) as error:
-            if not _is_retryable(error):
-                raise _unavailable(url, error) from error
+            return fetch_once(url, transport, deadline)
+        except (OSError, http.client.HTTPException) as error:
             failure = error
-            if not retry.wait_for_next(error):
+            remaining = deadline.remaining()
+            delay = retry_delay(error, attempt=attempt, remaining=remaining)
+            if delay is None:
                 break
+            if telemetry is not None:
+                telemetry.retrying(error, remaining)
+            transport.sleep(delay)
     raise _unavailable(url, failure) from failure

@@ -2244,9 +2244,8 @@ instances, applies crate-name canonicalization, and decides whether an index
 miss is out-of-plan and fatal, in-plan but still fatal, or in-plan and
 downgraded by `allow_unpublished_workspace_deps` during dry-run publication.
 
-`publish_digests.py`, `publish_archive_check.py`, `publish_archive_outcomes.py`,
-`publish_target_dir.py`, `publish_registry.py`, `publish_registry_reads.py` and
-`publish_registry_telemetry.py` implement `--expect-digests` (issue
+`publish_digests.py`, `publish_archive_check.py`, `publish_archive_outcomes.py`
+and the `publish_registry` modules implement `--expect-digests` (issue
 [#419](https://github.com/leynos/lading/issues/419); [ADR-013](adrs/adr-0013-verify-archives-against-expected-digests.md)).
 `publish_digests` is the pure half: `parse_digest_text`,
 `load_expected_digests` and `validate_against_plan` turn the file into
@@ -2256,19 +2255,22 @@ downgraded by `allow_unpublished_workspace_deps` during dry-run publication.
 narrow and everything it needs is injected:
 
 - `publish_archive_check.ArchiveVerifier` computes and compares digests and
-  records outcomes. `create_verifier` wires the production parts. The pipeline
-  calls it at four points: before packaging, `settle_published` (a command that
-  decides, records and may raise; its read-only counterpart
-  `fetch_published_digest` is a query with no side effects, and
-  `is_already_published` lets the dry-run publish phase skip what the packaging
-  phase found); `check_archive` with `PACKAGED` after `cargo package`, with
+  records outcomes. `publish_digest_run` selects the registry adapter and
+  `create_verifier` binds it with the target locator and outcome observer.
+  Before packaging, `settle_published` invokes the network-capable
+  `lookup_published_digest`, compares the result and records the outcome.
+  Packaging precedes publishing for each crate in both pipeline modes, so
+  `is_already_published` reads the outcome of that crate's packaging step
+  before the publish step. Before each Cargo command, `snapshot_archive`
+  records the expected output's file identity and change times, so
+  `check_archive` refuses a pre-existing archive Cargo left alone. It compares
+  the fresh output with `PACKAGED` after `cargo package`, with
   `DRY_RUN_PUBLISH` after `cargo publish --dry-run`, and with `UPLOADED` after
-  a live publish; `mark_unverified` when a dry run downgrades packaging or
-  publishing; and `confirm_already_published` when Cargo reports a version the
-  first check missed.
+  a live publish. The pipeline calls `mark_unverified` when a failed Cargo step
+  is downgraded to a warning and `confirm_already_published` compares a version
+  Cargo reports as taken.
 - `publish_target_dir.CargoTargetLocator` asks `cargo metadata --no-deps` for
-  each crate root's target directory once, through the command runner, and is
-  injected into the verifier as a plain function.
+  each crate root's target directory once, through the command runner.
 - `publish_archive_outcomes` holds `ArchiveOutcome`, `CrateOutcome` and the
   `ArchiveObserver` port; `LoggingObserver` logs each outcome and increments the
   `publish.archive_check` counter, so the verifier itself neither logs nor
@@ -2277,28 +2279,31 @@ narrow and everything it needs is injected:
   `publish_digest_run.archive_summary`.
 
 `publish_digest_run` holds the digest-specific steps of `run()`: the runner
-choice (`command_runner`, `discovery_runner`), the pre-flight validation
-(`digest_checks`), and `refuse_staged_defaults`, which repeats the registry
-check from the staged paths. `publish_cargo_config.effective_default_registry`
-follows Cargo's own order (`CARGO_REGISTRY_DEFAULT`, then `.cargo/config` or
-`.cargo/config.toml`, the extensionless file winning, from a start directory up
-through its ancestors, then Cargo home); `refuse_alternate_default` applies it
-to the workspace root and to each publishable crate's root before anything is
-staged. The inputs arrive as `PublishOptions.cargo_environment`, a
-`CargoEnvironment` resolved by `lading.cli`. `lading.utils.redaction`,
-`lading.utils.secret_scope` and `redacting_runner` keep exact registry-token
-values out of what lading shows, never out of what it parses. `lading.cli`
-collects the values from the environment and the credentials file
-(`runtime.credentials`) for a digest-checked run only, opens a scope for them
-with `use_secrets`, and hands the `SecretScope` it yields to `_select_runner`,
-which returns `redacting_runner(scope, ...)`, while a run without the option
-always gets the plain `subprocess_runner`. `publish.run` does the same for a
-programmatic caller: `hidden_secrets` yields the run's scope and
-`command_runner` and `discovery_runner` build their redacting runners on it.
-The entry point's file is only the first: a relative `CARGO_HOME` is resolved
-by Cargo against each command's working directory, so before starting each
-command `redacting_runner` reads the credentials file of the home that command
-runs with (`invocation_cargo_home`: the call's own `CARGO_HOME`, else, on Unix,
+choice (`command_runner`, `discovery_runner`), early validation
+(`digest_checks`), post-preflight validation of a fresh locked plan
+(`recheck_plan`), and `refuse_staged_defaults`, which repeats the registry
+check from the staged paths. `publish_cargo_config_files` supplies lazy
+filesystem reads, and `publish_cargo_config.select_default_registry` selects
+among the resulting values using Cargo's own order (`CARGO_REGISTRY_DEFAULT`,
+then `.cargo/config` or `.cargo/config.toml`, the extensionless file winning,
+from a start directory up through its ancestors, then Cargo home);
+`refuse_alternate_default` applies it to the workspace root and to each
+publishable crate's root before anything is staged. The inputs arrive as
+`PublishOptions.cargo_environment`, a `CargoEnvironment` resolved by
+`lading.cli`. `lading.utils.redaction`, `lading.utils.secret_scope` and
+`redacting_runner` keep exact registry-token values out of what lading shows,
+never out of what it parses. `lading.cli` collects the values from the
+environment and the credentials file (`runtime.credentials`) for a
+digest-checked run only, opens a scope for them with `use_secrets`, and hands
+the `SecretScope` it yields to `_select_runner`, which returns
+`redacting_runner(scope, ...)`, while a run without the option always gets the
+plain `subprocess_runner`. `publish.run` does the same for a programmatic
+caller: `hidden_secrets` yields the run's scope and `command_runner` and
+`discovery_runner` build their redacting runners on it. The entry point's file
+is only the first: a relative `CARGO_HOME` is resolved by Cargo against each
+command's working directory, so before starting each command `redacting_runner`
+reads the credentials file of the home that command runs with
+(`invocation_cargo_home`: the call's own `CARGO_HOME`, else, on Unix,
 `$HOME/.cargo` for a `HOME` the call's environment sets, as Cargo derives its
 default home from the environment it runs with, else the entry point's, joined
 to the call's `cwd`), and adds its tokens, and those in the call's own `env`,
@@ -2323,23 +2328,22 @@ The runner captures each stream raw and filters only the mirrored text
 (`stream_relay.relay_decoded` with a `RelayCapture`). Messages built from
 captured output are hidden where they leave lading rather than where they are
 built: `command_detail` and `append_detail` are pure and redact only the
-`secrets` a caller passes explicitly (the auxiliary-build failure passes its
-known values), and every other such message, the metadata error included, is
-hidden by the sinks below. The spawn error, the logged command line and the
-debug environment log redact by value too. `use_secrets` sanitizes an exception
-that propagates out of its scope
-(`lading.utils.exception_redaction.sanitize_exception`: strings at any depth of
-`args` and attributes, notes and the whole cause and context chain, in place,
-(containers that contain themselves terminate; any traversal failure falls back
-to a replacement), then a `str`/`repr` check that replaces any exception still
-rendering a secret, at its place in the chain, with a redacted `LadingError`
-carrying its type name), `publish.run` opens the scope before it logs or
-validates anything, and `use_secrets` also installs a log-record factory
-(`RecordFactory`, so a handler on any logger is covered), a wrapper around
-`Logger.makeRecord` (`MakeRecordPatch`, which redacts the `extra` fields
-applied after the factory, replacing any object that would render a secret with
-its redacted text), and `RedactingFilter` on the root log handlers
-(`protect_handler` covers handlers configured later). Those hooks are
+`secrets` a caller passes explicitly. Auxiliary-build failures read them from
+the live scope before formatting the error. Other messages are hidden by the
+sinks below. The spawn error, the logged command line and the debug environment
+log redact by value too. `use_secrets` sanitizes an exception that propagates
+out of its scope (`lading.utils.exception_redaction.sanitize_exception`:
+strings at any depth of `args` and attributes, notes and the whole cause and
+context chain, in place, (containers that contain themselves terminate; any
+traversal failure falls back to a replacement), then a `str`/`repr` check that
+replaces any exception still rendering a secret, at its place in the chain,
+with a redacted `LadingError` carrying its type name), `publish.run` opens the
+scope before it logs or validates anything, and `use_secrets` also installs a
+log-record factory (`RecordFactory`, so a handler on any logger is covered), a
+wrapper around `Logger.makeRecord` (`MakeRecordPatch`, which redacts the
+`extra` fields applied after the factory, replacing any object that would
+render a secret with its redacted text), and `RedactingFilter` on the root log
+handlers (`protect_handler` covers handlers configured later). Those hooks are
 process-wide and stack when scopes nest, the outermost running first, so every
 one of them redacts with the combined secrets of all open scopes (longest
 first) rather than its own: an outer secret that prefixes an inner one cannot
@@ -2351,13 +2355,14 @@ for a digest-checked run. Every runner logs through
 `subprocess_runner.run_logged`, so the `Running external command` line is
 identical with or without redaction; `env_redaction` is the older key-based
 masking for logged environment overrides. `publish_registry` is the injectable
-`PublishedDigestFetcher` port; `fetch_crates_io_digest` streams the archive from
-`static.crates.io` through a size cap, one 180 s time budget spanning
-connecting, reads, closing and retry waits, a `Content-Length` check and
-bounded retries (a short or interrupted body, including `IncompleteRead`, is
-retried), and tests substitute a fake. `publish_registry_reads` owns the time
-side of that download: the `Deadline` one lookup shares across its attempts and
-`read_chunk`, which reads the body one bounded chunk at a time.
+`PublishedDigestFetcher` port. `publish_registry_url` validates the archive
+identity and builds the static host URL. `publish_registry_transport` hashes
+one bounded response, checking `Content-Length`. `publish_registry_reads` owns
+the shared 180 s deadline and caps each read. The side-effect-free
+`publish_registry_retry` policy decides when to retry a transient response,
+including a short body or `IncompleteRead`. `publish_digest_run` passes a
+telemetry observer to the production fetcher. A caller that omits the observer
+still performs the download and bounded retries.
 `publish_registry_telemetry.FetchTelemetry` counts each attempt under
 `publish.archive_fetch`, logs each retry with its attempt number, elapsed
 milliseconds and remaining budget, and logs one bounded summary (attempts,
@@ -2373,16 +2378,15 @@ reject a result that arrives after expiry, so expiry is never reported as
 either, but they cannot interrupt a `read1` or a close already in progress. The
 new errors (`ExpectedDigestsError`, `ArchiveMismatchError`,
 `UploadedArchiveMismatchError`, `PublishedArchiveConflictError`) live in
-`publish_errors`, as does `ArchiveUnavailableError`;
-`PublishedArchiveUnavailableError` sits beside the fetcher in
-`publish_registry`. `tests/e2e/test_publish_expect_digests_cli.py` covers the
-option through the real `lading` process, with a stub `cargo`
-(`tests/e2e/helpers/stub_cargo.py`) on `PATH` and a loopback server standing in
-for the archive host (the process is started through a launcher that points the
-downloader at it, so nothing reaches crates.io).
-`tests/helpers/publish_digests.py` provides `FakeCargo`, `FakeRegistry`, and
-`PublishRig`, which drive `publish.run` in process without a subprocess or
-socket; the behavioural scenarios in
+`publish_errors`, as do `ArchiveUnavailableError` and
+`PublishedArchiveUnavailableError`.
+`tests/e2e/test_publish_expect_digests_cli.py` covers the option through the
+real `lading` process, with a stub `cargo` (`tests/e2e/helpers/stub_cargo.py`)
+on `PATH` and a loopback server standing in for the archive host (the process
+is started through a launcher that points the downloader at it, so nothing
+reaches crates.io). `tests/helpers/publish_digests.py` provides `FakeCargo`,
+`FakeRegistry`, and `PublishRig`, which drive `publish.run` in process without
+a subprocess or socket; the behavioural scenarios in
 `tests/bdd/features/publish_expect_digests.feature` use them because a download
 cannot be injected into the CLI subprocess the other publish scenarios run.
 

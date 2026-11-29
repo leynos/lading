@@ -671,6 +671,9 @@ reason = "Type-checking import blocks, each listing the types that module alone 
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/publish_pipeline.py", "lading/commands/bump_prepare_manifest_rewrites.py"]
 reason = "Type-checking import blocks only: each lists the pathlib, workspace and command types that module alone annotates with, in the conventional grouped order. The publish pipeline and the bump manifest-rewrite preparation share no behaviour; a shared typing module would couple publish and bump, the cross-layer coupling these blocks avoid."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump_prepare_manifest_rewrites.py", "lading/commands/publish_pipeline.py", "lading/commands/publish.py", "lading/commands/publish_archive_check.py", "lading/commands/publish_preflight.py"]
+reason = "The reported ranges contain type-only import blocks. Each module lists the types it annotates, while their logic runs in separate publication, verification, preflight and bump paths. A shared import module would couple these paths without providing a shared operation."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"
@@ -747,7 +750,9 @@ full_name = [
     "lading.commands.publish_archive_check.ArchiveVerifier.is_already_published",
     "lading.commands.publish_archive_check.ArchiveVerifier.outcome_of",
     "lading.commands.publish_archive_check.ArchiveVerifier.mark_unverified",
-    "lading.commands.publish_archive_check.ArchiveVerifier.fetch_published_digest",
+    "lading.commands.publish_archive_check.ArchiveVerifier.lookup_published_digest",
+    "lading.commands.publish_archive_check.ArchiveVerifier.snapshot_archive",
+    "lading.commands.publish_archive_check.ArchiveVerifier._archive_path",
     "lading.commands.publish_archive_check.ArchiveVerifier.settle_published",
     "lading.commands.publish_archive_check.ArchiveVerifier.confirm_already_published",
     "lading.commands.publish_archive_check.ArchiveVerifier._record",
@@ -755,7 +760,7 @@ full_name = [
     "lading.commands.publish_digests.ExpectedDigests.digest_for_filename",
     "lading.commands.publish_digests.ExpectedDigests.digest_for",
 ]
-reason = "publish_pipeline and publish.run call these through the optional `_PublishExecutionOptions.verifier` attribute, which the dead-code scan does not resolve to the class."
+reason = "publish_pipeline calls these methods through the optional _PublishExecutionOptions.verifier attribute. Its archive checks call the internal helpers on that instance. Skylos does not resolve the verifier type."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"

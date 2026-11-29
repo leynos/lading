@@ -83,10 +83,6 @@ def _handle_package_failure(
         LOGGER.error(message)
         raise PublishPreflightError(message)
     _handle_index_missing_version(lookup_failure, plan=state.plan, options=options)
-    if options.verifier is not None:
-        options.verifier.mark_unverified(
-            crate, "cargo package was downgraded to a warning; no archive built"
-        )
 
 
 def _skip_already_published(
@@ -106,8 +102,19 @@ def _handle_publish_failure(
     result: _TimedCargoResult,
     *,
     state: _PublicationPipelineState,
-) -> None:
-    """Classify a failed ``cargo publish``: skip, downgrade, or raise."""
+) -> bool:
+    """Handle a failed ``cargo publish``.
+
+    Returns
+    -------
+    bool
+        Whether an index failure was downgraded and the archive is unverified.
+
+    Raises
+    ------
+    PublishError
+        If Cargo reports a failure that cannot be downgraded.
+    """
     cargo_result = CargoSubprocessResult(
         exit_code=result.exit_code, stdout=result.stdout, stderr=result.stderr
     )
@@ -116,7 +123,7 @@ def _handle_publish_failure(
     )
     if already_published is not None:
         _skip_already_published(crate, state.options)
-        return
+        return False
     lookup_failure = parse_index_lookup_failure(
         crate_name=crate.name, subcommand="publish", result=cargo_result
     )
@@ -127,11 +134,7 @@ def _handle_publish_failure(
         _handle_index_missing_version(
             lookup_failure, plan=state.plan, options=state.options
         )
-        if state.options.verifier is not None:
-            state.options.verifier.mark_unverified(
-                crate, "cargo publish --dry-run was downgraded to a warning"
-            )
-        return
+        return True
     message = _format_cargo_failure_message(
         "publish", crate.name, result.exit_code, result.streams
     )

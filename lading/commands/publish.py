@@ -200,6 +200,7 @@ def _execution_options(
         allow_unpublished_workspace_deps=options.allow_unpublished_workspace_deps,
         sccache_stats=options.sccache_stats,
         sccache_stats_json=options.sccache_stats_json,
+        locked=options.expect_digests is not None,
         verifier=verifier,
     )
 
@@ -353,14 +354,21 @@ def _publish(
     )
     # With digests, the plan is needed to validate them, and that must happen
     # before the pre-flight, whose auxiliary builds can package crates.
-    plan, verifier = publish_digest_run.digest_checks(
+    verifier = publish_digest_run.digest_checks(
         effective_options, planning.plan, command_runner, root_path
     )
     publish_preflight._run_preflight_checks(
         root_path,
         _preflight_request(effective_options, active_configuration, command_runner),
     )
-    plan = plan or planning.plan()
+    # An auxiliary build can change manifests and the lockfile. Discard the
+    # pre-flight graph for a checked run and revalidate what Cargo now sees.
+    current_planning = (
+        planning if verifier is None else dc.replace(planning, workspace=None)
+    )
+    plan = current_planning.plan()
+    if verifier is not None:
+        publish_digest_run.recheck_plan(plan, verifier.expected, effective_options)
     # The staged tree lives no longer than this block: a publish that raises
     # or is interrupted must not leave its copy of the workspace behind.
     with publish_staging.staged_workspace(

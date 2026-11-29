@@ -1308,13 +1308,13 @@ Archive checks against /work/digests.txt:
 - wireframe_testing 0.4.0: verified (uploaded archive matches)
 ```
 
-Lading locates the archive by asking `cargo metadata` for the staged
-workspace's target directory, so `CARGO_TARGET_DIR` and Cargo configuration are
-honoured rather than assuming `target/`. It also passes `--locked` to both
-`cargo package` and `cargo publish`, because a digest only means something
-against a fixed lockfile: a lockfile that no longer matches the manifests now
-fails the run instead of being updated in the staged tree. Without
-`--expect-digests`, neither flag is passed and behaviour is unchanged.
+Lading asks `cargo metadata` for the target directory from each staged crate
+root. It honours `CARGO_TARGET_DIR` and Cargo configuration. Every archive
+check requires Cargo to produce new output. A copy left in the target directory
+from an earlier command cannot satisfy the check.
+
+Both `cargo package` and `cargo publish` receive `--locked`. A lockfile that no
+longer matches the manifests stops the run before Cargo can update it.
 
 Only crates.io is supported, because the comparison in step 1 downloads from
 it. Lading refuses `--expect-digests` early, with a clear error and before it
@@ -1336,8 +1336,9 @@ read is an error, not a guess. As defence in depth, lading also passes
 it failed to see can send the upload elsewhere.
 
 Workspace discovery runs `cargo metadata --locked` for the same reason as the
-`--locked` flags above, so a stale `Cargo.lock` stops the run before anything
-else happens rather than being updated first.
+`--locked` flags above. After pre-flight, Lading discovers the workspace again
+and checks the new plan against the recorded digests. An auxiliary build that
+changes a crate name or version stops the run before staging.
 
 The digests describe archives built from one commit. A package built in a
 checkout and one built by lading in its staged copy normally agree, but lading

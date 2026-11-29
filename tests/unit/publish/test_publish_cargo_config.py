@@ -10,6 +10,7 @@ from lading.commands.publish_cargo_config import (
     CargoEnvironment,
     effective_default_registry,
     refuse_alternate_default_at,
+    select_default_registry,
 )
 from lading.commands.publish_errors import ExpectedDigestsError
 
@@ -257,3 +258,21 @@ def test_an_absolute_cargo_home_is_read_wherever_the_invocation_is(
         effective_default_registry(elsewhere, cargo_home=home, env_default=None)
         == "internal"
     ), "the absolute home must apply from any directory"
+
+
+@pytest.mark.parametrize(
+    ("environment", "configured", "expected"),
+    [
+        ("environment", ("member", "home"), "environment"),
+        (None, (None, "member", "home"), "member"),
+        ("", ("", "home"), "home"),
+        (None, (None, ""), None),
+    ],
+)
+def test_select_default_registry_uses_supplied_precedence(
+    environment: str | None, configured: tuple[str | None, ...], expected: str | None
+) -> None:
+    """Select a default from resolved values without a filesystem."""
+    assert select_default_registry(environment, configured) == expected, (
+        "environment wins first, then the nearest non-empty configured default"
+    )

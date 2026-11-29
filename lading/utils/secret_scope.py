@@ -10,7 +10,9 @@ diagnostics until the outermost scope ends.
 
 While any scope is open the log hooks of :mod:`lading.utils.log_redaction` are
 installed, so a record built without redaction is still hidden where it leaves
-lading, and an exception leaving a scope is sanitized on its way out.
+lading, and an exception leaving a scope is sanitized on its way out. The hooks are
+process-wide and cover Python logging, including records created outside the
+active context. Direct writes to streams still need their own redaction.
 :func:`redact_active` serves the remaining sinks, such as the command line's
 error printer.
 
@@ -143,11 +145,13 @@ def use_secrets(secrets: cabc.Iterable[str] = ()) -> cabc.Generator[SecretScope]
             raise
         raise safe from safe.__cause__
     finally:
+        # Another thread can log during teardown. Keep the child visible until
+        # its parent has taken over redaction of the values the child learned.
+        if scope.parent is not None:
+            scope.parent.hide(scope.own)
         hooks.remove()
         _LOGGED.remove(scope)
         _ACTIVE.reset(token)
-        if scope.parent is not None:
-            scope.parent.hide(scope.own)
 
 
 def _redact_logged(text: str) -> str:

@@ -423,6 +423,7 @@ def test_already_published_warning_snapshot(
     publish_pipeline._handle_publish_result(
         beta,
         publish_execution._TimedCargoResult(101, "", stderr_marker, 0.0),
+        previous=None,
         state=publish_pipeline._PublicationPipelineState(
             plan,
             publish_staging.PublishPreparation(staging_root=workspace_root),

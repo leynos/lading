@@ -33,6 +33,7 @@ if typ.TYPE_CHECKING:
     from lading.commands.publish_execution import _TimedCargoResult
     from lading.commands.publish_plan import PublishPlan
     from lading.commands.publish_staging_types import PublishPreparation
+    from lading.commands.publish_target_dir import ArchiveStamp
     from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
@@ -48,15 +49,8 @@ class _PublishExecutionOptions:
     allow_unpublished_workspace_deps: bool = False
     sccache_stats: bool = False
     sccache_stats_json: Path | None = None
-    # Set when expected digests are given. It rides with the flags because
-    # `--locked` follows from it: a digest only means something against a
-    # fixed lockfile, so both cargo commands then refuse to update the lock.
+    locked: bool = False
     verifier: ArchiveVerifier | None = None
-
-    @property
-    def is_locked(self) -> bool:
-        """Whether cargo must be told not to update ``Cargo.lock``."""
-        return self.verifier is not None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -115,7 +109,7 @@ def _cargo_flags(options: _PublishExecutionOptions) -> tuple[str, ...]:
         # and a fixed registry. `--registry crates-io` stops Cargo's own
         # configuration (`[registry] default`) from sending the upload, or the
         # dependency resolution, anywhere lading cannot compare against.
-        *(("--locked", "--registry", "crates-io") if options.is_locked else ()),
+        *(("--locked", "--registry", "crates-io") if options.locked else ()),
     )
 
 
@@ -153,6 +147,11 @@ def _package_crate(
     package_args = _cargo_flags(options)
     crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
     position = state.position(crate)
+    previous = (
+        None
+        if options.verifier is None
+        else options.verifier.snapshot_archive(crate, crate_root)
+    )
     LOGGER.info("Running cargo package for crate %s (%s)", crate.name, position)
     result = _run_recorded_cargo(
         _CargoInvocation(("cargo", "package", *package_args), crate_root, crate.name),
@@ -161,6 +160,10 @@ def _package_crate(
     )
     if result.exit_code != 0:
         publish_failures._handle_package_failure(crate, result, state=state)
+        if options.verifier is not None:
+            options.verifier.mark_unverified(
+                crate, "cargo package was downgraded to a warning; no archive built"
+            )
         return
     LOGGER.info(
         "Successfully packaged crate %s (%s) in %.1fs",
@@ -169,7 +172,7 @@ def _package_crate(
         result.elapsed_seconds,
     )
     if options.verifier is not None:
-        options.verifier.check_archive(crate, crate_root, PACKAGED)
+        options.verifier.check_archive(crate, crate_root, PACKAGED, previous=previous)
 
 
 def _publish_crates(
@@ -187,7 +190,11 @@ def _publish_crate(
     *,
     runner: CommandRunner,
 ) -> None:
-    """Publish one crate from the staged workspace."""
+    """Publish one crate after its packaging step has decided whether to skip.
+
+    Both live and dry-run dispatch finish packaging for this crate before
+    calling here, so an already-published outcome belongs to this run.
+    """
     plan = state.plan
     options = state.options
     publish_args = (*_cargo_flags(options), *(() if options.live else ("--dry-run",)))
@@ -196,6 +203,11 @@ def _publish_crate(
         # Found identical on crates.io before packaging: nothing to upload, so
         # a rerun of an interrupted release resumes safely.
         return
+    previous = (
+        None
+        if options.verifier is None
+        else options.verifier.snapshot_archive(crate, crate_root)
+    )
     LOGGER.info(
         "Running cargo publish%s for crate %s (%s)",
         "" if options.live else " --dry-run",
@@ -207,7 +219,7 @@ def _publish_crate(
         state,
         runner=runner,
     )
-    _handle_publish_result(crate, result, state=state)
+    _handle_publish_result(crate, result, state=state, previous=previous)
 
 
 def _handle_publish_result(
@@ -215,11 +227,18 @@ def _handle_publish_result(
     result: _TimedCargoResult,
     *,
     state: _PublicationPipelineState,
+    previous: ArchiveStamp | None,
 ) -> None:
     """Handle a completed ``cargo publish`` invocation."""
     options = state.options
     if result.exit_code != 0:
-        publish_failures._handle_publish_failure(crate, result, state=state)
+        was_unverified = publish_failures._handle_publish_failure(
+            crate, result, state=state
+        )
+        if was_unverified and options.verifier is not None:
+            options.verifier.mark_unverified(
+                crate, "cargo publish --dry-run was downgraded to a warning"
+            )
         return
     success_message = (
         "Successfully published crate %s (%s) in %.1fs"
@@ -239,6 +258,7 @@ def _handle_publish_result(
                 crate, state.plan, state.preparation.staging_root
             ),
             UPLOADED if options.live else DRY_RUN_PUBLISH,
+            previous=previous,
         )
 
 

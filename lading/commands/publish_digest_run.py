@@ -9,11 +9,14 @@ readable outline of the run, and so this module can be tested apart from it.
 
 import collections.abc as cabc
 import contextlib
+import functools
 import typing as typ
 
 from lading.commands import publish_cargo_config, publish_digests, publish_pipeline
 from lading.commands.publish_archive_check import ArchiveVerifier, create_verifier
 from lading.commands.publish_execution import redacting_invoke
+from lading.commands.publish_registry import fetch_crates_io_digest
+from lading.commands.publish_registry_telemetry import FetchTelemetry
 from lading.commands.publish_staging import _resolve_staged_crate_root
 from lading.runtime.redacting_runner import redacting_runner
 from lading.utils.secret_scope import SecretScope, use_secrets
@@ -98,25 +101,39 @@ def digest_checks(
     plan_for: cabc.Callable[[], PublishPlan],
     runner: CommandRunner,
     workspace_root: pathlib.Path,
-) -> tuple[PublishPlan | None, ArchiveVerifier | None]:
+) -> ArchiveVerifier | None:
     """Validate the digests and registry before the pre-flight, if they are used.
 
     Returns
     -------
-    tuple[PublishPlan | None, ArchiveVerifier | None]
-        The plan and verifier when digests are expected, otherwise ``(None,
-        None)`` and the caller plans later.
+    ArchiveVerifier | None
+        The verifier when digests are expected, otherwise ``None``.
     """
     # Read before the pre-flight, which builds the workspace: a typo in the
     # digest file should cost seconds, not a verify build.
     expected = load_expected_digests(options, workspace_root)
     if expected is None or options.cargo_environment is None:
-        return None, None
+        return None
     plan = plan_for()
-    publish_cargo_config.refuse_alternate_default(
-        plan, workspace_root, options.cargo_environment
-    )
-    return plan, archive_verifier(expected, plan, options, runner)
+    recheck_plan(plan, expected, options)
+    fetch = options.published_digest_fetcher
+    if fetch is None:
+        fetch = functools.partial(fetch_crates_io_digest, observe=FetchTelemetry)
+    return create_verifier(expected, runner, fetch)
+
+
+def recheck_plan(
+    plan: PublishPlan,
+    expected: publish_digests.ExpectedDigests,
+    options: PublishOptions,
+) -> None:
+    """Require the planned crates to match the recorded identities and registry."""
+    if options.cargo_environment is not None:
+        publish_cargo_config.refuse_alternate_default(
+            plan, plan.workspace_root, options.cargo_environment
+        )
+    publish_digests.validate_against_plan(expected, plan)
+    publish_digests.require_crates_io_crates(plan)
 
 
 def load_expected_digests(
@@ -128,18 +145,6 @@ def load_expected_digests(
     return publish_digests.load_expected_digests(
         workspace_root / options.expect_digests
     )
-
-
-def archive_verifier(
-    expected: publish_digests.ExpectedDigests,
-    plan: PublishPlan,
-    options: PublishOptions,
-    runner: CommandRunner,
-) -> ArchiveVerifier:
-    """Check the digests against the plan and build the run's verifier."""
-    publish_digests.validate_against_plan(expected, plan)
-    publish_digests.require_crates_io_crates(plan)
-    return create_verifier(expected, runner, options.published_digest_fetcher)
 
 
 def hidden_secrets(

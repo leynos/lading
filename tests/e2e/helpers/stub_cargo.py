@@ -52,7 +52,10 @@ def _write_archive(root: Path) -> None:
     payload = os.environ.get(f"STUB_ARCHIVE_{name.upper()}", f"archive:{name}")
     target = root / "target" / "package"
     target.mkdir(parents=True, exist_ok=True)
-    (target / f"{name}-{package['version']}.crate").write_bytes(payload.encode())
+    archive = target / f"{name}-{package['version']}.crate"
+    pending = archive.with_suffix(".tmp")
+    pending.write_bytes(payload.encode())
+    pending.replace(archive)
 
 
 def main(args: list[str]) -> None:

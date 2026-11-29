@@ -55,6 +55,7 @@ if typ.TYPE_CHECKING:
     from lading.commands.lockfile_repository import LockfileInspectionRepository
     from lading.config import CompiletestExtern, LadingConfig, PreflightConfig
     from lading.runtime import CommandRunner
+    from lading.utils.secret_scope import SecretScope
 
 
 LOGGER = logging.getLogger(__name__)
@@ -86,11 +87,12 @@ class _AuxBuildContext:
 
     runner: CommandRunner
     env: cabc.Mapping[str, str] | None
-    secrets: tuple[str, ...] = ()
+    scope: SecretScope | None = None
 
     def hidden(self) -> tuple[str, ...]:
-        """Return the known secrets plus registry tokens in ``env``, longest first."""
-        return ordered_secrets((*self.secrets, *registry_token_values(self.env or {})))
+        """Return current secrets plus registry tokens in ``env``, longest first."""
+        known = () if self.scope is None else self.scope.secrets
+        return ordered_secrets((*known, *registry_token_values(self.env or {})))
 
 
 def _run_aux_build_commands(
@@ -289,13 +291,15 @@ def _run_preflight_checks(workspace_root: Path, request: PreflightRequest) -> No
         return
     overrides = request.configuration.preflight.env_overrides
     hidden = (*request.secrets, *registry_token_values(dict(overrides)))
-    with use_secrets(hidden):
-        _run_checks(workspace_root, request)
+    with use_secrets(hidden) as scope:
+        _run_checks(workspace_root, request, scope=scope)
 
 
 def _run_checks(
     workspace_root: Path,
     request: PreflightRequest,
+    *,
+    scope: SecretScope | None = None,
 ) -> None:
     """Execute publish pre-flight checks for ``workspace_root``.
 
@@ -342,7 +346,7 @@ def _run_checks(
         _run_aux_build_commands(
             workspace_root,
             preflight_config.aux_build,
-            context=_AuxBuildContext(command_runner, base_env, request.secrets or ()),
+            context=_AuxBuildContext(command_runner, base_env, scope),
         )
         _validate_lockfile_freshness(
             workspace_root,

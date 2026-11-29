@@ -51,8 +51,8 @@ def failure_category(cause: BaseException | None) -> str:
     -------
     str
         One of ``budget_exhausted``, ``http_status``, ``timeout``,
-        ``incomplete_body``, ``network``, ``oversized_response`` (a lookup
-        refused without a transport cause) or ``other``.
+        ``incomplete_body``, ``http_protocol``, ``network``, ``oversized_response``
+        (a lookup refused without a transport cause) or ``other``.
     """
     match cause:
         case BudgetExhaustedError():
@@ -65,6 +65,8 @@ def failure_category(cause: BaseException | None) -> str:
             category = "incomplete_body"
         case OSError():
             category = "network"
+        case http.client.HTTPException():
+            category = "http_protocol"
         case None:
             category = "oversized_response"
         case _:

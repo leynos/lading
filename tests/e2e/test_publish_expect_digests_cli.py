@@ -45,7 +45,7 @@ _CARGO_ON_PATH = (
     "#!{python}\nimport runpy; runpy.run_path({script!r}, run_name='__main__')\n"
 )
 _LAUNCHER = (
-    "import os, sys; import lading.commands.publish_registry as r; "
+    "import os, sys; import lading.commands.publish_registry_url as r; "
     "r._ARCHIVE_HOST = os.environ['LADING_E2E_ARCHIVE_HOST']; "
     "from lading.cli import main; sys.exit(main())"
 )

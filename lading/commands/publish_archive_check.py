@@ -10,11 +10,9 @@ for the publish summary lives in :mod:`lading.commands.publish_digest_run`.
 The publish pipeline calls it at these points in a crate's life:
 
 1. before packaging, to skip a version whose identical archive is already on
-   crates.io and to refuse one whose archive differs: the read-only query
-   :meth:`~ArchiveVerifier.fetch_published_digest` looks without side effects,
-   and the command :meth:`~ArchiveVerifier.settle_published` decides, records
-   and may raise (:meth:`~ArchiveVerifier.is_already_published` reads what it
-   decided);
+   crates.io and to refuse one whose archive differs.
+   :meth:`~ArchiveVerifier.lookup_published_digest` invokes the registry adapter.
+   :meth:`~ArchiveVerifier.settle_published` decides, records and may raise;
 2. :meth:`~ArchiveVerifier.check_archive` after ``cargo package`` writes the
    archive, after ``cargo publish --dry-run`` packages again, and after a live
    ``cargo publish`` (a difference there cannot undo the upload but fails the
@@ -41,7 +39,6 @@ import dataclasses as dc
 import typing as typ
 from pathlib import Path
 
-from lading.commands import publish_registry
 from lading.commands.publish_archive_outcomes import (
     ArchiveObserver,
     ArchiveOutcome,
@@ -57,13 +54,15 @@ from lading.commands.publish_errors import (
     ArchiveMismatchError,
     ArchiveUnavailableError,
     PublishedArchiveConflictError,
+    PublishedArchiveUnavailableError,
     PublishPreflightError,
     UploadedArchiveMismatchError,
 )
-from lading.commands.publish_registry import PublishedArchiveUnavailableError
-from lading.commands.publish_target_dir import CargoTargetLocator
+from lading.commands.publish_target_dir import CargoTargetLocator, archive_stamp
 
 if typ.TYPE_CHECKING:
+    from lading.commands.publish_registry import PublishedDigestFetcher
+    from lading.commands.publish_target_dir import ArchiveStamp
     from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
@@ -148,7 +147,7 @@ class ArchiveVerifier:
 
     expected: ExpectedDigests
     locate_target: cabc.Callable[[Path], Path]
-    fetch: publish_registry.PublishedDigestFetcher
+    fetch: PublishedDigestFetcher
     observer: ArchiveObserver
     _outcomes: dict[str, CrateOutcome] = dc.field(default_factory=dict, init=False)
 
@@ -160,12 +159,48 @@ class ArchiveVerifier:
         self._outcomes[crate.name] = decided
         self.observer.outcome_decided(decided)
 
-    def _digest_archive(self, crate: WorkspaceCrate, crate_root: Path) -> str:
-        """Hash the archive Cargo wrote for ``crate``."""
-        path = (
+    def _archive_path(self, crate: WorkspaceCrate, crate_root: Path) -> Path:
+        """Find the archive path in the target directory Cargo reports."""
+        return (
             self.locate_target(crate_root) / "package" / crate_archive_filename(crate)
         )
+
+    def snapshot_archive(
+        self, crate: WorkspaceCrate, crate_root: Path
+    ) -> ArchiveStamp | None:
+        """Remember any archive at Cargo's output path before running Cargo.
+
+        Returns
+        -------
+        ArchiveStamp | None
+            An existing file's identity and change times, or ``None`` if absent.
+
+        Raises
+        ------
+        ArchiveUnavailableError
+            If Cargo's output path cannot be resolved or inspected.
+        """
         try:
+            path = self._archive_path(crate, crate_root)
+            return archive_stamp(path)
+        except ArchiveUnavailableError:
+            self._record(
+                crate, ArchiveOutcome.UNAVAILABLE, "archive path could not be inspected"
+            )
+            raise
+
+    def _digest_archive(
+        self, crate: WorkspaceCrate, crate_root: Path, previous: ArchiveStamp | None
+    ) -> str:
+        """Hash an archive only if the preceding command produced it."""
+        path = self._archive_path(crate, crate_root)
+        try:
+            if previous is not None and previous == archive_stamp(path):
+                message = (
+                    f"Cargo left the existing archive for crate "
+                    f"{crate.name} {crate.version} unchanged at {path}"
+                )
+                raise ArchiveUnavailableError(message)
             return sha256_file(path)
         except OSError as exc:
             message = (
@@ -175,7 +210,12 @@ class ArchiveVerifier:
             raise ArchiveUnavailableError(message) from exc
 
     def check_archive(
-        self, crate: WorkspaceCrate, crate_root: Path, phase: ArchivePhase
+        self,
+        crate: WorkspaceCrate,
+        crate_root: Path,
+        phase: ArchivePhase,
+        *,
+        previous: ArchiveStamp | None = None,
     ) -> None:
         """Require the archive Cargo wrote for ``crate`` to match its digest.
 
@@ -193,11 +233,11 @@ class ArchiveVerifier:
         UploadedArchiveMismatchError
             For :data:`UPLOADED` when the digest differs.
         ArchiveUnavailableError
-            If the archive cannot be located or read; the crate is recorded as
-            unavailable first.
+            If the archive cannot be located or read, or was left unchanged.
+            The crate is recorded as unavailable before the error propagates.
         """  # ruff: ignore[docstring-extraneous-exception]  # raised through phase.error_cls and _digest_archive
         try:
-            actual = self._digest_archive(crate, crate_root)
+            actual = self._digest_archive(crate, crate_root, previous)
         except ArchiveUnavailableError:
             self._record(crate, ArchiveOutcome.UNAVAILABLE, "archive could not be read")
             raise
@@ -220,13 +260,12 @@ class ArchiveVerifier:
         """Record that no archive for ``crate`` could be compared."""
         self._record(crate, ArchiveOutcome.UNVERIFIED, reason)
 
-    def fetch_published_digest(self, crate: WorkspaceCrate) -> str | None:
-        """Return the digest crates.io holds for ``crate``'s version (a query).
+    def lookup_published_digest(self, crate: WorkspaceCrate) -> str | None:
+        """Look up the digest crates.io holds for ``crate``'s version.
 
-        It downloads the published archive through the injected fetcher, but
-        records nothing and tells nobody, so it can be called to look without
-        deciding anything. A lookup that fails propagates as an error rather
-        than reading as "not published".
+        The injected fetcher may contact crates.io and report transport
+        telemetry. This method leaves the verifier's comparison outcomes alone.
+        A failed lookup propagates as an error.
 
         Returns
         -------
@@ -262,7 +301,7 @@ class ArchiveVerifier:
             recorded as unavailable first.
         """
         try:
-            published = self.fetch_published_digest(crate)
+            published = self.lookup_published_digest(crate)
         except PublishedArchiveUnavailableError:
             detail = "published archive lookup failed"
             self._record(crate, ArchiveOutcome.UNAVAILABLE, detail)
@@ -328,7 +367,7 @@ class ArchiveVerifier:
 def create_verifier(
     expected: ExpectedDigests,
     runner: CommandRunner,
-    fetch: publish_registry.PublishedDigestFetcher | None = None,
+    fetch: PublishedDigestFetcher,
 ) -> ArchiveVerifier:
     """Build the production verifier: Cargo-located archives, logged outcomes.
 
@@ -338,8 +377,8 @@ def create_verifier(
         The validated digests.
     runner : CommandRunner
         Runs ``cargo metadata`` to locate archives.
-    fetch : PublishedDigestFetcher | None
-        Replacement for the crates.io download; tests inject a fake.
+    fetch : PublishedDigestFetcher
+        The caller-selected adapter for looking up published archives.
 
     Returns
     -------
@@ -350,6 +389,6 @@ def create_verifier(
     return ArchiveVerifier(
         expected,
         CargoTargetLocator(runner),
-        publish_registry.fetch_crates_io_digest if fetch is None else fetch,
+        fetch,
         LoggingObserver(),
     )

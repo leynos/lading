@@ -134,6 +134,14 @@ class PublishedArchiveConflictError(PublishError):
     """
 
 
+class PublishedArchiveUnavailableError(PublishError):
+    """Raise when the published archive cannot be fetched or hashed.
+
+    This is neither "not published" nor a mismatch: lading cannot tell whether
+    the version is safe to skip, so it stops instead of guessing.
+    """
+
+
 class ArchiveUnavailableError(PublishError):
     """Raise when an archive that must be compared cannot be located or read."""
 
@@ -146,5 +154,6 @@ __all__ = [
     "PublishError",
     "PublishPreflightError",
     "PublishedArchiveConflictError",
+    "PublishedArchiveUnavailableError",
     "UploadedArchiveMismatchError",
 ]

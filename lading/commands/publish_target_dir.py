@@ -75,3 +75,30 @@ class CargoTargetLocator:
                 f"archive (cargo metadata exited {exit_code}): {detail[:200]}"
             )
             raise ArchiveUnavailableError(message) from exc
+
+
+#: Identity and change times used to reject an archive left by an earlier command.
+type ArchiveStamp = tuple[int, int, int, int, int]
+
+
+def archive_stamp(path: Path) -> ArchiveStamp | None:
+    """Return the file identity and change times.
+
+    Returns
+    -------
+    ArchiveStamp | None
+        The existing archive's stamp, or ``None`` when the path is absent.
+
+    Raises
+    ------
+    ArchiveUnavailableError
+        If the path cannot be inspected.
+    """
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        message = f"Cannot inspect the archive at {path}: {exc}"
+        raise ArchiveUnavailableError(message) from exc
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns

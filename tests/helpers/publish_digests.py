@@ -79,8 +79,9 @@ class FakeCargo:
     ----------
     packaged : dict[str, bytes]
         What ``cargo package`` writes, by crate name.
-    uploaded : dict[str, bytes]
-        What ``cargo publish`` writes when it differs from ``packaged``.
+    uploaded : dict[str, bytes | None]
+        What ``cargo publish`` writes when it differs from ``packaged``, or
+        ``None`` to leave an existing archive alone.
     target_name : str
         The target directory's name, beside the staged crates.
     crate_targets : dict[str, str]
@@ -97,7 +98,7 @@ class FakeCargo:
     """
 
     packaged: dict[str, bytes] = dc.field(default_factory=dict)
-    uploaded: dict[str, bytes] = dc.field(default_factory=dict)
+    uploaded: dict[str, bytes | None] = dc.field(default_factory=dict)
     target_name: str = "target"
     crate_targets: dict[str, str] = dc.field(default_factory=dict)
     stray_archives: dict[str, dict[str, bytes]] = dc.field(default_factory=dict)
@@ -138,7 +139,10 @@ class FakeCargo:
             return
         package_dir = self._target(directory) / "package"
         package_dir.mkdir(parents=True, exist_ok=True)
-        (package_dir / f"{directory.name}-0.1.0.crate").write_bytes(payload)
+        archive = package_dir / f"{directory.name}-0.1.0.crate"
+        pending = archive.with_suffix(".tmp")
+        pending.write_bytes(payload)
+        pending.replace(archive)
 
     def __call__(
         self,
@@ -301,11 +305,15 @@ class PublishRig:
                 None, self.root.parent / "no-cargo-home"
             )
         options = dc.replace(wired, **overrides)
+        workspace = self.workspace()
+        monkeypatch.setattr(
+            "lading.workspace.load_workspace", lambda *_a, **_k: workspace
+        )
         return publish.run(
             self.root,
             config_module.LadingConfig(
                 publish=config_module.PublishConfig(strip_patches="all")
             ),
-            self.workspace(),
+            workspace,
             options=options,
         )

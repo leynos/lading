@@ -45,7 +45,7 @@ def test_credentials_file_tokens_are_found_in_both_names(tmp_path: Path) -> None
         tmp_path, "credentials", f'[registries.internal]\ntoken = "{_FROM_NAMED}"\n'
     )
 
-    assert credential_file_tokens(tmp_path, redact=str) == tuple(
+    assert credential_file_tokens(tmp_path) == tuple(
         sorted((_FROM_FILE, _FROM_NAMED), key=lambda value: (-len(value), value))
     ), "tokens from both file names must be collected"
 
@@ -57,9 +57,7 @@ def test_unreadable_credentials_file_warns_without_its_contents(
     caplog.set_level(logging.WARNING)
     _write_credentials(tmp_path, "credentials.toml", f'token = "{_FROM_FILE}\n[oops')
 
-    assert not credential_file_tokens(tmp_path, redact=str), (
-        "a malformed file contributes none"
-    )
+    assert not credential_file_tokens(tmp_path), "a malformed file contributes none"
     assert "Ignoring unreadable Cargo credentials file" in caplog.text, (
         "the failure must be reported"
     )
@@ -68,8 +66,8 @@ def test_unreadable_credentials_file_warns_without_its_contents(
 
 def test_missing_home_or_file_contributes_nothing(tmp_path: Path) -> None:
     """No Cargo home, or no credentials file, is simply no values."""
-    assert not credential_file_tokens(None, redact=str), "no home means no values"
-    assert not credential_file_tokens(tmp_path, redact=str), "no file means no values"
+    assert not credential_file_tokens(None), "no home means no values"
+    assert not credential_file_tokens(tmp_path), "no file means no values"
 
 
 def test_composition_root_collects_environment_and_file_tokens(tmp_path: Path) -> None:
@@ -192,7 +190,7 @@ def test_longest_secret_wins_when_groups_are_combined(
     context = _AuxBuildContext(
         runner=redacting_runner(SecretScope()),
         env={"CARGO_REGISTRY_TOKEN": "abcdef"},
-        secrets=("abc",),
+        scope=SecretScope(("abc",)),
     )
 
     redacting_runner(SecretScope(("abc",)))(
@@ -249,3 +247,34 @@ def test_credentials_file_warning_hides_known_secrets_in_its_path(
     )
     assert _FROM_FILE not in caplog.text, "the warning must hide the token"
     assert REDACTED in caplog.text, "and show the redaction in its place"
+
+
+def test_credential_warning_is_emitted_after_reading_both_files(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Warn about malformed credentials with the combined redaction set."""
+    known = "synthetic-environment-value"
+    collected = "synthetic-stored-value"
+    home = tmp_path / known / collected
+    _write_credentials(home, "credentials", "[malformed")
+    _write_credentials(home, "credentials.toml", f'[registry]\ntoken = "{collected}"\n')
+
+    assert credential_file_tokens(home, secrets=(known,)) == (collected,), (
+        "the readable file must still contribute its token"
+    )
+    hidden_path = Path(REDACTED, REDACTED, "credentials")
+    assert str(hidden_path) in caplog.text, (
+        "the warning should identify the file with both values hidden"
+    )
+
+
+def test_auxiliary_context_reads_values_learned_after_it_was_created() -> None:
+    """Collect diagnostics with the current scope, including inherited values."""
+    parent = SecretScope((_FROM_NAMED,))
+    child = SecretScope(parent=parent)
+    context = _AuxBuildContext(redacting_runner(parent), env=None, scope=child)
+    parent.hide((_FROM_FILE,))
+
+    assert set(context.hidden()) == {_FROM_FILE, _FROM_NAMED}, (
+        "a diagnostic must use the latest values in the scope"
+    )

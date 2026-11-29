@@ -123,7 +123,7 @@ def redacting_runner(
         # names a path that can hold one of these values.
         scope.hide(registry_token_values(env or {}))
         home = invocation_cargo_home(cargo_home, cwd, env)
-        scope.hide(credential_file_tokens(home, redact=scope.redact))
+        scope.hide(credential_file_tokens(home, secrets=scope.secrets))
         context = SubprocessContext(
             cwd=cwd, env=env, echo_stdout=echo_stdout, secrets=scope.secrets
         )

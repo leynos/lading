@@ -170,7 +170,6 @@ def test_a_retry_wait_is_clamped_to_the_remaining_budget(
 ) -> None:
     """The pause between attempts never exceeds what the budget has left."""
     monkeypatch.setattr(publish_registry, "_TOTAL_BUDGET_SECONDS", 2.5)
-    monkeypatch.setattr(publish_registry, "_RETRY_DELAY_SECONDS", 2.0)
     clock = Clock()
     script = Script(http_error(503), PLAIN_ARCHIVE)
     waits: list[float] = []

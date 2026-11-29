@@ -119,7 +119,7 @@ def command_detail(
     -------
     str
         Stripped ``stderr`` when non-empty, otherwise stripped ``stdout``,
-        otherwise the empty string, with ``secrets`` replaced.
+        otherwise the empty string. Secrets are replaced before stripping.
 
     Examples
     --------
@@ -132,7 +132,8 @@ def command_detail(
     >>> command_detail("", "token abc", secrets=("abc",))
     'token <redacted>'
     """
-    return redact_text(stderr.strip() or stdout.strip(), secrets)
+    selected = stderr if stderr.strip() else stdout
+    return redact_text(selected, secrets).strip()
 
 
 def append_detail(

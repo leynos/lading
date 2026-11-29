@@ -1,9 +1,16 @@
 """Tests for the explicit secret scope a digest-checked run hands its runners."""
 
 import sys
+import typing as typ
 
 from lading.runtime.redacting_runner import redacting_runner
+from lading.utils import secret_scope
 from lading.utils.secret_scope import SecretScope, redact_active, use_secrets
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+    import pytest
 
 _OUTER = "outer-secret-value-0123456789"
 _LEARNED = "learned-secret-value-9876543210"
@@ -46,3 +53,29 @@ def test_an_inner_scope_sees_what_its_parent_learns_later() -> None:
         outer.hide((_LEARNED,))
         assert _LEARNED in inner.secrets, "the child reads its parent's values live"
         assert _LEARNED not in redact_active(_LEARNED), "and redacts with them"
+
+
+def test_child_remains_visible_until_the_parent_has_inherited_its_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep the redaction active throughout a nested scope handoff."""
+    original_hide = SecretScope.hide
+    registered_during_handoff: list[bool] = []
+
+    def record_handoff(scope: SecretScope, values: cabc.Iterable[str]) -> None:
+        """Observe the set of scopes at the instant the parent learns a value."""
+        if scope is outer:
+            registered_during_handoff.append(
+                outer.redact(_LEARNED) == _LEARNED
+                and secret_scope._redact_logged(_LEARNED) != _LEARNED
+            )
+        original_hide(scope, values)
+
+    with use_secrets() as outer:
+        monkeypatch.setattr(SecretScope, "hide", record_handoff)
+        with use_secrets() as inner:
+            inner.hide((_LEARNED,))
+
+    assert registered_during_handoff == [True], (
+        "the child's values must remain active while the parent learns them"
+    )

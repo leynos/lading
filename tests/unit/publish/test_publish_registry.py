@@ -9,7 +9,7 @@ import urllib.request
 
 import pytest
 
-from lading.commands import publish_registry, publish_registry_reads
+from lading.commands import publish_registry_reads, publish_registry_transport
 from lading.commands.publish_registry import (
     PublishedArchiveUnavailableError,
     crates_io_archive_url,
@@ -117,7 +117,7 @@ def test_permanent_failure_is_not_retried() -> None:
 
 def test_oversized_response_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     """The body is bounded, so an endless response cannot fill the disk."""
-    monkeypatch.setattr(publish_registry, "_MAX_ARCHIVE_BYTES", 16)
+    monkeypatch.setattr(publish_registry_transport, "_MAX_ARCHIVE_BYTES", 16)
     monkeypatch.setattr(publish_registry_reads, "_READ_CHUNK_BYTES", 8)
     script = Script(b"x" * 17)
 
@@ -178,3 +178,15 @@ def test_a_short_body_against_content_length_is_retried() -> None:
 
     assert result == digest(PLAIN_ARCHIVE), "only the complete body is accepted"
     assert len(script.requests) == 2, "the truncated body must have been retried"
+
+
+def test_response_protocol_errors_keep_the_cause() -> None:
+    """Map a protocol exception from the opener to the archive lookup error."""
+    protocol_error = http.client.HTTPException("invalid response")
+    script = Script(protocol_error)
+
+    with pytest.raises(PublishedArchiveUnavailableError) as failure:
+        fetch_crates_io_digest("alpha", "1.0.0", transport=script.transport())
+
+    assert failure.value.__cause__ is protocol_error, "retain the transport's error"
+    assert len(script.requests) == 1, "a protocol error is permanent"

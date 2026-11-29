@@ -278,8 +278,8 @@ def test_unfetched_workspace_is_discovered_locked_when_digests_are_expected(
     run(expect_digests=digest_rig.digests_file())
     run()
 
-    assert seen == [{"locked": True}, {}], (
-        "discovery must be locked exactly when digests are expected"
+    assert seen == [{"locked": True}, {"locked": True}, {}], (
+        "only a checked run rediscovers after pre-flight, and both reads are locked"
     )
 
 

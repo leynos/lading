@@ -66,11 +66,14 @@ with one `<64 hex digits>  <name>-<version>.crate` entry per line.
   wrote after a successful live upload (failing loudly, since the upload cannot
   be undone).
 - **Locked builds.** When digests are given, both cargo commands receive
-  `--locked` and workspace discovery runs `cargo metadata --locked`, because a
-  digest only means something against a fixed lockfile.
+  `--locked` and workspace discovery runs `cargo metadata --locked`. After
+  pre-flight, rediscover and revalidate the plan before staging so an auxiliary
+  build cannot change the set of crate names or versions.
 - **Locating the archive.** Each crate's target directory comes from
   `cargo metadata` run in that crate, not from an assumed `target/` or another
-  crate's directory.
+  crate's directory. Record any archive's file identity and change times before
+  Cargo runs. Reject an unchanged existing archive in the comparison that
+  follows.
 - **Published archives.** The comparison downloads
   `https://static.crates.io/crates/<name>/<name>-<version>.crate` through an
   injectable `PublishedDigestFetcher` port, hashing the stream with a size
@@ -107,9 +110,9 @@ with one `<64 hex digits>  <name>-<version>.crate` entry per line.
   never pass through lading, so they cannot be redacted, and only exact values
   are replaced.
 
-The verifier rides on `_PublishExecutionOptions` rather than on the pipeline
-state, so `--locked` follows from its presence and the helper signatures keep
-their argument count.
+The publish coordinator sets the lockfile flag and supplies the verifier through
+`_PublishExecutionOptions`. Archive reporting is independent of Cargo flag
+selection.
 
 ## Consequences and limitations
 

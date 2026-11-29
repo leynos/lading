@@ -8,9 +8,9 @@ the entry point adds them to the values it hides from subprocess output.
 
 A file that cannot be read or parsed contributes nothing and produces a
 warning that names the file and the kind of failure but never repeats its
-contents. The caller passes the redaction for that path, because a path can
-itself hold a token (a ``CARGO_HOME`` named after one) and the warning is
-written before this file's own tokens are known. Credentials a Cargo
+contents. The path is redacted in one pass with tokens supplied by the caller
+and tokens collected from every readable file before any warning is logged.
+Credentials a Cargo
 credential provider fetches on demand never pass through lading at all, so
 they cannot be found here or hidden.
 
@@ -24,20 +24,17 @@ Examples
 ...         '[registry]\ntoken = "abc"\n[registries.x]\ntoken = "def"\n',
 ...         encoding="utf-8",
 ...     )
-...     credential_file_tokens(home, redact=str)
+...     credential_file_tokens(home)
 ('abc', 'def')
 """
 
 import collections.abc as cabc
 import logging
 import tomllib
-import typing as typ
 from pathlib import Path
 
 from lading.toml_coerce import optional_string_field
-
-if typ.TYPE_CHECKING:
-    from lading.utils.exception_redaction import Redact
+from lading.utils.redaction import ordered_secrets, redact_text
 
 LOGGER = logging.getLogger(__name__)
 _CREDENTIAL_FILES = ("credentials", "credentials.toml")
@@ -58,7 +55,7 @@ def _tokens_in(document: cabc.Mapping[str, object]) -> list[str]:
 
 
 def credential_file_tokens(
-    cargo_home: Path | None, *, redact: Redact
+    cargo_home: Path | None, *, secrets: cabc.Sequence[str] = ()
 ) -> tuple[str, ...]:
     """Return the token values stored in Cargo home's credentials files.
 
@@ -66,9 +63,9 @@ def credential_file_tokens(
     ----------
     cargo_home : Path | None
         Cargo's home directory, or ``None`` when there is none.
-    redact : Redact
-        Hides the secrets already known from the path an unreadable-file
-        warning names.
+    secrets : Sequence[str]
+        Values already known to the caller and hidden in paths reported by
+        warnings. Tokens from readable files are also hidden.
 
     Returns
     -------
@@ -80,19 +77,22 @@ def credential_file_tokens(
         () if cargo_home is None else (cargo_home / name for name in _CREDENTIAL_FILES)
     )
     values: set[str] = set()
+    failures: list[tuple[Path, str]] = []
     for path in paths:
         if not path.is_file():
             continue
         try:
             document = tomllib.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-            # The exception's own text can quote the file, so only its type is
-            # reported.
-            LOGGER.warning(
-                "Ignoring unreadable Cargo credentials file %s (%s)",
-                redact(str(path)),
-                type(exc).__name__,
-            )
+            # The exception text can quote the file. Keep only its type.
+            failures.append((path, type(exc).__name__))
             continue
         values.update(_tokens_in(document))
-    return tuple(sorted(values, key=lambda value: (-len(value), value)))
+    hidden = (*secrets, *values)
+    for path, error_type in failures:
+        LOGGER.warning(
+            "Ignoring unreadable Cargo credentials file %s (%s)",
+            redact_text(str(path), hidden),
+            error_type,
+        )
+    return ordered_secrets(values)

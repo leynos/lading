@@ -1,6 +1,5 @@
 """Unit tests for :class:`~lading.commands.publish_archive_check.ArchiveVerifier`."""
 
-import logging
 import typing as typ
 
 import pytest
@@ -38,7 +37,7 @@ if typ.TYPE_CHECKING:
 def _verifier(runner: CommandRunner) -> ArchiveVerifier:
     """Return a verifier expecting ``PLAIN_ARCHIVE`` for crate ``alpha``."""
     expected = ExpectedDigests("d", {"alpha-0.1.0.crate": digest(PLAIN_ARCHIVE)})
-    return create_verifier(expected, runner)
+    return create_verifier(expected, runner, _not_published)
 
 
 def test_missing_archive_is_reported_with_its_path(tmp_path: Path) -> None:
@@ -144,22 +143,18 @@ def _injected(
     return verifier, observer
 
 
-def test_fetching_a_published_digest_is_a_pure_query(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_looking_up_a_digest_does_not_decide_an_archive_outcome(
+    tmp_path: Path,
 ) -> None:
-    """The query records nothing, notifies nobody, counts nothing, and logs nothing."""
-    caplog.set_level(logging.DEBUG)
-    metrics.reset()
+    """The verifier leaves outcomes and notifications to its decision step."""
     crate = make_crate(tmp_path, "alpha")
     verifier, observer = _injected(tmp_path, digest(OTHER_ARCHIVE))
 
-    result = verifier.fetch_published_digest(crate)
+    result = verifier.lookup_published_digest(crate)
 
-    assert result == digest(OTHER_ARCHIVE), "the query must return the registry digest"
-    assert not verifier.outcomes, "no outcome may be recorded by a query"
+    assert result == digest(OTHER_ARCHIVE), "the lookup must return the registry digest"
+    assert not verifier.outcomes, "no outcome may be recorded by a lookup"
     assert not observer.seen, "the observer must not be told"
-    assert not caplog.records, "nothing may be logged"
-    assert not metrics.snapshot(), "nothing may be counted"
 
 
 def test_settling_a_published_version_is_an_explicit_command(tmp_path: Path) -> None:
@@ -211,7 +206,7 @@ def test_failed_lookup_query_raises_without_recording(tmp_path: Path) -> None:
     verifier = create_verifier(expected, FakeCargo(), _unavailable_fetch)
 
     with pytest.raises(PublishedArchiveUnavailableError):
-        verifier.fetch_published_digest(crate)
+        verifier.lookup_published_digest(crate)
 
     assert not verifier.outcomes, "a query records no outcome"
 

@@ -37,7 +37,9 @@ def test_archive_lookup_error_hides_the_secret_even_across_the_truncation(
         return 101, "", noisy
 
     verifier = create_verifier(
-        ExpectedDigests("d", {"alpha-0.1.0.crate": "0" * 64}), runner
+        ExpectedDigests("d", {"alpha-0.1.0.crate": "0" * 64}),
+        runner,
+        lambda name, version: None,
     )
 
     with use_secrets((_LEAK,)), pytest.raises(ArchiveUnavailableError) as excinfo:
