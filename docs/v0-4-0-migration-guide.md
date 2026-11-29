@@ -260,13 +260,14 @@ Dependency requirements are rewritten independently of that package gate, but
 their identity rule also changed in this release. A documented dependency is
 identified by its `package` field when that field is present, and by its key
 when the field is absent. A renamed dependency such as
-`config_layer = { package = "ortho_config", version = "0.9.0" }` now moves to
-the target version, while a key that shares a bumped crate's name but renames
-another package is no longer rewritten unless that other package is itself
-being bumped. The pass visits the top-level `[dependencies]`,
-`[dev-dependencies]`, and `[build-dependencies]` tables, their `[workspace.*]`
-counterparts, and `[target.<spec>.*]` tables. An entry whose `package` field is
-present but empty or not a string has no identity and is skipped.
+`config_layer = { package = "ortho_config", version = "0.9.0" }` moves to the
+target version when `ortho_config` is itself being bumped; otherwise the entry
+is unchanged. A key that shares a bumped crate's name but renames another
+package is no longer rewritten unless that other package is itself being
+bumped. The pass visits the top-level `[dependencies]`, `[dev-dependencies]`,
+and `[build-dependencies]` tables, their `[workspace.*]` counterparts, and
+`[target.<spec>.*]` tables. An entry whose `package` field is present but empty
+or not a string has no identity and is skipped.
 
 A guide that documents a downstream application keeps that application's own
 version:

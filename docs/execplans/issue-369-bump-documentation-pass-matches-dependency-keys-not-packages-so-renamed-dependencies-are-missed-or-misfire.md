@@ -302,6 +302,11 @@ increase. Any further threshold breach requires escalation.
   Documentation warning asked for the dependency identity rule in
   `docs/v0-4-0-migration-guide.md`; section 6 now states the rule, the location
   scope, and the unusable-`package` skip.
+- [x] (2026-11-29) The final formal review completed on `6a12c999` with all
+  pre-merge checks passing and one minor inline finding: the migration-guide
+  alias example did not state that `ortho_config` must itself be a bump target.
+  The example now states that condition and that the entry is unchanged
+  otherwise.
 - [ ] Reply in the review thread, request approval, and merge PR #422 once it
   reaches equilibrium.
 
