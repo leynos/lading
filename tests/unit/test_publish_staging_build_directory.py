@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import publish_staging
+from lading.commands import publish_staging, publish_staging_tree
 from tests.helpers.cwd import chdir_for_test
 
 
@@ -25,7 +25,9 @@ def test_normalize_build_directory_defaults_to_tempdir(tmp_path: Path) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
 
-    build_directory = publish_staging._normalize_build_directory(workspace_root, None)
+    build_directory = publish_staging_tree.normalize_build_directory(
+        workspace_root, None
+    )
     try:
         assert build_directory.exists(), (
             "a default build directory must exist on disk after normalization"
@@ -48,7 +50,7 @@ def test_normalize_build_directory_resolves_relative_paths(
     workspace_root.mkdir()
     chdir_for_test(monkeypatch, tmp_path)
 
-    build_directory = publish_staging._normalize_build_directory(
+    build_directory = publish_staging_tree.normalize_build_directory(
         workspace_root, Path("staging")
     )
 
@@ -71,7 +73,7 @@ def test_normalize_build_directory_rejects_workspace_descendants(
     build_directory = workspace_root / "target"
 
     with pytest.raises(publish_staging.PublishPreparationError) as excinfo:
-        publish_staging._normalize_build_directory(workspace_root, build_directory)
+        publish_staging_tree.normalize_build_directory(workspace_root, build_directory)
 
     assert "cannot reside within the workspace root" in str(excinfo.value), (
         "a build directory nested under the workspace must be rejected with the "
@@ -94,7 +96,9 @@ def test_normalize_build_directory_wraps_creation_failure(
     monkeypatch.setattr(publish_staging.Path, "mkdir", fail_mkdir)
 
     with pytest.raises(publish_staging.PublishPreparationError) as excinfo:
-        publish_staging._normalize_build_directory(workspace_root, tmp_path / "staging")
+        publish_staging_tree.normalize_build_directory(
+            workspace_root, tmp_path / "staging"
+        )
 
     assert "Cannot create publish build directory" in str(excinfo.value), (
         "a failed mkdir must surface through the staging error boundary"

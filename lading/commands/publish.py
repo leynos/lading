@@ -14,7 +14,12 @@ import typing as typ
 from pathlib import Path
 
 from lading import config as config_module
-from lading.commands import publish_pipeline, publish_preflight, publish_staging
+from lading.commands import (
+    publish_pipeline,
+    publish_preflight,
+    publish_staging,
+    publish_staging_types,
+)
 from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_manifest import _apply_strip_patch_strategy
 from lading.commands.publish_plan import PublishPlanError as PublishPlanError
@@ -211,7 +216,7 @@ def run(
     # Summarised after the block, not inside it. The removal happens as the
     # block exits, and a removal can fail: asking `effective_options.cleanup`
     # from within would report a tree as gone whenever `shutil.rmtree` raised.
-    summary_lines = publish_staging._format_preparation_summary(
+    summary_lines = publish_staging_types.format_preparation_summary(
         staged.preparation, retained=staged.retained
     )
     LOGGER.info("Publish workflow completed successfully for workspace %s", root_path)

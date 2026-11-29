@@ -1726,13 +1726,13 @@ module owns; extracting it would create a one-caller adapter and separate the
 walk from the check that interprets it. A second consumer would be the point to
 split it.
 
-`_stage` also calls `_warn_if_live_publish_loses_git_selection` before copying.
-It logs a `WARNING` when `PublishOptions.live` is set and the effective
-patterns match `.git`, because Cargo then selects package files without a
-checkout: `.gitignore` no longer applies, and a live upload cannot be undone.
-The warning exists for the default `(".git",)` case, so removing the default
-from `DEFAULT_STAGE_EXCLUDE` must revisit it rather than leave a message that
-never fires.
+`publish_staging_tree.begin_staging` calls
+`warn_if_live_publish_loses_git_selection` before copying. It logs a `WARNING`
+when `PublishOptions.live` is set and the effective patterns match `.git`,
+because Cargo then selects package files without a checkout: `.gitignore` no
+longer applies, and a live upload cannot be undone. The warning exists for the
+default `(".git",)` case, so removing the default from `DEFAULT_STAGE_EXCLUDE`
+must revisit it rather than leave a message that never fires.
 
 When adding a pattern spelling, change `lading.stage_exclude_policy` if the
 spelling must be accepted or rejected, and change `match_stage_exclude` if it
@@ -1950,15 +1950,23 @@ summary by calling `render_section` for the publishable crates (with
 then joins the resulting lines. All three helpers are public exports of
 `publish_plan`.
 
-`publish_staging.py` owns workspace preparation types and helpers that copy the
-workspace tree. `publish_staging_telemetry.py` owns the recorder protocol, the
-production metric recorder, the telemetry value object, and the helpers that
-keep a failing clock or recorder from disturbing a publish. Its exclusion
-adapter — the `copytree` ignore callback, the symbolic-link walk, and the
-pre-copy manifest check — lives in `publish_stage_exclude.py` (issue #262) so
-the copy and cleanup lifecycle does not also own exclusion semantics. The pure
-decisions those checks rest on, including pattern matching and the spelling
-rules, live one layer lower in `lading.stage_exclude_policy`, which accepts
+`publish_staging.py` is the public staging surface: the two entry points,
+exclusion validation before any directory exists, the `_stage` copy
+orchestration and the `_recorded_stage` classifier. Its collaborators are split
+by responsibility. `publish_staging_tree.py` owns the build directory, the
+`copytree` call, the live-publish `git` warning and the path arithmetic into
+the copy. `publish_staging_cleanup.py` owns tree removal, the tracked-root set
+and the `SIGTERM` handler. `publish_staging_types.py` owns the return types and
+their summary formatting; the names stay importable from `publish_staging`.
+`publish_staging_errors.py` owns the configuration-refusal marker.
+`publish_staging_telemetry.py` owns the recorder protocol, the production
+metric recorder, the telemetry value object, and the helpers that keep a
+failing clock or recorder from disturbing a publish. The exclusion adapter — the
+`copytree` ignore callback, the symbolic-link walk, and the pre-copy manifest
+check — lives in `publish_stage_exclude.py` (issue #262) so the copy and
+cleanup lifecycle does not also own exclusion semantics. The pure decisions
+those checks rest on, including pattern matching and the spelling rules, live
+one layer lower in `lading.stage_exclude_policy`, which accepts
 workspace-relative values and depends on neither the filesystem nor the command
 layer. `publish_manifest.py` owns the `publish.strip_patches` staging-time
 manifest mutation. These operations run before any `cargo package` or

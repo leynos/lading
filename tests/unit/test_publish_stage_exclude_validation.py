@@ -22,6 +22,7 @@ from lading.commands import (
     publish_plan,
     publish_stage_exclude,
     publish_staging,
+    publish_staging_tree,
 )
 from tests.unit.conftest import PreparationFixtures
 from tests.unit.publish_staging_plan_fixtures import (
@@ -148,7 +149,7 @@ def test_validation_rejects_exactly_the_patterns_that_remove_a_manifest(
     stage_exclude = tuple(patterns)
 
     rejected = validation_rejects(plan, stage_exclude)
-    staging_root = publish_staging._copy_workspace_tree(
+    staging_root = publish_staging_tree.copy_workspace_tree(
         workspace_root,
         staging_parent,
         preserve_symlinks=False,

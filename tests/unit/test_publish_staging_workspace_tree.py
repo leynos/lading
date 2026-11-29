@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import publish_staging
+from lading.commands import publish_staging, publish_staging_tree
 
 
 class _CopyWorkspaceFailureCase(typ.NamedTuple):
@@ -36,7 +36,7 @@ def test_copy_workspace_tree_mirrors_workspace_contents(tmp_path: Path) -> None:
     build_directory = tmp_path / "staging"
     build_directory.mkdir()
 
-    staging_root = publish_staging._copy_workspace_tree(
+    staging_root = publish_staging_tree.copy_workspace_tree(
         workspace_root, build_directory, preserve_symlinks=True
     )
 
@@ -63,7 +63,7 @@ def test_copy_workspace_tree_replaces_existing_clone(tmp_path: Path) -> None:
     stale_file = existing_clone / "stale.txt"
     stale_file.write_text("stale", encoding="utf-8")
 
-    staging_root = publish_staging._copy_workspace_tree(
+    staging_root = publish_staging_tree.copy_workspace_tree(
         workspace_root, build_directory, preserve_symlinks=True
     )
 
@@ -115,10 +115,10 @@ def test_copy_workspace_tree_wraps_filesystem_failures(
         """Raise the prepared OSError in place of the patched shutil call."""
         raise failure
 
-    monkeypatch.setattr(publish_staging.shutil, case.operation, fail_operation)
+    monkeypatch.setattr(publish_staging_tree.shutil, case.operation, fail_operation)
 
     with pytest.raises(publish_staging.PublishPreparationError) as excinfo:
-        publish_staging._copy_workspace_tree(
+        publish_staging_tree.copy_workspace_tree(
             workspace_root, build_directory, preserve_symlinks=True
         )
 
@@ -137,7 +137,7 @@ def test_copy_workspace_tree_rejects_nested_clone(tmp_path: Path) -> None:
     workspace_root.mkdir()
 
     with pytest.raises(publish_staging.PublishPreparationError) as excinfo:
-        publish_staging._copy_workspace_tree(
+        publish_staging_tree.copy_workspace_tree(
             workspace_root, workspace_root, preserve_symlinks=True
         )
 
@@ -175,7 +175,7 @@ def test_copy_workspace_tree_symlink_handling(
     build_directory = tmp_path / "staging"
     build_directory.mkdir()
 
-    staging_root = publish_staging._copy_workspace_tree(
+    staging_root = publish_staging_tree.copy_workspace_tree(
         workspace_root, build_directory, preserve_symlinks=preserve_symlinks
     )
 

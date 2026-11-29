@@ -9,7 +9,7 @@ import pytest
 from hypothesis import HealthCheck, given
 from hypothesis import strategies as st
 
-from lading.commands import publish, publish_staging
+from lading.commands import publish, publish_staging, publish_staging_tree
 from tests.helpers.hypothesis_settings import filesystem_property_settings
 from tests.unit.conftest import PreparationFixtures, PrepareWorkspaceFixtures
 
@@ -53,7 +53,7 @@ def test_normalize_build_directory_rejects_workspace_descendants(
         publish_staging.PublishPreparationError,
         match="cannot reside within the workspace root",
     ):
-        publish_staging._normalize_build_directory(workspace_root, descendant)
+        publish_staging_tree.normalize_build_directory(workspace_root, descendant)
 
 
 @given(name=_SAFE_PATH_COMPONENT)
@@ -69,7 +69,7 @@ def test_normalize_build_directory_accepts_workspace_siblings(
     workspace_root.mkdir(exist_ok=True)
     sibling = tmp_path / "build" / name
 
-    build_directory = publish_staging._normalize_build_directory(
+    build_directory = publish_staging_tree.normalize_build_directory(
         workspace_root, sibling
     )
 

@@ -15,7 +15,14 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import publish, publish_plan, publish_staging, staging_lock
+from lading.commands import (
+    publish,
+    publish_plan,
+    publish_staging,
+    publish_staging_cleanup,
+    publish_staging_tree,
+    staging_lock,
+)
 
 if typ.TYPE_CHECKING:
     from tests.unit.conftest import PreparationFixtures, PrepareWorkspaceFixtures
@@ -167,11 +174,11 @@ def test_an_active_tree_is_tracked_for_the_signal_handler(
 
     with publish_staging.staged_workspace(plan) as preparation:
         build_directory = preparation.staging_root.parent
-        assert build_directory in publish_staging._ACTIVE_STAGING_ROOTS, (
+        assert build_directory in publish_staging_cleanup._ACTIVE_STAGING_ROOTS, (
             "an active staged tree must be tracked so the signal handler can remove it"
         )
 
-    assert build_directory not in publish_staging._ACTIVE_STAGING_ROOTS, (
+    assert build_directory not in publish_staging_cleanup._ACTIVE_STAGING_ROOTS, (
         "a tree must be untracked once its block has ended"
     )
 
@@ -189,28 +196,30 @@ def test_a_failed_removal_stays_tracked_and_is_reported(
     """
     cleanup_target = tmp_path / "staged"
     cleanup_target.mkdir()
-    publish_staging._ACTIVE_STAGING_ROOTS.add(cleanup_target)
+    publish_staging_cleanup._ACTIVE_STAGING_ROOTS.add(cleanup_target)
 
     def refuse(*_arguments: object, **_keywords: object) -> None:
         """Fail the removal the way a busy or read-only tree would."""
         message = "device or resource busy"
         raise OSError(message)
 
-    monkeypatch.setattr(publish_staging.shutil, "rmtree", refuse)
+    monkeypatch.setattr(publish_staging_tree.shutil, "rmtree", refuse)
 
     try:
         with caplog.at_level("ERROR", logger="lading.commands.publish_staging"):
-            removed = publish_staging._remove_staged_tree_or_report(cleanup_target)
+            removed = publish_staging_cleanup.remove_staged_tree_or_report(
+                cleanup_target
+            )
 
         assert removed is False, (
             "a failed removal must be reported as not removed, not raised"
         )
-        assert cleanup_target in publish_staging._ACTIVE_STAGING_ROOTS, (
+        assert cleanup_target in publish_staging_cleanup._ACTIVE_STAGING_ROOTS, (
             "a tree that could not be removed must stay tracked"
         )
         assert str(cleanup_target) in caplog.text, caplog.text
     finally:
-        publish_staging._ACTIVE_STAGING_ROOTS.discard(cleanup_target)
+        publish_staging_cleanup._ACTIVE_STAGING_ROOTS.discard(cleanup_target)
 
 
 def test_a_failed_removal_does_not_mask_the_publish_failure(
@@ -239,7 +248,7 @@ def test_a_failed_removal_does_not_mask_the_publish_failure(
         nonlocal retained
         with publish_staging.staged_workspace(plan) as preparation:
             retained = preparation.staging_root.parent
-            monkeypatch.setattr(publish_staging.shutil, "rmtree", refuse)
+            monkeypatch.setattr(publish_staging_tree.shutil, "rmtree", refuse)
             raise published
 
     try:
@@ -257,5 +266,5 @@ def test_a_failed_removal_does_not_mask_the_publish_failure(
         assert retained is not None, (
             "the staged tree must be recorded before the publish failure"
         )
-        publish_staging._ACTIVE_STAGING_ROOTS.discard(retained)
+        publish_staging_cleanup._ACTIVE_STAGING_ROOTS.discard(retained)
         shutil.rmtree(retained, ignore_errors=True)

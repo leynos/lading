@@ -6,6 +6,8 @@ skipped by configuration. Building it in one place keeps each test module
 focused on the behaviour it checks rather than on fixture assembly.
 """
 
+from pathlib import Path
+
 from lading.commands import (
     publish,
     publish_plan,
@@ -13,6 +15,28 @@ from lading.commands import (
     publish_staging,
 )
 from tests.unit.conftest import PreparationFixtures, _CrateSpec
+
+
+def metric_plan(fixtures: PreparationFixtures) -> publish_plan.PublishPlan:
+    """Return a one-crate plan for the staging metric tests."""
+    root = fixtures.tmp_path / "workspace"
+    root.mkdir()
+    crate = fixtures.make_crate(root, "alpha")
+    workspace = fixtures.make_workspace(root, crate)
+    return publish.plan_publication(workspace, fixtures.make_config())
+
+
+def staging_options(
+    fixtures: PreparationFixtures,
+    *,
+    cleanup: bool = True,
+    build_directory: Path | None = None,
+) -> publish.PublishOptions:
+    """Return staging options rooted in the fixture's build directory."""
+    return publish.PublishOptions(
+        build_directory=build_directory or fixtures.tmp_path / "build",
+        cleanup=cleanup,
+    )
 
 
 def _plan_with_roles(fixtures: PreparationFixtures) -> publish_plan.PublishPlan:

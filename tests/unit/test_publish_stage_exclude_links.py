@@ -13,7 +13,12 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from lading.commands import publish, publish_stage_exclude, publish_staging
+from lading.commands import (
+    publish,
+    publish_stage_exclude,
+    publish_staging,
+    publish_staging_tree,
+)
 from tests.unit.conftest import PreparationFixtures
 from tests.unit.publish_staging_plan_fixtures import validation_rejects
 
@@ -192,7 +197,7 @@ def test_stage_exclude_rejects_a_directory_link_target_below_the_link(
     # link survives the copy, but its target directory does not.
     staging_parent = preparation_fixtures.tmp_path / "staging"
     staging_parent.mkdir()
-    staging_root = publish_staging._copy_workspace_tree(
+    staging_root = publish_staging_tree.copy_workspace_tree(
         root,
         staging_parent,
         preserve_symlinks=True,
@@ -282,7 +287,7 @@ def test_stage_exclude_rejects_a_directory_the_link_text_leaves(
     # is copied, but the directory the text enters first is not.
     staging_parent = preparation_fixtures.tmp_path / "staging"
     staging_parent.mkdir()
-    staging_root = publish_staging._copy_workspace_tree(
+    staging_root = publish_staging_tree.copy_workspace_tree(
         root,
         staging_parent,
         preserve_symlinks=True,
@@ -354,7 +359,7 @@ def test_validation_rejects_every_pattern_that_dangles_a_directory_link(
     stage_exclude = tuple(patterns)
 
     rejected = validation_rejects(plan, stage_exclude, preserve_symlinks=True)
-    staging_root = publish_staging._copy_workspace_tree(
+    staging_root = publish_staging_tree.copy_workspace_tree(
         workspace_root,
         staging_parent,
         preserve_symlinks=True,

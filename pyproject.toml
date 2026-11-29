@@ -708,7 +708,7 @@ reason = "Retained public staging entry point for callers that cannot express bl
 [[tool.skylos.dead_code.entrypoints]]
 type = "parameter"
 full_name = [
-    "lading.commands.publish_staging._handle_termination.frame",
+    "lading.commands.publish_staging_cleanup._handle_termination.frame",
 ]
 reason = "signal.signal invokes this handler with the interrupted frame; the parameter is required by the handler protocol and explicitly discarded."
 
