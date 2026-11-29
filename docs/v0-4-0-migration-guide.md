@@ -87,11 +87,11 @@ diagnostics from stdout should read stderr instead, because diagnostics moved
 there. The staging default is a behaviour change instead: a project whose
 packaged files must keep Git-aware selection sets `stage_exclude = []`.
 [Publish staging exclusions](#publish-staging-exclusions) describes the
-consequence for packaged files. A project pinned to a Lading version through a lockfile keeps that version until
-the lockfile is regenerated, so the floor bites when the pin is moved rather
-than when this release is published. Documentation snippets
-deserve a review rather than a required edit: the narrower documentation pass
-described in
+consequence for packaged files. A project pinned to a Lading version through a
+lockfile keeps that version until the lockfile is regenerated, so the floor
+bites when the pin is moved rather than when this release is published.
+Documentation snippets deserve a review rather than a required edit: the
+narrower documentation pass described in
 [section 6](#6-review-documentation-snippets-for-over-broad-rewriting) leaves
 the package version in a snippet that does not name a bumped crate unchanged;
 an eligible dependency requirement in that snippet can still move.
