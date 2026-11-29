@@ -15,7 +15,7 @@ results, failures, environments, executable authorization, or relay behave.
 Success for 5.1.5 is a coherent design §7, a substantive architectural decision
 record (ADR), and maintainer guidance. It is not an implemented adapter or a
 certified release artefact. This pull request delivers that documentation --
-design §7.6, ADR-012, the assessment addendum, the maintainer guidance and the
+design §7.6, ADR-015, the assessment addendum, the maintainer guidance and the
 roadmap entry -- and not the adapter itself, which is 5.2.
 
 ## Constraints
@@ -97,6 +97,11 @@ cross-platform certification.
 - [x] (2026-11-24) Local `coderabbit review --agent` assessment over the
   milestone commit raised two findings; both were verified against source, both
   were valid, and both are fixed in the follow-up commit (see the Decision log).
+- [x] (2026-11-29) Hosted completeness assessment driven to a clear verdict over
+  nine rounds, then rebased onto `origin/main` at `6768763c` for merge.
+- [x] (2026-12-01) Rebasing onto `origin/main` at `51fa9ecc` for merge exposed a
+  second ADR number collision, so this decision moved to ADR-015. See the
+  Decision log for both renumberings.
 
 ## Surprises & discoveries
 
@@ -161,7 +166,7 @@ All of it is recorded in assessment §9.
   `Program` only; a permitted program bound to an unrelated executable runs
   that executable with no check on it. The earlier draft claimed the opposite
   -- that the file bound is the file authorized -- which would have licensed a
-  future binding to skip path authorization. Design §7.6.3, ADR-012, the
+  future binding to skip path authorization. Design §7.6.3, ADR-015, the
   developer guide and assessment §9 all state the measured asymmetry now.
 - (2026-11-24) Correct a probe conclusion rather than the code it described. The
   draft said a relative target "failed without a `cwd`"; the probe that
@@ -253,7 +258,7 @@ All of it is recorded in assessment §9.
   can change without the adapter noticing, so refusing every binding keeps the
   decision with registration instead of making the adapter adjudicate whether
   two sources of truth still agree. Design §7.6.3 and the 5.2 test
-  specification now match ADR-012, and the test covers the same-path binding as
+  specification now match ADR-015, and the test covers the same-path binding as
   well as the different-file one.
 - (2026-11-25) The next round found the rule stated in prose but not in the
   production sketch, which was the one place an implementer would copy from:
@@ -267,6 +272,21 @@ All of it is recorded in assessment §9.
   had delivered the design, ADR and guidance, and the artefacts note still
   instructed a draft PR with an open roadmap checkbox. Both are corrected, the
   second as recorded history rather than live instruction.
+- (2026-11-29, repeated 2026-12-01) Rebasing before merge twice exposed an ADR
+  numbering collision, because `main` allocates numbers faster than this branch
+  merges. On 2026-11-29 `main` had independently allocated ADR-0012 to "Confine
+  every bump write target", so this decision moved to ADR-013. On 2026-12-01
+  `main` had allocated ADR-0013 in turn, to "Check live publish registry
+  credentials before the pre-flight", so this decision moved again to
+  **ADR-015**, and its file is now
+  `adr-0015-record-command-runner-adapter-compatibility-policy.md`. Each time,
+  every reference was updated — design §7.6, `docs/contents.md`, the roadmap,
+  the developer guide, the assessment addendum and this plan — and each rebase
+  conflicted in `docs/contents.md` (both branches added an ADR list entry and a
+  link definition) and, the first time, in the assessment addendum. All were
+  resolved by keeping `main`'s lower-numbered ADR and carrying this decision on
+  the next free number. `main`'s own ADRs and their references were left
+  untouched.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the
@@ -313,8 +333,11 @@ adapter integration evidence.
 Implementation on 2026-11-24 rebased onto `origin/main` at `0c1ad3f`, which had
 already merged the beta2 adoption (PR #364), moved the pin to
 `cuprum==0.2.0b2`, and renamed `docs/adr/` to `docs/adrs/` with ADR-0010 and
-ADR-0011 allocated. ADR-012 is therefore the next free number rather than 010.
-The rebase changed which facts were available, not the plan's scope: the design
+ADR-0011 allocated, so the decision was recorded as ADR-012 rather than 010. It
+was renumbered three times as `main` kept allocating the number this branch
+held -- first to ADR-013, then ADR-014, then ADR-015 -- because two ADRs may
+not share a number. The
+rebase changed which facts were available, not the plan's scope: the design
 gains §7.6 with R1–R5, ADR-015 records the decision and its rejected
 alternatives, assessment §9 reconciles measured beta2 behaviour with the beta1
 findings without rewriting them, the developer guide gains the internal adapter
@@ -749,7 +772,7 @@ measurement, where one exists, that supports it. All six are discharged; no
 case was left open and no contradiction was found between the design, the ADR,
 and the assessment addendum.
 
-- **A1 (R1: tuple, non-zero data, failure mapping).** Design §7.6.1 and ADR-012
+- **A1 (R1: tuple, non-zero data, failure mapping).** Design §7.6.1 and ADR-015
   "Result and failure classification" state the tuple result, that a non-zero
   exit is data, and the ordered mapping. Measured: a child exiting 7 returned a
   `CommandResult` with `exit_code == 7` and `ok == False`, not an exception;
@@ -766,7 +789,7 @@ and the assessment addendum.
   unchanged; the child's key set was exactly the supplied keys plus `LC_ALL`,
   `LANG` and `LANGUAGE`; absent and empty `PATH` were distinguished. The
   cmd-mox composition boundary is stated as a separate step in the same
-  subsection and in ADR-012.
+  subsection and in ADR-015.
 - **A3 (R3: authorization and resolution).** Design §7.6.3. Measured: an
   absolute configured path ran when registered and was rejected when only a
   same-basename different path was registered; nested catalogue scopes
