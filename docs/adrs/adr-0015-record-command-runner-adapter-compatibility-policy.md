@@ -261,9 +261,17 @@ invocation log record, one adapter, and no second generic runner abstraction.
   would silently move echo onto cuprum's byte path and lose the encoding
   fallback and its event, so the rule is a tested invariant rather than a
   stylistic preference.
-- `bump_lockfile_regeneration`'s cause labels and the developers' guide metric
-  contract must gain the preparation cause in the same change that introduces
-  the exception, or a policy denial is recorded as a cargo exit.
+- `bump_lockfile_regeneration` must be extended in the same change that
+  introduces the preparation exception, and the failure has two distinct
+  consequences depending on how far that extension goes. If the existing
+  handler is not widened, the preparation error escapes
+  `_attempt_single_lockfile_update` and `_collect_lockfile_results` uncaught,
+  so the remaining manifests are not attempted and no outcome or failure
+  counter is recorded. If the wrapping is added but the cause mapping in
+  `_regeneration_failure_cause` is not, the failure is aggregated correctly but
+  its label falls back to `cargo_exit` -- a cargo exit that never happened.
+  5.2.1 does both, and the developers' guide metric contract gains the
+  preparation cause in the same change.
 - The adapter retains the existing memory profile. Complete capture and
   newline-free echo lines are still unbounded, and this decision does not claim
   otherwise.

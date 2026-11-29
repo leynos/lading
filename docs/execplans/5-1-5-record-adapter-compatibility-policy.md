@@ -293,22 +293,26 @@ All of it is recorded in assessment §9.
   renumbering. More substantively, §7.6.1 said a preparation error would be
   "recorded as `cargo_exit`", and reading the handler showed that fallback is
   never reached: `_run_workspace_lockfile_update` catches only
-  `(CommandSpawnError, ValueError)` and `_collect_lockfile_results` catches only
-  `LockfileRegenerationError`, so a preparation error escapes both, aborts the
-  remaining manifests, skips the metrics and loses the aggregated repair list.
-  The design now states that consequence, and 5.2.1's obligation is to widen
-  the catch and assert attempt-all behaviour rather than just add a label.
+  `(CommandSpawnError, ValueError)` and `_attempt_single_lockfile_update`
+  catches only `LockfileRegenerationError`, so a preparation error escapes
+  both, aborts the remaining manifests, skips the outcome and failure counters
+  and loses the aggregated repair list. The per-run duration still records,
+  because both entry points observe it in a `finally`. The design now states
+  that consequence, and 5.2.1's obligation is to widen the catch and assert
+  attempt-all behaviour rather than just add a label.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the
   spawn-versus-policy distinction implementable. `bump_lockfile_regeneration`
   wraps only `(CommandSpawnError, ValueError)`, so a preparation failure would
   escape both handlers uncaught: remaining manifests would not be attempted,
-  metrics would not be recorded, and the operator would lose the aggregated
-  repair list. The design records that obligation for the same commit. An
-  earlier draft said the failure would merely be labelled `cargo_exit`; the
-  assessment showed that fallback is never reached on this path, and the design
-  now states the real consequence.
+  the outcome and failure counters would not be recorded, and the operator
+  would lose the aggregated repair list. The duration observation is the
+  exception -- it runs in a `finally` at both entry points -- so only the
+  outcome and failure counters are lost. The design records that obligation for
+  the same commit. An earlier draft said the failure would merely be labelled
+  `cargo_exit`; the assessment showed that fallback is never reached on this
+  path, and the design now states the real consequence.
 - (2026-11-24) Keep the relay facade even though beta2 offers native
   `BrokenPipePolicy.BEST_EFFORT`. The two record different things -- a relay
   decision versus an unabsorbed sink failure -- and the facade is what

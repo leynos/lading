@@ -1619,18 +1619,20 @@ One caller must be extended in the same commit as 5.2.1, and the consequence of
 not doing so is worse than a mislabelled metric.
 `lading/commands/bump_lockfile_regeneration.py` wraps a runner failure in
 `LockfileRegenerationError` at `_run_workspace_lockfile_update`, but catches
-only `(CommandSpawnError, ValueError)` there. `_collect_lockfile_results`
+only `(CommandSpawnError, ValueError)` there. `_attempt_single_lockfile_update`
 catches only `LockfileRegenerationError`, and relies on that wrapping to keep
 attempting every manifest and to record one aggregated failure.
 
 A new `CommandPreparationError` is neither of those types, so it would pass
 through both handlers uncaught. The effects are that the remaining manifests
 are never attempted -- defeating the attempt-all behaviour issue #84 exists to
-provide -- the outcome and failure metrics are never recorded, and the operator
-gets one raw preparation error instead of the aggregated repair list. The
-`cause` fallback to `cargo_exit` in `_regeneration_failure_cause` is not
-reached at all in that path, so it is not the defect it appears to be; the
-defect is the missing catch.
+provide -- the outcome and failure counters are never recorded, and the
+operator gets one raw preparation error instead of the aggregated repair list.
+The per-run duration observation is unaffected: both entry points record it in a
+`finally`, so that metric survives the abort and should not be described as
+lost with the others. The `cause` fallback to `cargo_exit` in
+`_regeneration_failure_cause` is not reached at all in that path, so it is not
+the defect it appears to be; the defect is the missing catch.
 
 5.2.1 therefore widens the `except` at `_run_workspace_lockfile_update` to
 include the prepared error, adds a bounded label for it to
