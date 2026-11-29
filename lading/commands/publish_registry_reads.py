@@ -1,10 +1,10 @@
-"""Read a crates.io archive response within the lookup's time budget.
+"""Read a crates.io archive response using a shared lookup budget.
 
 :mod:`lading.commands.publish_registry` downloads a published archive to hash
-it. This module owns the time side of that download: the :class:`Deadline` one
-lookup shares across its attempts, and :func:`read_chunk`, which reads the body
-one bounded chunk at a time so that no single blocking read waits past the
-budget's remaining time.
+it. All attempts share one :class:`Deadline`. Before reading a chunk,
+:func:`read_chunk` caps the configured socket timeout at the time remaining.
+A ``read1()`` call or response close can extend past the deadline. The
+transport rejects a result that arrives late.
 
 Examples
 --------
@@ -81,17 +81,13 @@ def declared_length(response: Response) -> int | None:
 
 
 def _limit_socket_wait(response: Response, seconds: float) -> None:
-    """Make the next blocking read on ``response`` wait at most ``seconds``.
+    """Set the response socket's configured timeout to ``seconds``.
 
-    A buffered ``read(n)`` can loop over many ``recv`` calls, so the request
-    timeout, capped at the budget left, is applied to the socket before every
-    read and reads use ``read1``.
-    That bounds each underlying read, not the total: a ``read1`` on a chunked
-    body can still make several reads while it consumes the trailers. The
-    deadline checks before a result is returned reject one that arrives late,
-    but cannot interrupt a ``read1`` or a close already in progress. The
-    socket is reached through the response's file object; a response without
-    one (a test double) is left alone.
+    The caller caps this timeout at the time left in the lookup budget. A
+    ``read1()`` call may make several socket reads, for example while consuming
+    chunked trailers. The call can overrun the deadline, as can closing the
+    response. The transport checks the deadline before accepting the result.
+    Responses without an accessible socket, such as test doubles, are untouched.
     """
     sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
     if sock is not None:
@@ -99,7 +95,11 @@ def _limit_socket_wait(response: Response, seconds: float) -> None:
 
 
 def read_chunk(response: Response, deadline: Deadline) -> bytes:
-    """Read at most one chunk, never waiting past the deadline.
+    """Read one chunk using the time left when the read starts.
+
+    The configured socket timeout is capped at that time. A single
+    ``read1()`` may outlast it. The transport rejects late results after the
+    response closes.
 
     Returns
     -------
