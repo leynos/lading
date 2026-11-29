@@ -334,6 +334,13 @@ All of it is recorded in assessment §9.
   is applied to §7.5's `subprocess.Popen` sentence and to ADR-013, which
   carried it too. The lesson stands: a claim about "the only" needs a
   repository-wide check, not a check of the subsystem it describes.
+- (2026-11-29) Scoping that claim cost the §7.6 introduction its link to
+  ADR-013: the rewrite replaced the sentence that carried it along with the
+  overclaim. The review caught that the design then referenced its own ADR
+  nowhere, which the ExecPlan requires. The link is restored as its own
+  sentence, and every ADR-013 reference in the delivered set was re-checked —
+  design §7.6, `docs/contents.md`, the roadmap, the developer guide, the
+  assessment addendum and this plan each carry exactly one.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the
