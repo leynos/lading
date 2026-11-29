@@ -1615,14 +1615,30 @@ unchanged: `metadata` still maps a `CommandSpawnError` naming `cargo` to
 `PublishPreflightError`. Those translations now run only for their existing
 spawn case, because preparation failures no longer reach them.
 
-One caller classifies by cause and must be extended in the same commit as 5.2.1.
-`lading/commands/bump_lockfile_regeneration.py` maps the cause of a
-`LockfileRegenerationError` to the bounded metric label `command_spawn`,
-`runner_value`, or `cargo_exit`. It catches only `CommandSpawnError` and
-`ValueError` today, so a new preparation failure would be recorded as
-`cargo_exit` -- a cargo exit that never happened. 5.2.1 adds the prepared error
-to that handler and to the label set, and the metric contract in the
-developers' guide gains the label in the same change.
+One caller must be extended in the same commit as 5.2.1, and the consequence of
+not doing so is worse than a mislabelled metric.
+`lading/commands/bump_lockfile_regeneration.py` wraps a runner failure in
+`LockfileRegenerationError` at `_run_workspace_lockfile_update`, but catches
+only `(CommandSpawnError, ValueError)` there. `_collect_lockfile_results`
+catches only `LockfileRegenerationError`, and relies on that wrapping to keep
+attempting every manifest and to record one aggregated failure.
+
+A new `CommandPreparationError` is neither of those types, so it would pass
+through both handlers uncaught. The effects are that the remaining manifests
+are never attempted -- defeating the attempt-all behaviour issue #84 exists to
+provide -- the outcome and failure metrics are never recorded, and the operator
+gets one raw preparation error instead of the aggregated repair list. The
+`cause` fallback to `cargo_exit` in `_regeneration_failure_cause` is not
+reached at all in that path, so it is not the defect it appears to be; the
+defect is the missing catch.
+
+5.2.1 therefore widens the `except` at `_run_workspace_lockfile_update` to
+include the prepared error, adds a bounded label for it to
+`_regeneration_failure_cause`, and updates the metric contract in the
+developers' guide in the same change. Its downstream coverage must assert the
+wrapping, the new label, and that every manifest is still attempted after a
+preparation failure -- the last being the behaviour that would otherwise
+regress silently.
 
 #### 7.6.2. Child environment (R2)
 

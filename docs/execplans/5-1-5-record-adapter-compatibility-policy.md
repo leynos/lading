@@ -287,12 +287,28 @@ All of it is recorded in assessment §9.
   resolved by keeping `main`'s lower-numbered ADR and carrying this decision on
   the next free number. `main`'s own ADRs and their references were left
   untouched.
+- (2026-11-29) The re-assessment after the rebase found two more. The A6
+  discharge still named ADR-012, missed because the bulk renumber ran before
+  that sentence existed in this form; it now says 014 and explains the
+  renumbering. More substantively, §7.6.1 said a preparation error would be
+  "recorded as `cargo_exit`", and reading the handler showed that fallback is
+  never reached: `_run_workspace_lockfile_update` catches only
+  `(CommandSpawnError, ValueError)` and `_collect_lockfile_results` catches only
+  `LockfileRegenerationError`, so a preparation error escapes both, aborts the
+  remaining manifests, skips the metrics and loses the aggregated repair list.
+  The design now states that consequence, and 5.2.1's obligation is to widen
+  the catch and assert attempt-all behaviour rather than just add a label.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the
   spawn-versus-policy distinction implementable. `bump_lockfile_regeneration`
-  classifies by cause and would label a preparation failure `cargo_exit`, so
-  the design records that obligation for the same commit.
+  wraps only `(CommandSpawnError, ValueError)`, so a preparation failure would
+  escape both handlers uncaught: remaining manifests would not be attempted,
+  metrics would not be recorded, and the operator would lose the aggregated
+  repair list. The design records that obligation for the same commit. An
+  earlier draft said the failure would merely be labelled `cargo_exit`; the
+  assessment showed that fallback is never reached on this path, and the design
+  now states the real consequence.
 - (2026-11-24) Keep the relay facade even though beta2 offers native
   `BrokenPipePolicy.BEST_EFFORT`. The two record different things -- a relay
   decision versus an unabsorbed sink failure -- and the facade is what
@@ -832,10 +848,12 @@ and the assessment addendum.
 - **A6 (links, version, completion wording, checkbox).** Every cross-document
   anchor was resolved programmatically after formatting: design §7.6,
   assessment §9 and the developer-guide subsection each exist and resolve. The
-  ADR number is 012 because `origin/main` had already allocated 010 and 011.
-  The target version is stated as `cuprum==0.2.0b2` throughout. Completion
-  wording is bounded: roadmap 5.1.5 is `[x]` with evidence, 5.2 and later stay
-  open, and the phase preamble no longer claims certification.
+  ADR number is 013: 010 and 011 were already allocated when the decision was
+  first recorded as 012, and the rebase for merge found main had taken 012 for
+  bump confinement, so it was renumbered (see the Decision log). The target
+  version is stated as `cuprum==0.2.0b2` throughout. Completion wording is
+  bounded: roadmap 5.1.5 is `[x]` with evidence, 5.2 and later stay open, and
+  the phase preamble no longer claims certification.
 
 No string-presence test was used as semantic validation; each item above cites
 a paragraph and, where the claim is about cuprum, the measurement behind it.
