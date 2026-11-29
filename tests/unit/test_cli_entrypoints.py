@@ -227,7 +227,16 @@ def test_bump_rejects_diff_without_dry_run(
         message = "workspace discovery ran for a rejected invocation"
         raise AssertionError(message)
 
+    validated: list[bump_command.BumpOptions] = []
+    real_validate = bump_command.validate_bump_options
+
+    def record_validation(options: bump_command.BumpOptions) -> None:
+        """Record the public validator's use and apply its rule."""
+        validated.append(options)
+        real_validate(options)
+
     monkeypatch.setattr(cli, "load_bump_workspace", fail_loader)
+    monkeypatch.setattr(bump_command, "validate_bump_options", record_validation)
 
     exit_code = cli.main([
         "--workspace-root",
@@ -243,6 +252,7 @@ def test_bump_rejects_diff_without_dry_run(
         "the diagnostic must name the missing --dry-run flag"
     )
     assert not captured.out, "a rejected invocation must leave stdout empty"
+    assert validated, "the CLI must reject through the public validator"
 
 
 @pytest.mark.usefixtures("minimal_config")
@@ -291,3 +301,11 @@ def test_bump_run_rejects_diff_before_resolving_a_missing_root(
             "1.2.3",
             options=bump_command.BumpOptions(diff=True),
         )
+
+
+def test_validate_bump_options_is_public_and_rejects_diff_without_dry_run() -> None:
+    """The public validator raises the documented domain error."""
+    with pytest.raises(
+        bump_command.BumpOptionsError, match="--diff requires --dry-run"
+    ):
+        bump_command.validate_bump_options(bump_command.BumpOptions(diff=True))

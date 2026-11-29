@@ -235,7 +235,7 @@ def bump(
     """
     # Reject an impossible flag combination before discovery, so a directory
     # that is not a workspace still reports the flag diagnostic.
-    commands.bump._validate_bump_options(
+    commands.bump.validate_bump_options(
         commands.bump.BumpOptions(dry_run=flags.dry_run, diff=flags.diff)
     )
     resolved = normalize_workspace_root(workspace_root)

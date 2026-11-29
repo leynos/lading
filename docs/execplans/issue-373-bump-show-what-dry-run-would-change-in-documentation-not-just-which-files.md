@@ -69,8 +69,11 @@ compatibility.
 - No new dependencies. Use `difflib` from the standard library.
 - Every code file must stay below 400 lines.
 - Documentation uses en-GB-oxendict spelling.
-- The added `--diff` flag, `BumpOptions.diff`, `BumpOptionsError`, and
-  `DocumentationPreview` are the only authorized public-surface changes.
+- The added `--diff` flag, `BumpOptions.diff`, `BumpOptionsError`,
+  `DocumentationPreview`, and `validate_bump_options` are the only authorized
+  public-surface changes. The validator is public because the hosted Unit
+  Architecture check requires the CLI adapter to call a public command function
+  rather than a private one.
 
 ## Tolerances (exception triggers)
 
@@ -265,6 +268,11 @@ The user's instructions remove any wallclock limit, so no time tolerance is set.
   `_initialize_bump_context` keeps the same check for library callers, and
   `run` validates before the write-locked root resolution so a live rejection
   never depends on the directory existing.
+- D18. Make the bump option validator public. Rationale: the CLI adapter must
+  reject `--diff` without `--dry-run` before workspace discovery, and the
+  hosted Unit Architecture check requires that call to use a public command
+  function. `validate_bump_options` is called by `cli.bump`, `run`, and
+  `_initialize_bump_context`, so the rule lives in one place.
 - D17. Record an authorized size exception for
   `tests/bdd/steps/test_bump_steps.py`. Rationale: it is 329 lines at the
   current comparison base and 330 here, and this change only widens the bump

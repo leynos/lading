@@ -140,7 +140,7 @@ def run(
     'Dry run; would update version to 1.2.0 in ...'
     """
     resolved_options = BumpOptions() if options is None else options
-    _validate_bump_options(resolved_options)
+    validate_bump_options(resolved_options)
     if resolved_options.dry_run:
         return _run_initialised(workspace_root, resolved_options, target_version)
     root_path = establish_workspace_root(workspace_root)
@@ -181,7 +181,7 @@ def _initialize_bump_context(
 ) -> _BumpContext:
     """Return initialised bump context for ``workspace_root``."""
     resolved_options = BumpOptions() if options is None else options
-    _validate_bump_options(resolved_options)
+    validate_bump_options(resolved_options)
     root_path = establish_workspace_root(workspace_root)
     configuration = resolved_options.configuration
     if configuration is None:
@@ -283,8 +283,21 @@ def _validate_injected_workspace(root_path: Path, workspace: WorkspaceGraph) -> 
             raise BumpPreflightError(message)
 
 
-def _validate_bump_options(options: BumpOptions) -> None:
-    """Reject option combinations that cannot produce a meaningful run."""
+def validate_bump_options(options: BumpOptions) -> None:
+    """Reject option combinations that cannot produce a meaningful run.
+
+    Parameters
+    ----------
+    options : BumpOptions
+        The resolved bump options.
+
+    Raises
+    ------
+    BumpOptionsError
+        If ``diff`` is requested without ``dry_run``.
+    """
+    # Called by the CLI before workspace discovery, and again by run and
+    # _initialize_bump_context so library callers get the same rule.
     if options.diff and not options.dry_run:
         message = "--diff requires --dry-run"
         raise BumpOptionsError(message)
