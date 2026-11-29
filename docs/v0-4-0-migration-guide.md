@@ -254,9 +254,20 @@ documentation pass now replaces a version only when the fence's
 `[package].name` names a bumped, non-excluded crate and the existing value is a
 string. It never inserts a version key, never replaces
 `version.workspace = true` or another non-string value, and never re-versions
-an unrelated example manifest. Dependency requirements in `[dependencies]`,
-`[dev-dependencies]`, and `[build-dependencies]` are rewritten independently
-and are unchanged by this migration.
+an unrelated example manifest.
+
+Dependency requirements are rewritten independently of that package gate, but
+their identity rule also changed in this release. A documented dependency is
+identified by its `package` field when that field is present, and by its key
+when the field is absent. A renamed dependency such as
+`config_layer = { package = "ortho_config", version = "0.9.0" }` moves to the
+target version when `ortho_config` is itself being bumped; otherwise the entry
+is unchanged. A key that shares a bumped crate's name but renames another
+package is no longer rewritten unless that other package is itself being
+bumped. The pass visits the top-level `[dependencies]`, `[dev-dependencies]`,
+and `[build-dependencies]` tables, their `[workspace.*]` counterparts, and
+`[target.<spec>.*]` tables. An entry whose `package` field is present but empty
+or not a string has no identity and is skipped.
 
 A guide that documents a downstream application keeps that application's own
 version:
