@@ -323,14 +323,12 @@ def test_a_clock_that_fails_on_the_second_read_completes_the_copy(
     )
 
     with publish_staging.staged_workspace(
-        plan,
-        options=_options(preparation_fixtures, cleanup=False),
-        telemetry=telemetry,
+        plan, options=_options(preparation_fixtures), telemetry=telemetry
     ) as staged:
         assert staged.staging_root.is_dir(), "the copy must complete"
 
     _assert_telemetry_failure_logged(caplog)
-    shutil.rmtree(staged.staging_root)
+    assert not staged.staging_root.exists(), "cleanup must still remove the tree"
 
 
 def test_a_build_directory_inside_the_workspace_is_rejected(

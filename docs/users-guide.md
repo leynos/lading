@@ -110,10 +110,10 @@ manifest does not set `include`, Cargo skips every dot-named entry; when it sets
 dot-named file the package needs must be listed there. Cargo also always
 packages the file named by `license-file`, even when it is dot-named and
 `include` does not name it. A file that Git ignores whose name does not start
-with a dot is packaged unless the manifest's `include` list or `stage_exclude`
-keeps it out. Without `include`, a Git-ignored settings file is therefore
-packaged unless the manifest's `exclude` list keeps it out. To exclude one,
-either narrow `include` so it omits the file, or remove it with
+with a dot is packaged unless the manifest's `include` or `exclude` list, or
+`stage_exclude`, keeps it out. Without `include`, a Git-ignored settings file
+is therefore packaged unless the manifest's `exclude` list keeps it out. To
+exclude one, either narrow `include` so it omits the file, or remove it with
 `stage_exclude`; audit such files in a publishable crate before relying on the
 default. Setting `include` makes Cargo ignore `exclude` entirely, so preserve
 the exclusion behaviour with negated patterns in the new list instead of
