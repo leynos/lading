@@ -38,7 +38,44 @@ class PublishSetting:
 
 
 def coerce_publish_setting(value: object, package_id: str) -> PublishSetting:
-    """Return the publishability decision and named registries for ``value``."""
+    """Interpret a manifest's ``package.publish`` value.
+
+    Parameters
+    ----------
+    value : object
+        Decoded manifest value. Accepts ``None``, a boolean, or a sequence of
+        registry names.
+    package_id : str
+        Package identifier used in error messages.
+
+    Returns
+    -------
+    PublishSetting
+        The publication decision and any registry allowlist. ``None`` and
+        ``True`` both leave publication unrestricted, so ``registries`` is
+        empty. ``False`` disables publication, and an empty list also disables
+        it because Cargo treats a package with no permitted registry as
+        unpublished. A non-empty list restricts publication to the named
+        registries. An empty ``registries`` tuple therefore never means
+        "publish anywhere": only ``publish`` says whether publication is
+        allowed, and the two fields must be read together.
+
+    Raises
+    ------
+    WorkspaceModelError
+        When ``value`` is a string, bytes, or another unsupported type, or when
+        a list item is not a string. Cargo rejects these manifests, so lading
+        reports the package instead of guessing a policy.
+
+    Examples
+    --------
+    >>> coerce_publish_setting(None, "crate")
+    PublishSetting(publish=True, registries=())
+    >>> coerce_publish_setting([], "crate")
+    PublishSetting(publish=False, registries=())
+    >>> coerce_publish_setting(["internal"], "crate").registries
+    ('internal',)
+    """
     match value:
         case None:
             return PublishSetting(publish=True)

@@ -4,11 +4,13 @@ from pathlib import Path
 
 import pytest
 
+from lading.commands import publish_cargo_config, publish_cargo_files
 from lading.commands.publish_cargo_config import CRATES_IO_REGISTRY
 from lading.commands.publish_credentials import (
     CredentialCheckOptions,
     CredentialCheckOutcome,
     CredentialSourceKind,
+    check_publish_credentials,
     ensure_publish_credentials,
 )
 from lading.commands.publish_errors import PublishCredentialsError
@@ -20,17 +22,22 @@ from .credential_test_helpers import (
     run_check,
     single_check,
     write_credentials,
+    write_workspace_config,
 )
 
 
 def test_default_registry_comes_from_the_environment(tmp_path: Path) -> None:
-    """CARGO_REGISTRY_DEFAULT overrides configuration and crates.io."""
+    """CARGO_REGISTRY_DEFAULT overrides a conflicting registry.default."""
     report, _root, _home = run_check(
-        tmp_path, CheckSetup(environ={"CARGO_REGISTRY_DEFAULT": "internal"})
+        tmp_path,
+        CheckSetup(
+            config='[registry]\ndefault = "staging"\n',
+            environ={"CARGO_REGISTRY_DEFAULT": "internal"},
+        ),
     )
 
     assert single_check(report).registry == "internal", (
-        "CARGO_REGISTRY_DEFAULT must select the target registry"
+        "CARGO_REGISTRY_DEFAULT must outrank registry.default"
     )
 
 
@@ -197,3 +204,86 @@ def test_remediation_uses_the_legacy_credentials_path(tmp_path: Path) -> None:
     assert f"add a token to {cargo_home / 'credentials'}." in message, (
         "the remediation must name the file Cargo actually reads"
     )
+
+
+def test_missing_error_keeps_failing_crate_evidence_and_names_it(
+    tmp_path: Path,
+) -> None:
+    """A merged missing result reports the failing crate, not a sibling's token.
+
+    When alpha holds a token and beta does not, the registry is missing for
+    beta. Listing alpha's token under a "no credentials" error, and leaving
+    beta unnamed, would send an operator to the wrong crate.
+    """
+    root = tmp_path / "workspace"
+    root.mkdir()
+    alpha = crate_with_registries(root, "alpha", registries=("internal",))
+    beta = crate_with_registries(root, "beta", registries=("internal",))
+    alpha_config = write_workspace_config(
+        alpha.root_path, '[registries.internal]\ntoken = "alpha-token"\n'
+    )
+    workspace = make_workspace(root, alpha, beta)
+
+    with pytest.raises(PublishCredentialsError) as excinfo:
+        ensure_publish_credentials(
+            workspace_root=root,
+            configuration=make_config(),
+            workspace=workspace,
+            options=CredentialCheckOptions(
+                environ={"CARGO_HOME": str(tmp_path / "cargo-home")}
+            ),
+        )
+
+    message = str(excinfo.value)
+    expected_fragments = (
+        "No Cargo registry credentials are available for: internal.",
+        "Registry internal (crate beta):",
+    )
+    missing = [fragment for fragment in expected_fragments if fragment not in message]
+    assert not missing, f"the error must name {missing!r}; got:\n{message}"
+    assert "alpha-token" not in message, "a token value must never reach the error"
+    assert str(alpha_config) not in message, (
+        "a sibling crate's winning config must not appear in the missing error"
+    )
+    assert not any(line.endswith(": found") for line in message.splitlines()), (
+        "a missing error must not list a found source"
+    )
+
+
+def test_registry_and_check_share_one_configuration_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The target registry and the credential check come from one Cargo view.
+
+    Two reads could disagree if the configuration changed between them, which
+    would reject a run for a registry the crate no longer targets.
+    """
+    reads: list[Path] = []
+    real_discover = publish_cargo_config.discover_cargo_configuration
+
+    def _counting_discover(
+        workspace_root: Path,
+        cargo_home: Path,
+        *,
+        options: publish_cargo_files.ConfigurationSearch | None = None,
+    ) -> publish_cargo_config.CargoConfiguration:
+        """Count one configuration discovery per call."""
+        reads.append(tmp_path)
+        return real_discover(workspace_root, cargo_home, options=options)
+
+    monkeypatch.setattr(
+        publish_cargo_config, "discover_cargo_configuration", _counting_discover
+    )
+    root = tmp_path / "workspace"
+    workspace = make_workspace(root, crate_with_registries(root, "alpha"))
+
+    check_publish_credentials(
+        workspace_root=root,
+        configuration=make_config(),
+        workspace=workspace,
+        options=CredentialCheckOptions(
+            environ={"CARGO_HOME": str(tmp_path / "cargo-home")}
+        ),
+    )
+
+    assert len(reads) == 1, "one crate must read the Cargo configuration once"

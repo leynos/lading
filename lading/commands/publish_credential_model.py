@@ -116,6 +116,15 @@ class RegistryCredentialCheck:
         it would use when neither spelling exists.
     checked_sources : tuple[CredentialSourceCheck, ...]
         Every source examined, in the order Cargo consults them.
+    failure_source : CredentialSourceKind | None
+        Category of the source whose read failed and made the result
+        indeterminate, as recorded by the resolver. :data:`None` when the
+        uncertainty has another cause, such as a relative ``CARGO_HOME`` or an
+        unreadable credentials file.
+    crate : str | None
+        Crate whose publish this result came from, or :data:`None` when no
+        crate was known. A merged ``missing`` result keeps the failing crate's
+        name so the error can point at the configuration that needs repair.
     """
 
     registry: str
@@ -125,6 +134,8 @@ class RegistryCredentialCheck:
     cargo_home_is_relative: bool
     credentials_path: Path
     checked_sources: tuple[CredentialSourceCheck, ...]
+    failure_source: CredentialSourceKind | None = None
+    crate: str | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -164,6 +175,8 @@ class RegistrySources:
         Whether ``CARGO_HOME`` was a relative path.
     environ : cabc.Mapping[str, str]
         Environment Cargo commands will inherit.
+    crate : str | None
+        Crate whose publish this check belongs to, when one is known.
     """
 
     registry: str
@@ -172,6 +185,7 @@ class RegistrySources:
     cargo_home: Path
     cargo_home_is_relative: bool
     environ: cabc.Mapping[str, str]
+    crate: str | None = None
 
 
 __all__ = [

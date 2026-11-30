@@ -50,7 +50,6 @@ import os
 import typing as typ
 from pathlib import Path
 
-from lading.commands import publish_cargo_config, publish_cargo_files
 from lading.commands.publish_cargo_files import discover_credential_file
 from lading.commands.publish_cargo_home import resolve_cargo_home
 from lading.commands.publish_credential_checks import check_registry
@@ -230,25 +229,15 @@ def _check_target(
     target: CredentialTarget, context: ResolveContext
 ) -> RegistryCredentialCheck:
     """Check one crate's target registry from that crate's Cargo views."""
-    base = target.crate_root or context.workspace_root
-    cargo_home, is_relative = resolve_cargo_home(context.environ, base=base)
-    configuration = publish_cargo_config.discover_cargo_configuration(
-        context.workspace_root,
-        cargo_home,
-        options=publish_cargo_files.ConfigurationSearch(
-            crate_root=target.crate_root,
-            staging_parent=context.staging_parent,
-            stage_exclude=context.configuration.publish.stage_exclude,
-        ),
-    )
     return check_registry(
         RegistrySources(
             registry=target.registry,
-            configuration=configuration,
-            credentials=discover_credential_file(cargo_home),
-            cargo_home=cargo_home,
-            cargo_home_is_relative=is_relative,
+            configuration=target.configuration,
+            credentials=discover_credential_file(target.cargo_home),
+            cargo_home=target.cargo_home,
+            cargo_home_is_relative=target.cargo_home_is_relative,
             environ=context.environ,
+            crate=target.crate,
         )
     )
 
@@ -276,14 +265,21 @@ def _merge_registry_checks(
 def _merge_checks(
     checks: cabc.Sequence[RegistryCredentialCheck],
 ) -> RegistryCredentialCheck:
-    """Return the worst outcome and the union of checked sources.
+    """Return the worst outcome and the evidence that produced it.
+
+    A ``missing`` result keeps only the failing crate's sources, so the error
+    names the configuration that needs repair rather than listing a sibling
+    crate's success beside a claim that nothing was found. Any other outcome
+    reports every contributing source once.
 
     Returns
     -------
     RegistryCredentialCheck
-        The chosen outcome with every contributing source recorded once.
+        The chosen outcome with the sources that support it recorded once.
     """
     chosen = max(checks, key=lambda check: _OUTCOME_PRECEDENCE[check.outcome])
+    if chosen.outcome is CredentialCheckOutcome.MISSING:
+        return chosen
     sources: dict[str, CredentialSourceCheck] = {}
     for check in checks:
         for source in check.checked_sources:

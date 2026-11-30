@@ -1,9 +1,9 @@
 """Resolve one registry's credentials against Cargo's documented sources.
 
-This module owns the per-registry decision. It walks the provider chain that
-:mod:`lading.commands.publish_cargo_config` resolves, checks the token sources
-in Cargo's documented order, and returns a frozen result that records every
-source examined.
+This module owns the per-registry decision. It resolves the provider chain
+through :mod:`lading.commands.publish_cargo_providers`, reads the token-source
+walk from :mod:`lading.commands.publish_credential_sources`, and returns a
+frozen result that records every source examined.
 
 The decision is conservative. A token that is present wins; an unreadable file
 that might hold one makes the result indeterminate rather than missing; a
@@ -34,15 +34,21 @@ Examples
 
 import collections.abc as cabc
 import dataclasses as dc
-import typing as typ
 
-from lading.commands import publish_cargo_config, publish_cargo_tokens
+from lading.commands import publish_cargo_config
 from lading.commands import publish_credential_model as model
 from lading.commands.publish_cargo_config import CARGO_PLAINTEXT_PROVIDER
-from lading.commands.publish_cargo_files import FileReadStatus
+from lading.commands.publish_credential_sources import (
+    TokenSourceResult,
+    scan_token_sources,
+)
 
-if typ.TYPE_CHECKING:
-    from lading.commands.publish_cargo_model import CargoConfigLayer
+# Source kinds whose files sit inside the Cargo home or the staged tree, so a
+# relative ``CARGO_HOME`` can move them between the check and ``cargo publish``.
+_CARGO_HOME_SENSITIVE_KINDS = frozenset({
+    model.CredentialSourceKind.CREDENTIALS_FILE,
+    model.CredentialSourceKind.CONFIGURATION,
+})
 
 
 def check_registry(sources: model.RegistrySources) -> model.RegistryCredentialCheck:
@@ -75,92 +81,107 @@ def _check_token_provider(
     remaining: cabc.Sequence[tuple[str, ...]],
 ) -> model.RegistryCredentialCheck:
     """Resolve the outcome when ``cargo:token`` has the highest precedence."""
-    checked, found, indeterminate = _token_source_checks(sources)
-    if found is not None:
-        return _result(sources, model.CredentialCheckOutcome.FOUND, found, checked)
+    return _verdict(sources, scan_token_sources(sources), remaining)
+
+
+def _verdict(
+    sources: model.RegistrySources,
+    sources_result: TokenSourceResult,
+    remaining: cabc.Sequence[tuple[str, ...]],
+) -> model.RegistryCredentialCheck:
+    """Choose the outcome once every token source has been checked.
+
+    Returns
+    -------
+    model.RegistryCredentialCheck
+        The resolved result for one registry.
+    """
+    checked = list(sources_result.checked)
+    if sources.cargo_home_is_relative and _winner_is_a_cargo_home_file(sources_result):
+        return _relative_home_result(sources, checked)
+    if sources_result.winner is not None:
+        return _result(
+            sources,
+            _Verdict(
+                model.CredentialCheckOutcome.FOUND, sources_result.winner, checked
+            ),
+        )
     fallback = _first_tokenless_fallback(remaining)
     if fallback is not None:
         checked.append(_provider_check(fallback))
         return _result(
             sources,
-            model.CredentialCheckOutcome.PROVIDER_DEFERRED,
-            model.CredentialSourceKind.PROVIDER,
-            checked,
-        )
-    if indeterminate is not None:
-        return _result(
-            sources, model.CredentialCheckOutcome.INDETERMINATE, indeterminate, checked
+            _Verdict(
+                model.CredentialCheckOutcome.PROVIDER_DEFERRED,
+                model.CredentialSourceKind.PROVIDER,
+                checked,
+            ),
         )
     if sources.cargo_home_is_relative:
-        # Cargo resolves a relative CARGO_HOME against the staged crate
-        # directory. Its contents there cannot be proved absent before
-        # staging, so this is not a definitive missing result.
-        checked.append(
-            model.CredentialSourceCheck(
-                model.CredentialSourceKind.CREDENTIALS_FILE,
-                f"relative CARGO_HOME resolved as {sources.cargo_home}",
-                model.CredentialSourceState.UNVERIFIED,
-            )
-        )
+        return _relative_home_result(sources, checked)
+    if sources_result.indeterminate is not None:
         return _result(
             sources,
-            model.CredentialCheckOutcome.INDETERMINATE,
-            model.CredentialSourceKind.CREDENTIALS_FILE,
-            checked,
+            _Verdict(
+                model.CredentialCheckOutcome.INDETERMINATE,
+                sources_result.indeterminate,
+                checked,
+                failure_source=sources_result.failure,
+            ),
         )
     return _result(
         sources,
-        model.CredentialCheckOutcome.MISSING,
-        model.CredentialSourceKind.NONE,
-        checked,
+        _Verdict(
+            model.CredentialCheckOutcome.MISSING,
+            model.CredentialSourceKind.NONE,
+            checked,
+        ),
     )
 
 
-def _token_source_checks(
+def _winner_is_a_cargo_home_file(sources_result: TokenSourceResult) -> bool:
+    """Return whether the winning token came from a Cargo-home-sensitive file."""
+    return sources_result.winner in _CARGO_HOME_SENSITIVE_KINDS
+
+
+def _relative_home_result(
     sources: model.RegistrySources,
-) -> tuple[
-    list[model.CredentialSourceCheck],
-    model.CredentialSourceKind | None,
-    model.CredentialSourceKind | None,
-]:
-    """Check every token source and report the winner or the indeterminate cause."""
-    checked: list[model.CredentialSourceCheck] = []
-    variable = publish_cargo_config.registry_token_variable(sources.registry)
-    environment_present = publish_cargo_tokens.environment_token_present(
-        sources.registry, sources.environ
-    )
-    checked.append(
-        model.CredentialSourceCheck(
-            model.CredentialSourceKind.ENVIRONMENT,
-            f"environment variable {variable}",
-            model.CredentialSourceState.FOUND
-            if environment_present
-            else model.CredentialSourceState.ABSENT,
-        )
-    )
-    if environment_present:
-        return checked, model.CredentialSourceKind.ENVIRONMENT, None
-    credentials_state = _credentials_file_state(sources)
-    checked.append(
+    checked: cabc.Sequence[model.CredentialSourceCheck],
+) -> model.RegistryCredentialCheck:
+    """Return the indeterminate result a relative ``CARGO_HOME`` implies.
+
+    Cargo resolves a relative ``CARGO_HOME`` against the staged crate
+    directory, so the files this check read under the source tree are not the
+    files Cargo will read. Their staged counterparts cannot be proved absent
+    before staging, so every answer that depended on them is indeterminate.
+    Configuration paths do not depend on ``CARGO_HOME``, but a configuration
+    token is only as good as the file Cargo reads, which staging may omit.
+
+    Returns
+    -------
+    model.RegistryCredentialCheck
+        An ``indeterminate`` result whose file-derived sources are restated as
+        unverified.
+    """
+    rewritten = [
+        _unverified_check(source) if _depends_on_cargo_home(source) else source
+        for source in checked
+    ]
+    rewritten.append(
         model.CredentialSourceCheck(
             model.CredentialSourceKind.CREDENTIALS_FILE,
-            f"credentials file {sources.credentials.path}",
-            credentials_state,
+            f"relative CARGO_HOME resolved as {sources.cargo_home}",
+            model.CredentialSourceState.UNVERIFIED,
         )
     )
-    if credentials_state is model.CredentialSourceState.FOUND:
-        return checked, model.CredentialSourceKind.CREDENTIALS_FILE, None
-    config_checks, token_found, failure = _config_source_checks(sources)
-    checked.extend(config_checks)
-    if token_found:
-        return checked, model.CredentialSourceKind.CONFIGURATION, None
-    if failure is not None:
-        return checked, None, failure
-    if credentials_state is not model.CredentialSourceState.ABSENT:
-        # An unreadable or malformed credentials file may hold a token, so its
-        # state prevents a definitive "missing" answer.
-        return checked, None, model.CredentialSourceKind.CREDENTIALS_FILE
-    return checked, None, None
+    return _result(
+        sources,
+        _Verdict(
+            model.CredentialCheckOutcome.INDETERMINATE,
+            model.CredentialSourceKind.CREDENTIALS_FILE,
+            rewritten,
+        ),
+    )
 
 
 def _provider_check(provider: tuple[str, ...]) -> model.CredentialSourceCheck:
@@ -185,92 +206,17 @@ def _first_tokenless_fallback(
     return None
 
 
-def _credentials_file_state(
-    sources: model.RegistrySources,
-) -> model.CredentialSourceState:
-    """Return the credentials file's contribution to the check."""
-    match sources.credentials.status:
-        case FileReadStatus.UNREADABLE:
-            return model.CredentialSourceState.UNREADABLE
-        case FileReadStatus.MALFORMED:
-            return model.CredentialSourceState.MALFORMED
-        case _:
-            found = publish_cargo_tokens.credential_file_token_present(
-                sources.registry, sources.credentials
-            )
-            return (
-                model.CredentialSourceState.FOUND
-                if found
-                else model.CredentialSourceState.ABSENT
-            )
+def _depends_on_cargo_home(source: model.CredentialSourceCheck) -> bool:
+    """Return whether ``source`` names a file inside the Cargo home."""
+    return source.kind is model.CredentialSourceKind.CREDENTIALS_FILE
 
 
-_CONFIGURATION_FAILURE_STATES: dict[FileReadStatus, model.CredentialSourceState] = {
-    FileReadStatus.UNREADABLE: model.CredentialSourceState.UNREADABLE,
-    FileReadStatus.MALFORMED: model.CredentialSourceState.MALFORMED,
-}
-
-
-@dc.dataclass(frozen=True, slots=True)
-class _LayerOutcome:
-    """What one configuration layer contributes to the token check."""
-
-    state: model.CredentialSourceState | None
-    failure: bool = False
-    winner: bool = False
-
-
-def _config_source_checks(
-    sources: model.RegistrySources,
-) -> tuple[list[model.CredentialSourceCheck], bool, model.CredentialSourceKind | None]:
-    """Return per-file configuration checks and whether any file has a token."""
-    checks: list[model.CredentialSourceCheck] = []
-    winner_found = False
-    failure: model.CredentialSourceKind | None = None
-    for layer in reversed(sources.configuration.layers):
-        outcome = _layer_outcome(layer, sources.registry, winner_found=winner_found)
-        if outcome.failure:
-            failure = model.CredentialSourceKind.CONFIGURATION
-        if outcome.winner:
-            winner_found = True
-        if outcome.state is not None:
-            checks.append(
-                _configuration_check(
-                    f"Cargo configuration file {layer.path}", outcome.state
-                )
-            )
-    if not checks:
-        checks.append(
-            _configuration_check(
-                "Cargo configuration files", model.CredentialSourceState.ABSENT
-            )
-        )
-    return checks, winner_found, failure
-
-
-def _layer_outcome(
-    layer: CargoConfigLayer, registry: str, *, winner_found: bool
-) -> _LayerOutcome:
-    """Return one configuration layer's contribution to the token check."""
-    failure_state = _CONFIGURATION_FAILURE_STATES.get(layer.status)
-    if failure_state is not None:
-        return _LayerOutcome(failure_state, failure=True)
-    if layer.status is not FileReadStatus.READ:
-        return _LayerOutcome(None)
-    found = publish_cargo_tokens.layer_token_present(layer, registry)
-    if found and not winner_found:
-        return _LayerOutcome(model.CredentialSourceState.FOUND, winner=True)
-    if found:
-        return _LayerOutcome(model.CredentialSourceState.SHADOWED)
-    return _LayerOutcome(model.CredentialSourceState.ABSENT)
-
-
-def _configuration_check(
-    identifier: str, state: model.CredentialSourceState
+def _unverified_check(
+    source: model.CredentialSourceCheck,
 ) -> model.CredentialSourceCheck:
-    """Return a configuration-file source check with ``state``."""
+    """Return ``source`` restated as unverified for a relative Cargo home."""
     return model.CredentialSourceCheck(
-        model.CredentialSourceKind.CONFIGURATION, identifier, state
+        source.kind, source.identifier, model.CredentialSourceState.UNVERIFIED
     )
 
 
@@ -280,27 +226,38 @@ def _deferred_check(
     """Return a result that defers to a credential provider lading cannot run."""
     return _result(
         sources,
-        model.CredentialCheckOutcome.PROVIDER_DEFERRED,
-        model.CredentialSourceKind.PROVIDER,
-        (_provider_check(provider),),
+        _Verdict(
+            model.CredentialCheckOutcome.PROVIDER_DEFERRED,
+            model.CredentialSourceKind.PROVIDER,
+            (_provider_check(provider),),
+        ),
     )
 
 
+@dc.dataclass(frozen=True, slots=True)
+class _Verdict:
+    """One registry's decided outcome and the evidence behind it."""
+
+    outcome: model.CredentialCheckOutcome
+    source: model.CredentialSourceKind
+    checked: cabc.Sequence[model.CredentialSourceCheck]
+    failure_source: model.CredentialSourceKind | None = None
+
+
 def _result(
-    sources: model.RegistrySources,
-    outcome: model.CredentialCheckOutcome,
-    source: model.CredentialSourceKind,
-    checked: cabc.Sequence[model.CredentialSourceCheck],
+    sources: model.RegistrySources, verdict: _Verdict
 ) -> model.RegistryCredentialCheck:
     """Assemble one registry result from the shared source context."""
     return model.RegistryCredentialCheck(
         registry=sources.registry,
-        outcome=outcome,
-        source=source,
+        outcome=verdict.outcome,
+        source=verdict.source,
         cargo_home=sources.cargo_home,
         cargo_home_is_relative=sources.cargo_home_is_relative,
         credentials_path=sources.credentials.path,
-        checked_sources=tuple(checked),
+        checked_sources=tuple(verdict.checked),
+        failure_source=verdict.failure_source,
+        crate=sources.crate,
     )
 
 

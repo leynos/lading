@@ -44,6 +44,8 @@ def test_successful_check_never_logs_the_token(
     sentinel = "sentinel-token-value-376"
     root = tmp_path / "workspace"
     root.mkdir()
+    cargo_home = tmp_path / "cargo-home"
+    cargo_home.mkdir()
 
     with caplog.at_level(
         logging.INFO, logger="lading.commands.publish_credential_report"
@@ -52,7 +54,12 @@ def test_successful_check_never_logs_the_token(
             workspace_root=root,
             configuration=make_config(),
             workspace=make_workspace(root, crate_with_registries(root, "alpha")),
-            options=CredentialCheckOptions(environ={"CARGO_REGISTRY_TOKEN": sentinel}),
+            options=CredentialCheckOptions(
+                environ={
+                    "CARGO_HOME": str(cargo_home),
+                    "CARGO_REGISTRY_TOKEN": sentinel,
+                }
+            ),
         )
 
     rendered = "\n".join(record.getMessage() for record in caplog.records)

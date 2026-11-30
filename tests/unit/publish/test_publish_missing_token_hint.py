@@ -83,11 +83,30 @@ def test_live_missing_token_failure_appends_a_cargo_home_hint(
         "cargo publish failed for crate alpha",
         "no token found",
         f"CARGO_HOME {cargo_home}",
-        "cargo login",
-        "CARGO_REGISTRY_TOKEN",
+        "Follow the `cargo login` command in Cargo's message above",
+        "absolute CARGO_HOME",
     )
     missing = [fragment for fragment in expected_fragments if fragment not in message]
     assert not missing, f"the hint must name {missing!r}; got:\n{message}"
+
+
+def test_live_missing_token_hint_leaves_login_advice_to_cargo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hint must not suggest a login that may target another registry."""
+    message, _crate_root = _publish_failure_message(
+        tmp_path,
+        _HintCase(
+            live=True,
+            stderr="error: no token found",
+            cargo_home=str(tmp_path / "cargo-home"),
+        ),
+        monkeypatch=monkeypatch,
+    )
+
+    assert "Run `cargo login` to store" not in message, (
+        "a generic cargo login would authenticate to the wrong registry"
+    )
 
 
 def test_live_missing_token_hint_resolves_a_relative_cargo_home(
@@ -108,9 +127,9 @@ def test_live_missing_token_hint_resolves_a_relative_cargo_home(
     assert str(expected) in message, (
         "Cargo resolves a relative CARGO_HOME against its working directory"
     )
-    assert "resolved from the relative CARGO_HOME" in message, (
-        "the hint must flag the relative CARGO_HOME resolution"
-    )
+    assert "a relative CARGO_HOME resolved against the staged crate directory" in (
+        message
+    ), "the hint must flag the relative CARGO_HOME resolution"
 
 
 def test_dry_run_missing_token_failure_has_no_hint(

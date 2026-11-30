@@ -28,6 +28,7 @@ from lading.commands.publish_cargo_home import resolve_cargo_home
 from lading.commands.publish_credential_model import (
     CredentialCheckOutcome,
     CredentialCheckReport,
+    CredentialSourceKind,
     CredentialSourceState,
     RegistryCredentialCheck,
 )
@@ -82,11 +83,11 @@ def _log_check(check: RegistryCredentialCheck) -> None:
             _log_credential_summary(check, _deferred_summary(check))
         case CredentialCheckOutcome.INDETERMINATE:
             LOGGER.warning(
-                "Could not determine registry credentials for %s because %s "
-                "could not be read; continuing because Cargo may still resolve "
-                "a credential (CARGO_HOME: %s)",
+                "Could not determine registry credentials for %s because %s; "
+                "continuing because Cargo may still resolve a credential "
+                "(CARGO_HOME: %s)",
                 check.registry,
-                _failed_identifier(check),
+                _indeterminate_reason(check),
                 check.cargo_home,
             )
             _log_known_provenance(check)
@@ -146,8 +147,23 @@ def _log_known_provenance(check: RegistryCredentialCheck) -> None:
     )
 
 
-def _failed_identifier(check: RegistryCredentialCheck) -> str:
-    """Return the identifier of the unreadable or malformed source."""
+def _indeterminate_reason(check: RegistryCredentialCheck) -> str:
+    """Return the operator-facing cause of an indeterminate result."""
+    if check.failure_source is not None:
+        identifier = _identifier_in_kind(check, check.failure_source)
+        return f"{identifier} could not be read"
+    unverified = _identifiers_in_state(check, CredentialSourceState.UNVERIFIED)
+    if unverified:
+        return (
+            f"{unverified[0]}: the staged location was not checked, so "
+            "Cargo's view may differ"
+        )
+    identifier = _first_failed_identifier(check)
+    return f"{identifier} could not be read"
+
+
+def _first_failed_identifier(check: RegistryCredentialCheck) -> str:
+    """Return the first unreadable, malformed, or unverified identifier."""
     for state in (
         CredentialSourceState.UNREADABLE,
         CredentialSourceState.MALFORMED,
@@ -157,6 +173,21 @@ def _failed_identifier(check: RegistryCredentialCheck) -> str:
         if identifiers:
             return identifiers[0]
     return "an unrecorded source"
+
+
+def _identifier_in_kind(
+    check: RegistryCredentialCheck, kind: CredentialSourceKind
+) -> str:
+    """Return the identifier of the first failure-state source of ``kind``."""
+    for state in (
+        CredentialSourceState.UNREADABLE,
+        CredentialSourceState.MALFORMED,
+        CredentialSourceState.UNVERIFIED,
+    ):
+        for source in check.checked_sources:
+            if source.kind is kind and source.state is state:
+                return source.identifier
+    return _first_failed_identifier(check)
 
 
 def _identifiers_in_state(
@@ -171,12 +202,47 @@ def _identifiers_in_state(
 def format_credentials_error(
     checks: cabc.Sequence[RegistryCredentialCheck],
 ) -> str:
-    """Render the fixed-text failure naming sources and the Cargo home."""
+    """Render the fixed-text failure naming sources and the Cargo home.
+
+    Parameters
+    ----------
+    checks : cabc.Sequence[RegistryCredentialCheck]
+        The ``missing`` results to report. Callers must filter the report and
+        pass at least one entry: an empty sequence still renders the header
+        line, but it would name no registry.
+
+    Returns
+    -------
+    str
+        One block per registry, each listing every checked source, the
+        effective ``CARGO_HOME``, and the authentication remediation. A crate
+        name is included when the result is attributed to one.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> from lading.commands.publish_credential_model import (
+    ...     CredentialCheckOutcome,
+    ...     CredentialSourceKind,
+    ...     RegistryCredentialCheck,
+    ... )
+    >>> check = RegistryCredentialCheck(
+    ...     registry="crates-io",
+    ...     outcome=CredentialCheckOutcome.MISSING,
+    ...     source=CredentialSourceKind.NONE,
+    ...     cargo_home=Path("/home/user/.cargo"),
+    ...     cargo_home_is_relative=False,
+    ...     credentials_path=Path("/home/user/.cargo/credentials.toml"),
+    ...     checked_sources=(),
+    ... )
+    >>> format_credentials_error([check]).splitlines()[0]
+    'No Cargo registry credentials are available for: crates-io.'
+    """
     ordered = sorted(checks, key=lambda check: check.registry)
     registries = ", ".join(check.registry for check in ordered)
     lines = [f"No Cargo registry credentials are available for: {registries}."]
     for check in ordered:
-        lines.extend(("", f"Registry {check.registry}:"))
+        lines.extend(("", _heading(check)))
         lines.extend(
             f"  - {source.identifier}: {source.state.value}"
             for source in check.checked_sources
@@ -189,6 +255,13 @@ def format_credentials_error(
         lines.append(f"  Effective CARGO_HOME: {check.cargo_home}{relative}")
         lines.append(f"  {_remediation(check)}")
     return "\n".join(lines)
+
+
+def _heading(check: RegistryCredentialCheck) -> str:
+    """Return the per-registry heading, naming the crate when known."""
+    if check.crate is None:
+        return f"Registry {check.registry}:"
+    return f"Registry {check.registry} (crate {check.crate}):"
 
 
 def _remediation(check: RegistryCredentialCheck) -> str:
@@ -209,7 +282,12 @@ __all__ = [
 
 
 def format_missing_token_hint(crate_root: Path) -> str:
-    """Return the remediation hint for Cargo's missing-token failure.
+    """Return the Cargo home explanation for a missing-token failure.
+
+    Cargo's own message already names the ``cargo login`` command for the
+    registry it tried, so this hint does not repeat a generic login command
+    that could authenticate a different registry. It explains where Cargo
+    looked instead.
 
     The hint resolves ``CARGO_HOME`` against the staged crate directory
     because that is Cargo's working directory for ``cargo publish``; a
@@ -224,20 +302,22 @@ def format_missing_token_hint(crate_root: Path) -> str:
     Returns
     -------
     str
-        Operator-facing text naming the effective ``CARGO_HOME`` and the
-        authentication routes Cargo accepts.
+        Operator-facing text naming the effective ``CARGO_HOME`` and how to
+        select it explicitly.
     """
     cargo_home, is_relative = resolve_cargo_home(os.environ, base=crate_root)
-    relative_note = (
-        " (resolved from the relative CARGO_HOME against the staged crate directory)"
-        if is_relative
-        else ""
-    )
+    if is_relative:
+        location = (
+            f"a relative CARGO_HOME resolved against the staged crate directory, "
+            f"so Cargo looked in {cargo_home}"
+        )
+    else:
+        location = f"CARGO_HOME {cargo_home}"
     return (
         "Cargo reported that no registry token was found. Cargo used "
-        f"CARGO_HOME {cargo_home}{relative_note}. Run `cargo login` to store a "
-        "token there, or set CARGO_REGISTRY_TOKEN (or the registry-specific "
-        "CARGO_REGISTRIES_<NAME>_TOKEN variable) for a non-interactive publish. "
-        "If the token is stored in another Cargo home, set an absolute "
-        "CARGO_HOME so Cargo and lading look in the same place."
+        f"{location}. Follow the `cargo login` command in Cargo's message above "
+        "so the token is stored for the registry Cargo named, or supply a token "
+        "through that registry's credential environment variable. If the token "
+        "is stored in another Cargo home, export an absolute CARGO_HOME so "
+        "Cargo and lading look in the same place."
     )

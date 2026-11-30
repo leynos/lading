@@ -267,27 +267,35 @@ file with the same legacy preference. Only registry defaults, provider
 settings, token presence, and credential aliases survive parsing; token values
 are discarded. `publish_cargo_config` merges those layers and reproduces
 Cargo's documented precedence: environment over files, deeper directories over
-ancestors, and the Cargo home lowest. `publish_credential_checks` applies one
-crate's configuration to its target registry, and `publish_credential_model`
-holds the frozen result types; `publish_credentials` merges per-crate results
-per registry, with a definitive absence outranking every other outcome.
-`publish_credential_report` owns the log lines, metric emission, and failure
-text.
+ancestors, and the Cargo home lowest. `publish_cargo_providers` owns provider
+precedence and alias resolution: it applies a `CARGO_CREDENTIAL_ALIAS_<NAME>`
+override before the file value and never replaces a built-in provider, matching
+Cargo's own alias handling. `publish_credential_sources` walks the token
+sources in Cargo's order and reports the winner or the uncertainty.
+`publish_credential_checks` applies one crate's configuration to its target
+registry, and `publish_credential_model` holds the frozen result types;
+`publish_credentials` merges per-crate results per registry, with a definitive
+absence outranking every other outcome. `publish_credential_report` owns the
+log lines, metric emission, and failure text.
 
 Each registry resolves to one of five outcomes. `found` records the winning
-source. `missing` is definitive and fails the run. `indeterminate` means an
-unreadable or malformed file could still hold a token; it warns and continues.
-`provider-deferred` means a configured provider other than `cargo:token` has
-higher precedence, or a later provider could still supply a token; lading logs
-the provider identifier and leaves invocation to Cargo. `not-applicable` marks
-a workspace with no publishable crate.
+source. `missing` is definitive and fails the run; when crates disagree it
+keeps only the failing crate's name and sources, so the error points at the
+configuration that needs repair. `indeterminate` means an unreadable or
+malformed file could still hold a token, or a relative `CARGO_HOME` means the
+staged location was not checked; it warns and continues. `provider-deferred`
+means a configured provider other than `cargo:token` has higher precedence, or
+a later provider could still supply a token; lading logs the provider
+identifier and leaves invocation to Cargo. `not-applicable` marks a workspace
+with no publishable crate.
 
 A `cargo publish` that still reports `no token found` reaches
 `publish_pipeline._handle_publish_result`, which appends a hint naming the
-`CARGO_HOME` Cargo used, resolved against the staged crate directory, and the
-`cargo login`/`CARGO_REGISTRY_TOKEN` remediation. The reader's discovery base
-differs from Cargo's staged working directory; that staging-parent limitation
-and the relative-`CARGO_HOME` handling are recorded in
+`CARGO_HOME` Cargo used, resolved against the staged crate directory, and how
+to select it explicitly, leaving the registry-specific `cargo login` advice to
+Cargo's own message. The reader's discovery base differs from Cargo's staged
+working directory; that staging-parent limitation and the relative-`CARGO_HOME`
+handling are recorded in
 [ADR-013](adrs/adr-0013-check-live-publish-registry-credentials.md).
 
 ### 2.3. Workspace Discovery and Model

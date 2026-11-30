@@ -174,8 +174,11 @@ def test_option_validation_still_precedes_the_credential_check(
     assert _credential_series() == {}, "option validation must not count a check"
 
 
-def test_dry_run_without_credentials_is_unchanged(tmp_path: Path) -> None:
+def test_dry_run_without_credentials_is_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A dry run neither resolves credentials nor records a metric series."""
+    monkeypatch.setenv("CARGO_HOME", str(_missing_credentials_home(tmp_path)))
     root = tmp_path / "workspace"
     workspace = make_workspace(root, make_crate(root, "alpha"))
     runner = CallTrackingRunner()
@@ -305,3 +308,63 @@ def test_live_publish_without_a_supplied_graph_checks_plan_registries(
     assert "No Cargo registry credentials are available for: internal." in str(
         excinfo.value
     ), "the gate must check the registry the loaded plan publishes to"
+
+
+def test_live_run_rediscovers_the_workspace_after_preflight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Planning reads manifests as pre-flight left them, not as the gate saw them.
+
+    The live gate loads the graph to choose target registries. Pre-flight
+    ``aux_build`` commands may then add members or change dependency edges, so
+    reusing the gate's graph would plan from stale membership.
+    """
+    root = tmp_path / "workspace"
+    root.mkdir()
+    crate = crate_with_registries(root, "alpha")
+    gate_workspace = make_workspace(root, crate)
+    fresh_workspace = make_workspace(root, crate)
+    loaded: list[object] = []
+
+    def _load_fresh(_workspace: object, _root: Path) -> WorkspaceGraph:
+        """Record each discovery and return the fresh graph."""
+        loaded.append(_workspace)
+        return fresh_workspace
+
+    monkeypatch.setattr(publish, "_ensure_workspace", _load_fresh)
+    captured: list[WorkspaceGraph] = []
+
+    def _capture_plan(
+        workspace: WorkspaceGraph,
+        _configuration: LadingConfig,
+        *,
+        workspace_root: Path,
+    ) -> object:
+        """Record the graph planning received, then stop the run."""
+        captured.append(workspace)
+        message = "stop after planning"
+        raise PublishPreflightError(message)
+
+    monkeypatch.setattr(publish, "plan_publication", _capture_plan)
+
+    with pytest.raises(PublishPreflightError):
+        publish.run(
+            root,
+            make_config(),
+            None,
+            options=publish.PublishOptions(
+                build_directory=tmp_path / "build",
+                command_runner=CallTrackingRunner(),
+                live=True,
+            ),
+        )
+
+    assert len(loaded) == 2, (
+        "the gate must load the graph, and planning must discover it again"
+    )
+    assert captured == [fresh_workspace], (
+        "planning must use the graph discovered after pre-flight"
+    )
+    assert gate_workspace is not fresh_workspace, (
+        "the probe needs two distinct graph objects to tell them apart"
+    )

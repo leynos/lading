@@ -271,6 +271,38 @@ twice for a change of this shape; the nearest plan
     `test_publish_credentials_provenance.py` (364 lines).
   - Gate round 15: green on `13de8979` with 2268 passed, 29 skipped, and
     117 snapshots.
+- Sixth review follow-up (2026-11-30 12:40Z): CodeRabbit reviewed `5218e18f`
+  and raised 17 inline findings. All were verified against Cargo 0.86 source
+  and fixed or reconciled:
+  - `publish_cargo_config._resolve_alias` now applies a
+    `CARGO_CREDENTIAL_ALIAS_<NAME>` override and refuses to replace a
+    `BUILT_IN_PROVIDERS` name, matching `src/util/auth/mod.rs`.
+  - `publish_credential_checks` reports a file-based result from a relative
+    `CARGO_HOME` as unverified, not found, and records the resolver's
+    `failure_source` so the warning names the source that failed.
+  - `CredentialTarget` carries the Cargo configuration read that produced the
+    registry, so `_check_target` no longer reads it twice.
+  - A merged `missing` result keeps only the failing crate's name and sources.
+  - `publish.run` rediscovers the workspace after pre-flight when it supplied
+    no graph, because aux builds may edit manifests.
+  - Test isolation: the shared helper bounds discovery at `tmp_path`, the
+    dry-run and secrecy tests set an isolated `CARGO_HOME`, and the target
+    test pits the environment override against a conflicting file value. The
+    duplicate two-provider provenance test was removed.
+  - Docstrings for `read_document`, the provider helpers, and
+    `coerce_publish_setting` gained NumPy-style contracts.
+  - The late missing-token hint leaves registry-specific login advice to
+    Cargo and explains selecting `CARGO_HOME`. The ExecPlan orientation and
+    gate command block were corrected (`pipefail`).
+  - The `publish_cargo_config` and `publish_credential_checks` modules
+    outgrew the 400-line ceiling, so provider precedence and alias resolution
+    moved to `publish_cargo_providers.py`, and the token-source walk to
+    `publish_credential_sources.py`. `publish_cargo_config` re-exports the
+    moved names so existing importers keep working.
+  - Gate round 16: all six gates green on the follow-up tree:
+    `check-fmt`, `lint` (Pylint 10.00/10, df12-Pylint 10.00/10, interrogate
+    100%, ambrleaks clean, duplication pass), `test` (2282 passed, 29 skipped,
+    117 snapshots), `typecheck`, `markdownlint`, and `nixie`.
 - [ ] Delivery: push, draft PR, CodeRabbit convergence, merge.
 
 ## Surprises & discoveries
@@ -441,13 +473,18 @@ index-miss outcomes before formatting a generic failure.
 `CargoSubprocessResult` carries the exit code and both streams, and the module
 pins the C locale assumption used by the runner.
 
-`lading/workspace/graph_build.py::_coerce_publish_setting` currently reduces
-`package.publish` to a boolean. `lading/workspace/models.py::WorkspaceCrate`
-retains only that boolean.
+Before this change, `lading/workspace/graph_build.py::_coerce_publish_setting`
+reduced `package.publish` to a boolean, and
+`lading/workspace/models.py::WorkspaceCrate` retained only that boolean. The
+implemented design keeps the boolean as `publish` and adds
+`publish_registries`, so the credential check can derive each crate's target
+registry without re-reading manifests.
 
-Configuration for lading itself lives in `lading/config.py`; Cargo
-configuration is not read anywhere in the publish path. The metrics registry is
-`lading/utils/metrics.py`, whose counters flush as one JSON summary line.
+Configuration for lading itself lives in `lading/config.py`. Before this change
+Cargo configuration was not read anywhere in the publish path; the credential
+subsystem now reads it through `lading/commands/publish_cargo_config.py`. The
+metrics registry is `lading/utils/metrics.py`, whose counters flush as one JSON
+summary line.
 
 Tests live in `tests/unit/publish/` (with an autouse fixture that disables the
 pre-flight), `tests/bdd/` (subprocess CLI scenarios with cmd-mox doubles), and
@@ -712,6 +749,9 @@ Green:  uv run pytest tests/unit/publish/test_publish_missing_token_hint.py -q
 BDD:    uv run pytest tests/bdd -q -k publish
         -> the new scenarios pass
 Gates (sequential, each started once):
+  # A pipeline reports the last command's status, so `tee` would hide a
+  # failing `make`. `pipefail` makes the pipeline fail when `make` does.
+  set -o pipefail
   make check-fmt 2>&1 | tee /tmp/check-fmt-lading-issue-376.out
   make lint 2>&1 | tee /tmp/lint-lading-issue-376.out
   make test 2>&1 | tee /tmp/test-lading-issue-376.out

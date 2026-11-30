@@ -74,7 +74,19 @@ def write_credentials(cargo_home: Path, content: str, *, legacy: bool = False) -
 def run_check(
     tmp_path: Path, setup: CheckSetup
 ) -> tuple[CredentialCheckReport, Path, Path]:
-    """Run the resolver against a temporary workspace and Cargo home."""
+    """Run the resolver against a temporary workspace and Cargo home.
+
+    Unless the case supplies a ``staging_parent``, the workspace sits directly
+    under ``tmp_path`` and its staging parent is ``tmp_path``. Bounding the
+    search this way keeps configuration discovery from walking into the real
+    ancestors of the temporary directory, where a developer's
+    ``registry.default`` would change the expected registry.
+
+    Returns
+    -------
+    tuple[CredentialCheckReport, Path, Path]
+        The report, the workspace root, and the Cargo home the check used.
+    """
     root = tmp_path / "workspace"
     root.mkdir(parents=True, exist_ok=True)
     cargo_home = tmp_path / "cargo-home"
@@ -92,7 +104,8 @@ def run_check(
         configuration=setup.configuration or make_config(),
         workspace=setup.workspace,
         options=CredentialCheckOptions(
-            environ=environment, staging_parent=setup.staging_parent
+            environ=environment,
+            staging_parent=setup.staging_parent or tmp_path,
         ),
     )
     return report, root, cargo_home

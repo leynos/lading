@@ -794,11 +794,19 @@ A configured credential provider other than `cargo:token` may supply the token
 without a plaintext file entry. Lading does not run an arbitrary provider
 during the check; it logs that Cargo will invoke the provider by name and
 continues. Both the string and array spellings of `credential-provider` and
-`credential-alias` are understood, and a provider's arguments are never
-retained or logged. If a `cargo publish` still reports `no token found`, the
-error appends a hint naming the `CARGO_HOME` Cargo used, resolved against the
-staged crate directory, and the `cargo login`/`CARGO_REGISTRY_TOKEN`
-remediation.
+`credential-alias` are understood, a `credential-alias` entry named by
+`CARGO_CREDENTIAL_ALIAS_<NAME>` overrides the file value, and an alias that
+would shadow one of Cargo's built-in providers is ignored, as Cargo ignores it.
+A provider's arguments are never retained or logged. If a `cargo publish` still
+reports `no token found`, the error appends a hint naming the `CARGO_HOME`
+Cargo used, resolved against the staged crate directory, so the operator can
+store the token where Cargo looks; Cargo's own message already names the
+`cargo login` command for the registry it tried.
+
+When a registry is missing for one crate but found for another, the failure
+names the crate that needs repair, such as `Registry internal (crate beta):`,
+and lists only that crate's sources. A sibling's success is not mixed into the
+error.
 
 Configuration discovery follows Cargo's upward search for each publishable
 crate, so a member-level `.cargo` file takes precedence over the workspace

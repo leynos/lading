@@ -71,7 +71,28 @@ def extract_layer(
 def read_document(
     path: Path,
 ) -> tuple[model.FileReadStatus, cabc.Mapping[str, typ.Any] | None]:
-    """Return the read status and parsed document for one TOML file."""
+    """Return the read status and parsed document for one TOML file.
+
+    Parameters
+    ----------
+    path : Path
+        Configuration or credentials file to read.
+
+    Returns
+    -------
+    tuple[model.FileReadStatus, cabc.Mapping[str, typ.Any] | None]
+        The status and the parsed document. ``MISSING`` means the file does not
+        exist, ``UNREADABLE`` means its status or contents could not be read,
+        and ``MALFORMED`` means it is not valid UTF-8 or not valid TOML. The
+        document is :data:`None` for every status except ``READ``, so a caller
+        cannot mistake a failed read for an empty configuration.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> read_document(Path("/nonexistent/config.toml"))[0].value
+    'missing'
+    """
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
@@ -90,7 +111,29 @@ def read_document(
 
 
 def provider_tokens(value: object) -> model.ProviderSpec | None:
-    """Return a provider setting as path-and-argument tokens."""
+    """Return a provider setting as path-and-argument tokens.
+
+    Parameters
+    ----------
+    value : object
+        Raw TOML value. A string is split on whitespace; a list keeps its
+        string items and drops anything else.
+
+    Returns
+    -------
+    model.ProviderSpec | None
+        The non-empty token tuple, or :data:`None` when the value is another
+        type or yields no tokens. An unsupported representation is treated as
+        absent rather than raising, so one malformed entry cannot fail the
+        whole check.
+
+    Examples
+    --------
+    >>> provider_tokens("cargo:libsecret --account example")
+    ('cargo:libsecret', '--account', 'example')
+    >>> provider_tokens(7) is None
+    True
+    """
     match value:
         case str():
             parts = tuple(value.split())
@@ -102,7 +145,27 @@ def provider_tokens(value: object) -> model.ProviderSpec | None:
 
 
 def provider_sequence(value: object) -> tuple[model.ProviderSpec, ...] | None:
-    """Return a global provider list as path-and-argument tokens per entry."""
+    """Return a global provider list as path-and-argument tokens per entry.
+
+    Parameters
+    ----------
+    value : object
+        Raw TOML value for ``registry.global-credential-providers``.
+
+    Returns
+    -------
+    tuple[model.ProviderSpec, ...] | None
+        One token tuple per recognised entry, in declaration order, or
+        :data:`None` when the value is not a list or holds no recognised
+        entry. Entries :func:`provider_tokens` cannot read are skipped.
+
+    Examples
+    --------
+    >>> provider_sequence(["cargo:token", ["cargo:libsecret", "--account", "a"]])
+    (('cargo:token',), ('cargo:libsecret', '--account', 'a'))
+    >>> provider_sequence("cargo:token") is None
+    True
+    """
     if not isinstance(value, list):
         return None
     providers = tuple(

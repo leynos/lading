@@ -12,10 +12,10 @@ Cargo rules reproduced here are:
 - Environment variables override configuration files.
 - Deeper configuration directories take precedence; the Cargo home is the
   lowest priority. Arrays join in increasing precedence order.
-- A registry-specific ``credential-provider`` replaces
-  ``registry.global-credential-providers``; otherwise the global list is tried
-  from its end, and an absent or empty list means ``cargo:token``.
-- ``[credential-alias]`` entries are resolved once before a provider is used.
+- ``CARGO_REGISTRY_DEFAULT`` outranks ``registry.default``.
+
+Provider precedence and alias resolution live in
+:mod:`lading.commands.publish_cargo_providers`.
 
 Examples
 --------
@@ -40,10 +40,33 @@ from lading.commands.publish_cargo_files import (
     ProviderSpec,
     read_configuration_layers,
 )
-
-CRATES_IO_REGISTRY = "crates-io"
-DEFAULT_REGISTRY = CRATES_IO_REGISTRY
-CARGO_PLAINTEXT_PROVIDER = "cargo:token"
+from lading.commands.publish_cargo_providers import (
+    BUILT_IN_PROVIDERS as BUILT_IN_PROVIDERS,
+)
+from lading.commands.publish_cargo_providers import (
+    CARGO_PLAINTEXT_PROVIDER as CARGO_PLAINTEXT_PROVIDER,
+)
+from lading.commands.publish_cargo_providers import (
+    CRATES_IO_REGISTRY as CRATES_IO_REGISTRY,
+)
+from lading.commands.publish_cargo_providers import (
+    DEFAULT_REGISTRY as DEFAULT_REGISTRY,
+)
+from lading.commands.publish_cargo_providers import (
+    credential_alias_variable as credential_alias_variable,
+)
+from lading.commands.publish_cargo_providers import (
+    provider_identifier as provider_identifier,
+)
+from lading.commands.publish_cargo_providers import (
+    registry_provider_variable as registry_provider_variable,
+)
+from lading.commands.publish_cargo_providers import (
+    registry_token_variable as registry_token_variable,
+)
+from lading.commands.publish_cargo_providers import (
+    resolve_provider_chain as resolve_provider_chain,
+)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -80,81 +103,6 @@ class CargoConfiguration:
     crates_io_token_present: bool
     registry_tokens: frozenset[str]
     credential_aliases: cabc.Mapping[str, ProviderSpec]
-
-
-def registry_token_variable(registry: str) -> str:
-    """Return the environment variable that supplies ``registry``'s token.
-
-    Parameters
-    ----------
-    registry : str
-        Registry name, using ``crates-io`` for crates.io.
-
-    Returns
-    -------
-    str
-        ``CARGO_REGISTRY_TOKEN`` for crates.io, otherwise
-        ``CARGO_REGISTRIES_<NORMALIZED>_TOKEN``.
-
-    Examples
-    --------
-    >>> registry_token_variable("crates-io")
-    'CARGO_REGISTRY_TOKEN'
-    >>> registry_token_variable("my-registry")
-    'CARGO_REGISTRIES_MY_REGISTRY_TOKEN'
-    """
-    if registry == CRATES_IO_REGISTRY:
-        return "CARGO_REGISTRY_TOKEN"
-    return f"CARGO_REGISTRIES_{_normalize_registry_name(registry)}_TOKEN"
-
-
-def registry_provider_variable(registry: str) -> str:
-    """Return the environment variable that selects ``registry``'s provider.
-
-    Parameters
-    ----------
-    registry : str
-        Registry name, using ``crates-io`` for crates.io.
-
-    Returns
-    -------
-    str
-        ``CARGO_REGISTRY_CREDENTIAL_PROVIDER`` for crates.io, otherwise
-        ``CARGO_REGISTRIES_<NORMALIZED>_CREDENTIAL_PROVIDER``.
-
-    Examples
-    --------
-    >>> registry_provider_variable("crates-io")
-    'CARGO_REGISTRY_CREDENTIAL_PROVIDER'
-    >>> registry_provider_variable("My.Registry")
-    'CARGO_REGISTRIES_MY_REGISTRY_CREDENTIAL_PROVIDER'
-    """
-    # Both Cargo variable names share the registry prefix and differ only in
-    # the trailing kind, so derive the provider name from the token name.
-    token_variable = registry_token_variable(registry)
-    return f"{token_variable.removesuffix('TOKEN')}CREDENTIAL_PROVIDER"
-
-
-def provider_identifier(provider: ProviderSpec) -> str:
-    """Return the executable or built-in name part of a provider setting.
-
-    Parameters
-    ----------
-    provider : ProviderSpec
-        Provider setting as path-and-argument tokens.
-
-    Returns
-    -------
-    str
-        The first whitespace-separated token, or the whole setting when it is
-        empty.
-
-    Examples
-    --------
-    >>> provider_identifier(("cargo-credential-1password", "--account", "example"))
-    'cargo-credential-1password'
-    """
-    return provider[0] if provider else ""
 
 
 def discover_cargo_configuration(
@@ -220,101 +168,6 @@ def effective_default_registry(
     return configuration.default_registry or DEFAULT_REGISTRY
 
 
-def resolve_provider_chain(
-    registry: str,
-    configuration: CargoConfiguration,
-    environ: cabc.Mapping[str, str],
-) -> tuple[ProviderSpec, ...]:
-    """Return the credential providers Cargo would try, in precedence order.
-
-    Parameters
-    ----------
-    registry : str
-        Registry name being published to.
-    configuration : CargoConfiguration
-        Merged Cargo configuration.
-    environ : cabc.Mapping[str, str]
-        Environment Cargo commands will inherit.
-
-    Returns
-    -------
-    tuple[ProviderSpec, ...]
-        Provider settings with aliases resolved, highest precedence first. A
-        registry-specific provider is the sole entry. An absent or empty
-        global list becomes ``(("cargo:token",),)``.
-
-    Examples
-    --------
-    >>> from pathlib import Path
-    >>> configuration = discover_cargo_configuration(
-    ...     Path("/nonexistent/workspace"), Path("/nonexistent/cargo-home")
-    ... )
-    >>> resolve_provider_chain("crates-io", configuration, {})
-    (('cargo:token',),)
-    """
-    provider = _registry_provider(registry, configuration, environ)
-    if provider is not None:
-        return (_resolve_alias(provider, configuration),)
-    configured = _global_providers(configuration, environ)
-    if configured is None:
-        return ((CARGO_PLAINTEXT_PROVIDER,),)
-    return tuple(_resolve_alias(entry, configuration) for entry in reversed(configured))
-
-
-def _normalize_registry_name(registry: str) -> str:
-    """Return ``registry`` as Cargo spells it inside an environment variable."""
-    return registry.upper().replace("-", "_").replace(".", "_")
-
-
-def _registry_provider(
-    registry: str,
-    configuration: CargoConfiguration,
-    environ: cabc.Mapping[str, str],
-) -> ProviderSpec | None:
-    """Return the registry-specific provider setting, if one applies."""
-    override = environ.get(registry_provider_variable(registry))
-    if override:
-        parts = tuple(override.split())
-        return parts or None
-    if registry == CRATES_IO_REGISTRY:
-        return configuration.crates_io_provider
-    return configuration.registry_providers.get(registry)
-
-
-def _global_providers(
-    configuration: CargoConfiguration, environ: cabc.Mapping[str, str]
-) -> tuple[ProviderSpec, ...] | None:
-    """Return the global provider list with environment entries appended.
-
-    Cargo joins the configured array with the environment value, placing the
-    higher-precedence environment entries later, rather than replacing the
-    file-configured list.
-
-    Returns
-    -------
-    tuple[ProviderSpec, ...] | None
-        The merged provider list, or :data:`None` when neither source defines
-        a non-empty list.
-    """
-    file_providers = configuration.global_providers or ()
-    override = environ.get("CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS")
-    if override is None:
-        return file_providers or None
-    environment_providers = tuple(
-        parts for entry in override.split() if (parts := tuple(entry.split()))
-    )
-    return (*file_providers, *environment_providers) or None
-
-
-def _resolve_alias(
-    provider: ProviderSpec, configuration: CargoConfiguration
-) -> ProviderSpec:
-    """Replace a bare alias name with the provider it names."""
-    if len(provider) != 1:
-        return provider
-    return configuration.credential_aliases.get(provider[0], provider)
-
-
 def _merge_layers(layers: tuple[CargoConfigLayer, ...]) -> CargoConfiguration:
     """Merge configuration layers in increasing precedence order."""
     default_registry: str | None = None
@@ -352,12 +205,14 @@ def _prefer[T](candidate: T | None, current: T | None) -> T | None:
 
 
 __all__ = [
+    "BUILT_IN_PROVIDERS",
     "CARGO_PLAINTEXT_PROVIDER",
     "CRATES_IO_REGISTRY",
     "DEFAULT_REGISTRY",
     "CargoConfigLayer",
     "CargoConfiguration",
     "CredentialFile",
+    "credential_alias_variable",
     "discover_cargo_configuration",
     "effective_default_registry",
     "provider_identifier",

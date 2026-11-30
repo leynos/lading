@@ -274,37 +274,6 @@ def test_cross_crate_shadowed_token_is_still_a_winning_source(
     )
 
 
-def test_multiple_deferred_providers_are_logged(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Two crates deferring to different providers name both providers."""
-    root = tmp_path / "workspace"
-    root.mkdir()
-    alpha = crate_with_registries(root, "alpha", registries=("internal",))
-    beta = crate_with_registries(root, "beta", registries=("internal",))
-    write_workspace_config(
-        alpha.root_path,
-        '[registries.internal]\ncredential-provider = "cargo:libsecret"\n',
-    )
-    write_workspace_config(
-        beta.root_path,
-        '[registries.internal]\ncredential-provider = "cargo:macos-keychain"\n',
-    )
-    workspace = make_workspace(root, alpha, beta)
-
-    check, rendered = _logged_check(tmp_path, caplog, workspace)
-
-    assert check.outcome is CredentialCheckOutcome.PROVIDER_DEFERRED, (
-        "both crates defer to a provider"
-    )
-    assert "credential provider cargo:libsecret" in rendered, (
-        "alpha's provider must be logged"
-    )
-    assert "credential provider cargo:macos-keychain" in rendered, (
-        "beta's provider must be logged"
-    )
-
-
 @dc.dataclass(frozen=True, slots=True)
 class _IndeterminateCase:
     """One mixed indeterminate/provenance scenario for the logging test."""

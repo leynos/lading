@@ -140,16 +140,12 @@ def _run_live_credential_gate(
     configuration: LadingConfig,
     workspace: WorkspaceGraph | None,
     workspace_root: Path,
-) -> WorkspaceGraph:
-    """Load the graph when needed and fail fast on absent credentials.
+) -> None:
+    """Check the registries the plan will publish to before the pre-flight.
 
-    A caller that did not supply a graph gets it loaded here so the check can
-    target the registries the plan publishes to.
-
-    Returns
-    -------
-    WorkspaceGraph
-        The supplied or newly loaded workspace graph.
+    The graph is loaded here when the caller supplied none, but the result is
+    deliberately not returned: pre-flight ``aux_build`` commands may change
+    manifests, so planning must rediscover the workspace afterwards.
     """
     active_workspace = _ensure_workspace(workspace, workspace_root)
     publish_credentials.ensure_publish_credentials(
@@ -161,7 +157,6 @@ def _run_live_credential_gate(
             staging_parent=_staging_config_root(options),
         ),
     )
-    return active_workspace
 
 
 def _stage_and_publish(
@@ -270,13 +265,15 @@ def run(
     command_runner = effective_options.command_runner or publish_pipeline._invoke
     active_workspace = workspace or effective_options.workspace
     if effective_options.live:
-        active_workspace = _run_live_credential_gate(
+        _run_live_credential_gate(
             effective_options, active_configuration, active_workspace, root_path
         )
     publish_preflight._run_preflight_checks(
         root_path,
         _preflight_request(effective_options, active_configuration, command_runner),
     )
+    # Pre-flight aux builds may add crates or change dependency edges, so plan
+    # from the manifests as they are now. A caller-supplied graph is kept.
     active_workspace = _ensure_workspace(active_workspace, root_path)
     plan = plan_publication(
         active_workspace, active_configuration, workspace_root=root_path

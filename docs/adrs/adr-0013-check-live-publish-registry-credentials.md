@@ -99,11 +99,12 @@ false failure.
 
 Cargo tries providers from the end of `registry.global-credential-providers`,
 and a registry-specific `credential-provider` replaces that list. The resolver
-reproduces that order, resolves `[credential-alias]` entries once, and
-recognizes only `cargo:token` as checkable. Any other provider is reported by
-identifier and deferred to Cargo, because invoking an arbitrary executable is
-neither side-effect free nor reliably available during a pre-flight. Arguments
-are never retained or logged.
+reproduces that order, resolves `[credential-alias]` entries once (honouring a
+`CARGO_CREDENTIAL_ALIAS_<NAME>` override and never replacing a built-in
+provider), and recognizes only `cargo:token` as checkable. Any other provider
+is reported by identifier and deferred to Cargo, because invoking an arbitrary
+executable is neither side-effect free nor reliably available during a
+pre-flight. Arguments are never retained or logged.
 
 ### Token sources and ordering
 
@@ -132,7 +133,8 @@ at INFO. The token value is discarded while parsing and never reaches a log
 record, exception message, metric label, or returned field. The failure message
 names every missing registry, every checked source with its state, the effective
 `CARGO_HOME`, and the `cargo login`/environment variable/`credentials.toml`
-remediation for each registry.
+remediation for each registry. When crates disagree, it names the failing crate
+and lists only that crate's sources.
 
 ### Metric
 
@@ -152,10 +154,11 @@ set cannot grow with workspace content.
 - **Relative `CARGO_HOME`.** Cargo joins a relative `CARGO_HOME` to each
   command's working directory, which during publication is the staged crate
   directory. The check resolves it against that crate's directory, but the
-  staged contents below it cannot be proved absent before staging. A missing
-  token therefore yields `indeterminate`, warns, and continues rather than
-  failing; the late publish hint reports the staged resolution. The user guide
-  recommends an absolute `CARGO_HOME`.
+  staged contents below it cannot be proved absent before staging. A file-based
+  result from that home therefore yields `indeterminate`, warns, and continues
+  rather than failing, including when the source-side file holds a token that
+  the staged copy will not; the late publish hint reports the staged
+  resolution. The user guide recommends an absolute `CARGO_HOME`.
 - **Provider invocation.** A non-token provider is never run, so its ability to
   supply a token is unknown. That uncertainty is reported as
   `provider-deferred`, not as success.

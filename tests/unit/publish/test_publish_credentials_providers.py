@@ -196,3 +196,64 @@ def test_credential_alias_with_arguments_defers(tmp_path: Path) -> None:
     assert all("--secret" not in identifier for identifier in identifiers), (
         "provider arguments must never be retained"
     )
+
+
+def test_credential_alias_environment_override_wins_over_the_file(
+    tmp_path: Path,
+) -> None:
+    """CARGO_CREDENTIAL_ALIAS_<NAME> replaces the file's alias.
+
+    Cargo reads ``[credential-alias]`` through its configuration system, so the
+    environment override takes precedence. Following the file value instead
+    would report a missing plaintext token and stop a publish Cargo could run.
+    """
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[credential-alias]\n"
+                'local = "cargo:token"\n'
+                "[registry]\n"
+                'global-credential-providers = ["local"]\n'
+            ),
+            environ={"CARGO_CREDENTIAL_ALIAS_LOCAL": "cargo:libsecret"},
+        ),
+    )
+
+    check = single_check(report)
+
+    assert check.outcome is CredentialCheckOutcome.PROVIDER_DEFERRED, (
+        "the environment alias must defer to libsecret, not read plaintext"
+    )
+    assert "credential provider cargo:libsecret" in source_states(check), (
+        "the environment-selected provider must be named"
+    )
+
+
+def test_credential_alias_cannot_shadow_a_built_in_provider(tmp_path: Path) -> None:
+    """An alias naming a built-in provider is ignored, as Cargo does.
+
+    Cargo warns that the alias would shadow a built-in provider and keeps the
+    built-in. Treating libsecret as plaintext token storage would stop the
+    publish even though Cargo can authenticate.
+    """
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[credential-alias]\n"
+                '"cargo:libsecret" = "cargo:token"\n'
+                "[registry]\n"
+                'credential-provider = "cargo:libsecret"\n'
+            )
+        ),
+    )
+
+    check = single_check(report)
+
+    assert check.outcome is CredentialCheckOutcome.PROVIDER_DEFERRED, (
+        "a built-in provider must not be replaced by an alias"
+    )
+    assert "credential provider cargo:libsecret" in source_states(check), (
+        "the built-in provider must still be the deferred provider"
+    )
