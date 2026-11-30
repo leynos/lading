@@ -9,7 +9,7 @@ last-layer-wins merge precedence.
 import dataclasses as dc
 from pathlib import Path
 
-from hypothesis import given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from lading.commands import publish_cargo_config, publish_cargo_providers
@@ -21,10 +21,15 @@ from lading.commands.publish_cargo_parse import (
 )
 from lading.commands.publish_credential_model import (
     CredentialCheckOutcome,
-    CredentialSourceKind,
-    RegistryCredentialCheck,
 )
 from lading.commands.publish_credential_report import format_credentials_error
+from lading.commands.publish_credentials import (
+    CredentialCheckOptions,
+    check_publish_credentials,
+)
+from tests.helpers.hypothesis_settings import filesystem_property_settings
+
+from .conftest import make_config
 
 _BASE_INDEX = "sparse+https://registry.example.org/index/"
 
@@ -32,11 +37,14 @@ _BASE_INDEX = "sparse+https://registry.example.org/index/"
 # slash, all of which name the same index.
 _index_variants = st.sampled_from((
     _BASE_INDEX,
-    _BASE_INDEX.upper(),
+    # Only the host is case-insensitive; the path is not.
+    "sparse+https://REGISTRY.example.org/index/",
     f"  {_BASE_INDEX}  ",
     _BASE_INDEX.rstrip("/"),
-    f"{_BASE_INDEX.upper().rstrip('/')}/",
+    "SPARSE+https://Registry.Example.org/index/",
 ))
+# A different path is a different registry and must never match.
+_OTHER_INDEX = "sparse+https://registry.example.org/other/"
 
 # Names Cargo allows for a registry: letters, digits, and separators.
 _registry_names = st.from_regex(r"[A-Za-z][A-Za-z0-9_-]{0,15}", fullmatch=True).filter(
@@ -93,42 +101,52 @@ def test_index_spellings_resolve_to_the_same_registry_name(
     )
 
 
-@given(
-    name=_registry_names,
-    other=_registry_names,
-    first=_index_variants,
-    second=_index_variants,
-)
+@given(name=_registry_names, other=_registry_names)
 @settings(max_examples=60)
 def test_ambiguous_environment_index_keeps_the_publication_name(
     name: str,
     other: str,
-    first: str,
-    second: str,
 ) -> None:
-    """A tie inside the selected group is not resolved by guessing."""
+    """A tie inside the selected group is not resolved by guessing.
+
+    Both names spell the same index, so Cargo would reject the configuration.
+    The check must keep the publication name rather than pick one of them.
+    """
     if name.lower() == other.lower():
         return
-    configuration = _configuration_with_index("private", first)
+    configuration = _configuration_with_index("private", _BASE_INDEX)
     environ = {
-        f"CARGO_REGISTRIES_{name.upper()}_INDEX": first,
-        f"CARGO_REGISTRIES_{other.upper()}_INDEX": second,
+        f"CARGO_REGISTRIES_{name.upper()}_INDEX": _BASE_INDEX,
+        f"CARGO_REGISTRIES_{other.upper()}_INDEX": _BASE_INDEX.rstrip("/"),
     }
 
     resolved = publish_cargo_providers.effective_registry_name(
         "private", configuration, environ
     )
 
-    ambiguous = other.lower() != name.lower() and (
-        publish_cargo_providers._normalized_index(first)
-        == publish_cargo_providers._normalized_index(second)
+    assert resolved == "private", "an ambiguous index must keep the publication name"
+
+
+@given(name=_registry_names)
+@settings(max_examples=60)
+def test_a_distinct_index_path_does_not_select_another_registry(
+    name: str,
+) -> None:
+    """A different path under the same host is a different registry.
+
+    Cargo compares canonicalised URLs and a URL path is case-sensitive, so a
+    differing path must never resolve to the publication's name.
+    """
+    configuration = _configuration_with_index("private", _BASE_INDEX)
+    environ = {f"CARGO_REGISTRIES_{name.upper()}_INDEX": _OTHER_INDEX}
+
+    resolved = publish_cargo_providers.effective_registry_name(
+        "private", configuration, environ
     )
-    if ambiguous:
-        assert resolved == "private", (
-            "an ambiguous index must keep the publication name"
-        )
-    else:
-        assert resolved == name.lower(), "the uniquely matching name must be resolved"
+
+    assert resolved == "private", (
+        "an index with a different path must not select another name"
+    )
 
 
 @given(value=st.text(max_size=24))
@@ -158,20 +176,40 @@ def test_provider_tokens_never_retain_non_string_items(value: object) -> None:
 
 
 @given(token=_token_bodies)
-@settings(max_examples=40)
-def test_generated_tokens_never_reach_the_missing_error(token: str) -> None:
-    """A generated token never appears in a missing-credential error."""
-    check = RegistryCredentialCheck(
-        registry="crates-io",
-        outcome=CredentialCheckOutcome.MISSING,
-        source=CredentialSourceKind.NONE,
-        cargo_home=Path("/cache/cargo"),
-        cargo_home_is_relative=False,
-        credentials_path=Path("/cache/cargo/credentials.toml"),
-        checked_sources=(),
+@filesystem_property_settings(
+    max_examples=20,
+    suppress_health_check=(HealthCheck.function_scoped_fixture,),
+)
+def test_generated_tokens_never_reach_the_missing_error(
+    token: str, tmp_path: Path
+) -> None:
+    """A token fed to the resolver never appears in a missing-credential error."""
+    cargo_home = tmp_path / "cargo-home"
+    cargo_home.mkdir(exist_ok=True)
+    (cargo_home / "credentials.toml").write_text(
+        f'[registry]\ntoken = "{token}"\n', encoding="utf-8"
     )
 
-    rendered = format_credentials_error([check])
+    # A registry the token does not cover is missing, so the error renders
+    # while the token is present in the resolver's input.
+    report = check_publish_credentials(
+        workspace_root=tmp_path,
+        configuration=make_config(),
+        options=CredentialCheckOptions(
+            environ={
+                "CARGO_HOME": str(cargo_home),
+                "CARGO_REGISTRY_DEFAULT": "elsewhere",
+            }
+        ),
+    )
+    missing = [
+        check
+        for check in report.checks
+        if check.outcome is CredentialCheckOutcome.MISSING
+    ]
+    assert missing, "the uncovered registry must be missing"
+
+    rendered = format_credentials_error(missing)
 
     assert token not in rendered, "the error must not carry a token value"
 

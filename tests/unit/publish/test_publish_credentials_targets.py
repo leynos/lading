@@ -207,7 +207,7 @@ def test_remediation_uses_the_legacy_credentials_path(tmp_path: Path) -> None:
 
 
 def test_missing_error_keeps_failing_crate_evidence_and_names_it(
-    tmp_path: Path,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A merged missing result reports the failing crate, not a sibling's token.
 
@@ -224,7 +224,7 @@ def test_missing_error_keeps_failing_crate_evidence_and_names_it(
     )
     workspace = make_workspace(root, alpha, beta)
 
-    with pytest.raises(PublishCredentialsError) as excinfo:
+    with caplog.at_level("INFO"), pytest.raises(PublishCredentialsError) as excinfo:
         ensure_publish_credentials(
             workspace_root=root,
             configuration=make_config(),
@@ -250,6 +250,10 @@ def test_missing_error_keeps_failing_crate_evidence_and_names_it(
     )
     assert "Credentials were found for: alpha" in message, (
         "a sibling crate's success must be reported separately"
+    )
+    rendered = "\n".join(record.getMessage() for record in caplog.records)
+    assert "found for alpha in configuration" in rendered, (
+        "the sibling log must name the crate and the source it used"
     )
 
 

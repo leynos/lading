@@ -253,8 +253,24 @@ def _environment_index_entries(
 
 
 def _normalized_index(url: str) -> str:
-    """Return ``url`` in a form two spellings of one index can share."""
-    return url.strip().rstrip("/").lower()
+    """Return ``url`` in a form two spellings of one index can share.
+
+    A URL's scheme and host are case-insensitive, but its path is not: Cargo
+    compares canonicalised URLs, so ``/index`` and ``/Index`` are different
+    registries. Only the scheme and host are folded here, plus the trailing
+    slash that carries no meaning.
+
+    Returns
+    -------
+    str
+        The comparison form of ``url``.
+    """
+    stripped = url.strip()
+    if "://" not in stripped:
+        return stripped.rstrip("/")
+    scheme, rest = stripped.split("://", 1)
+    authority, _, path = rest.partition("/")
+    return f"{scheme.lower()}://{authority.lower()}/{path}".rstrip("/")
 
 
 def provider_identifier(provider: ProviderSpec) -> str:

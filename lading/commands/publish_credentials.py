@@ -298,10 +298,10 @@ def _merge_checks(
 
 def _sibling_successes(
     checks: cabc.Sequence[RegistryCredentialCheck],
-) -> tuple[str, ...]:
-    """Return the crates that resolved the registry successfully."""
+) -> tuple[tuple[str, CredentialSourceKind], ...]:
+    """Return the crates that resolved the registry, with their winning source."""
     return tuple(
-        check.crate
+        (check.crate, check.source)
         for check in checks
         if check.outcome is CredentialCheckOutcome.FOUND and check.crate is not None
     )

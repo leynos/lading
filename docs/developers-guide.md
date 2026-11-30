@@ -2163,16 +2163,17 @@ diagnostics, and normalizes staging/preparation failures into
 `PublishPreflightError` so callers receive the same publish command error
 boundary.
 
-`_handle_publish_result(crate, result, *, state)` owns the result
+`_handle_publish_result(crate, result, *, state, crate_root)` owns the result
 classification for a completed `cargo publish` command. `result` is the
 `_TimedCargoResult` from `_run_timed_cargo` (exit code, captured streams,
 elapsed seconds) and `state` is the `_PublicationPipelineState` supplying the
-plan, the execution options, and the crate's `n/total` position. It logs
-success with the position and elapsed time, skips already-published crate
-versions, adapts crates.io index lookup failures through
-`parse_index_lookup_failure()` before delegating to
-`_handle_index_missing_version`, and raises `PublishError` for all other
-non-zero publish exits after formatting the cargo failure message.
+plan, the execution options, and the crate's `n/total` position. `crate_root`
+is the staged crate directory the invocation ran in; it is the base a relative
+`CARGO_HOME` resolves against in the missing-token hint. It logs success with
+the position and elapsed time, skips already-published crate versions, adapts
+crates.io index lookup failures through `parse_index_lookup_failure()` before
+delegating to `_handle_index_missing_version`, and raises `PublishError` for
+all other non-zero publish exits after formatting the cargo failure message.
 
 `_CargoPreflightOptions` lives in `publish_preflight.py` and carries the
 per-invocation settings for cargo pre-flight commands: extra cargo arguments,

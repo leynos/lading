@@ -344,6 +344,23 @@ twice for a change of this shape; the nearest plan
     migration-guide section and checklist item.
   - Gate round 18: all six gates green (2301 passed, 29 skipped, 123
     snapshots).
+- Ninth review follow-up (2026-11-30 14:50Z): CodeRabbit reviewed
+  `0d47cbe9` and raised five findings, four fixed and one reconciled:
+  - `_normalized_index` folds only the scheme and host, because a URL path is
+    case-sensitive and Cargo compares canonicalized URLs.
+  - The property suite splits the ambiguous-index case from a distinct-path
+    case, and the token-disclosure property feeds a generated token through
+    the resolver rather than asserting on text it did not supply.
+  - Sibling crates record the source they used, so the separate INFO line
+    names it.
+  - The migration guide names the failing crate and explains deferred
+    providers; the developers' guide documents `crate_root` on
+    `_handle_publish_result`.
+  - The Domain Architecture row stays reconciled, not implemented: it asks for
+    a wider adapter/domain split than this change's scope, and ADR-0013
+    places the subsystem in the publish command layer.
+  - Gate round 19: all six gates green (2302 passed, 29 skipped, 123
+    snapshots).
 - [ ] Delivery: push, draft PR, CodeRabbit convergence, merge.
 
 ## Surprises & discoveries

@@ -101,7 +101,10 @@ def _log_check(check: RegistryCredentialCheck) -> None:
             "Registry credentials for %s: found for %s while another crate is "
             "missing them",
             check.registry,
-            ", ".join(check.sibling_successes),
+            ", ".join(
+                f"{crate} in {source.value}"
+                for crate, source in check.sibling_successes
+            ),
         )
 
 
@@ -261,7 +264,7 @@ def format_credentials_error(
         lines.append(f"  Effective CARGO_HOME: {check.cargo_home}{relative}")
         lines.append(f"  {_remediation(check)}")
         if check.sibling_successes:
-            crates = ", ".join(check.sibling_successes)
+            crates = ", ".join(crate for crate, _source in check.sibling_successes)
             lines.append(f"  Credentials were found for: {crates}")
     return "\n".join(lines)
 

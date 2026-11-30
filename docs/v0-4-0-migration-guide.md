@@ -413,8 +413,11 @@ rules.
 `lading publish --live` now checks that a registry token can be resolved before
 it runs the pre-flight, so a misconfigured `CARGO_HOME` fails with exit code 1
 before any build, staging, or packaging work instead of after it. The failure
-names every source it checked and the effective `CARGO_HOME`; a successful
-check logs the source and never the token. A relative `CARGO_HOME` cannot be
+names every source it checked for the failing crate and the effective
+`CARGO_HOME`; a successful check logs the source and never the token. A
+configured credential provider that lading cannot run without invoking it is
+reported by name and deferred to Cargo, so a publish is not failed merely
+because a provider might supply the token. A relative `CARGO_HOME` cannot be
 proved absent before staging, so it warns, records the result as
 `indeterminate`, and continues. Dry runs are unchanged, and the check records a
 new `publish.credentials.check` counter labelled by `outcome` and `source`.
@@ -470,6 +473,7 @@ version is no longer updated automatically; see
       the broader documentation pass.
 - [ ] Run `lading bump --dry-run` on the migrated workspace before bumping.
 - [ ] Ensure a live `lading publish` can resolve a registry token, or expect
-      the new pre-flight credential failure.
+      the new pre-flight credential failure. A deferred credential provider is
+      not a failure: the check reports it and lets Cargo invoke it.
 
 The affected-reader table above lists the same work by workspace shape.
