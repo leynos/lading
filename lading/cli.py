@@ -281,9 +281,19 @@ def publish(
 ) -> str:
     """Run pre-flight checks, package crates, and execute cargo publish.
 
-    The command performs pre-flight validation, stages the workspace, runs
-    ``cargo package`` for each publishable crate, and then executes ``cargo
-    publish`` (dry-run by default, live when ``--live`` is supplied).
+    The command performs pre-flight validation and stages the workspace before
+    Cargo publication.
+
+    In dry-run mode it packages every publishable crate, then runs ``cargo
+    publish --dry-run`` for each crate. With ``--live`` it packages and
+    publishes each crate in turn before the next crate is packaged, so an
+    earlier crate is uploaded before a later dependant is packaged.
+
+    The plan order is the configured ``publish.order`` when present, and the
+    workspace dependency graph otherwise; dependency-derived order places a
+    dependency before its dependants, while an explicit ``publish.order`` is
+    used as written. Lading adds no separate registry wait, so any waiting for
+    a crate to become available is Cargo's own behaviour.
 
     Parameters
     ----------

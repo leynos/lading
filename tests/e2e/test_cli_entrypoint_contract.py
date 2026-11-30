@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from lading.commands.publish_staging import STAGING_PREFIX
-from tests.helpers.cli_diagnostics import normalize_diagnostic
+from tests.helpers.cli_diagnostics import normalize_diagnostic, normalize_help_output
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 _TIMEOUT_SECONDS = 120
@@ -103,6 +103,50 @@ def test_an_invalid_bump_version_fails_on_stderr(
     result = _run(entry_point, tmp_path / "workspace", "bump", "1.2")
 
     _assert_rejected(result, "Invalid version argument '1.2'", expected_status=1)
+
+
+def test_publish_help_describes_each_publication_order(
+    entry_point: list[str], tmp_path: Path
+) -> None:
+    """Both entry points describe the batched and interleaved publish orders.
+
+    The command docstring is the only source of the rendered help, so these
+    semantic assertions keep ``publish --help`` aligned with the pipelines in
+    ``publish_pipeline``. Rich wraps the description to the terminal width, so
+    the phrases are matched after normalization rather than as exact lines.
+    """
+    result = _run(entry_point, tmp_path / "workspace", "publish", "--help")
+
+    assert result.returncode == 0, f"publish --help failed: {result.stderr}"
+    assert result.stdout, "publish --help must write its help to stdout"
+    # ``python -m lading.cli`` emits Python's runpy re-import warning because
+    # ``lading`` re-exports ``cli``; it is not a lading diagnostic, so only a
+    # rendered error panel or ANSI escapes would violate the stream contract.
+    assert "╭" not in result.stderr, (
+        f"publish --help must not render an error panel: {result.stderr!r}"
+    )
+    assert "\x1b" not in result.stderr, (
+        f"publish --help must not colour its diagnostics: {result.stderr!r}"
+    )
+
+    help_text = normalize_help_output(result.stdout)
+    expected_phrases = (
+        (
+            "packages every publishable crate, then runs cargo publish --dry-run "
+            "for each crate"
+        ),
+        "packages and publishes each crate in turn before the next crate is packaged",
+        "an earlier crate is uploaded before a later dependant is packaged",
+        "publish.order when present, and the workspace dependency graph otherwise",
+        "no separate registry wait",
+    )
+    missing = [phrase for phrase in expected_phrases if phrase not in help_text]
+    assert not missing, (
+        f"publish --help is missing publication-order phrases: {missing}"
+    )
+    assert "and then executes cargo publish" not in help_text, (
+        "the help must not describe only the batched dry-run pipeline"
+    )
 
 
 def _staging_tree(location: Path) -> Path:
