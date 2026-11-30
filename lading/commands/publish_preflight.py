@@ -2,14 +2,15 @@
 
 ``publish_preflight`` contains the local validation work that runs before the
 publish pipeline packages or uploads crates. It builds the cargo environment,
-checks whether the working tree is clean, runs configured auxiliary build
-commands, and executes cargo check/test commands with the publish pre-flight
-configuration.
+runs configured auxiliary build commands, and executes cargo check/test
+commands with the publish pre-flight configuration.
 
 A caller that has already verified the workspace can suppress the auxiliary
 builds and the cargo check/test pair through
-:mod:`lading.commands.publish_skip`; the working-tree and lockfile guards run
-regardless.
+:mod:`lading.commands.publish_skip`; the lockfile freshness guard still runs.
+The working-tree guard is a separate stage in
+:mod:`lading.commands.publish_worktree`, called by ``publish.run`` before this
+module and independently of the skip.
 
 The publish command calls :func:`_run_preflight_checks` before planning and
 dispatching publication. The function returns ``None`` when every check passes
@@ -25,9 +26,9 @@ Examples
 ```python
 from pathlib import Path
 
-from lading.commands.publish_preflight import _run_preflight_checks
+from lading.commands.publish_preflight import PreflightRequest, _run_preflight_checks
 
-_run_preflight_checks(Path("."), allow_dirty=False, configuration=config)
+_run_preflight_checks(Path("."), PreflightRequest(configuration=config))
 ```
 """
 
@@ -46,6 +47,16 @@ from lading.commands.publish_diagnostics import _append_compiletest_diagnostics
 from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_execution import invoke
 from lading.commands.publish_lockfile_preflight import _validate_lockfile_freshness
+from lading.commands.publish_preflight_arguments import (
+    _apply_compiletest_externs,
+    _build_test_arguments,
+    _CargoPreflightOptions,
+    _compose_preflight_arguments,
+    _preflight_argument_sets,
+)
+from lading.commands.publish_preflight_arguments import (
+    _normalize_test_excludes as _normalize_test_excludes,
+)
 from lading.commands.publish_skip import SkipPreflightDecision, resolve_skip_preflight
 from lading.utils import metrics
 from lading.utils.process import append_detail, command_detail, selected_command_output
@@ -54,24 +65,12 @@ from lading.utils.secret_scope import use_secrets
 
 if typ.TYPE_CHECKING:
     from lading.commands.lockfile_repository import LockfileInspectionRepository
-    from lading.config import CompiletestExtern, LadingConfig, PreflightConfig
+    from lading.config import LadingConfig, PreflightConfig
     from lading.runtime import CommandRunner
     from lading.utils.secret_scope import SecretScope
 
 
 LOGGER = logging.getLogger(__name__)
-
-
-@dc.dataclass(frozen=True, slots=True)
-class _CargoPreflightOptions:
-    """Options controlling how cargo pre-flight commands are invoked."""
-
-    extra_args: cabc.Sequence[str]
-    test_excludes: cabc.Sequence[str] = ()
-    unit_tests_only: bool = False
-    env: cabc.Mapping[str, str] | None = None
-    diagnostics_tail_lines: int | None = None
-    redact: cabc.Callable[[str], str] = str
 
 
 def _build_preflight_environment(
@@ -136,50 +135,12 @@ def _run_aux_build_commands(
             raise PublishPreflightError(message)
 
 
-def _resolve_extern_path(workspace_root: Path, raw_path: str) -> Path:
-    """Return ``raw_path`` resolved relative to ``workspace_root`` when needed."""
-    candidate = Path(raw_path)
-    if not candidate.is_absolute():
-        candidate = workspace_root / candidate
-    return candidate.expanduser().resolve(strict=False)
-
-
-def _apply_compiletest_externs(
-    env: cabc.Mapping[str, str],
-    externs: tuple[CompiletestExtern, ...],
-    *,
-    workspace_root: Path,
-) -> dict[str, str]:
-    """Return ``env`` with compiletest externs appended to ``RUSTFLAGS``."""
-    if not externs:
-        return dict(env)
-    updated = dict(env)
-    flags = " ".join(
-        f"--extern {extern.crate}={_resolve_extern_path(workspace_root, extern.path)}"
-        for extern in externs
-    ).strip()
-    if not flags:
-        return updated
-    previous = updated.get("RUSTFLAGS", "").strip()
-    updated["RUSTFLAGS"] = " ".join(filter(None, (previous, flags)))
-    return updated
-
-
 PREFLIGHT_METRIC = "publish.preflight"
 PREFLIGHT_DURATION_METRIC = "publish.preflight.duration"
 
-# The trailing clause differs with ``allow_dirty`` because the working-tree
-# guard is opt-in (``--forbid-dirty``): claiming it ran when it did not would
-# give a publish log false assurance, which is exactly what this line exists
-# to prevent.
 SKIPPED_BUILD_CHECKS_MESSAGE = (
     "Skipping the publish pre-flight auxiliary builds, cargo check and cargo "
-    "test at the request of %s. %s"
-)
-SKIPPED_WITH_TREE_CHECK = "The working-tree and Cargo.lock freshness checks still ran."
-SKIPPED_WITHOUT_TREE_CHECK = (
-    "The Cargo.lock freshness check still ran; the working-tree check remains "
-    "opt-in through --forbid-dirty."
+    "test at the request of %s. The Cargo.lock freshness check still ran."
 )
 
 
@@ -255,8 +216,6 @@ class PreflightRequest:
 
     Parameters
     ----------
-    allow_dirty:
-        When ``True`` the working-tree cleanliness guard is skipped.
     configuration:
         The active configuration, whose ``[preflight]`` table supplies the
         pre-flight settings.
@@ -277,11 +236,10 @@ class PreflightRequest:
     Examples
     --------
     >>> from lading.config import LadingConfig
-    >>> PreflightRequest(allow_dirty=True, configuration=LadingConfig()).skip is None
+    >>> PreflightRequest(configuration=LadingConfig()).skip is None
     True
     """
 
-    allow_dirty: bool
     configuration: LadingConfig
     runner: CommandRunner | None = None
     clock: cabc.Callable[[], float] = time.perf_counter
@@ -322,10 +280,15 @@ def _run_checks(
     double at its :func:`_validate_lockfile_freshness` seam instead.
 
     ``request.skip`` suppresses the compilation-heavy checks only. The
-    working-tree and lockfile guards are publication-correctness checks worth
-    one ``git status`` and one ``cargo metadata`` call rather than a repeat of
-    a caller's test run, so they always execute; the auxiliary builds exist to
-    support the cargo checks, so they are skipped alongside them.
+    lockfile freshness guard is a publication-correctness check worth one
+    ``cargo metadata`` call rather than a repeat of a caller's test run, so it
+    always executes; the auxiliary builds exist to support the cargo checks,
+    so they are skipped alongside them.
+
+    The ``publish.preflight`` counter and duration observation time this
+    function alone. The working-tree guard is a separate stage that
+    :func:`lading.commands.publish.run` calls before this one, so a slow or
+    failing ``git status`` is excluded from these metrics.
     """
     started_at = request.clock()
     command_runner = request.runner or invoke
@@ -334,11 +297,6 @@ def _run_checks(
     context = _PreflightCommandContext(command_runner, base_env, scope)
     decision = resolve_skip_preflight(request.skip, configured=preflight_config.skip)
     try:
-        _verify_clean_working_tree(
-            workspace_root,
-            allow_dirty=request.allow_dirty,
-            context=context,
-        )
         if decision.skip:
             _validate_lockfile_freshness(
                 workspace_root,
@@ -349,9 +307,6 @@ def _run_checks(
             LOGGER.info(
                 SKIPPED_BUILD_CHECKS_MESSAGE,
                 decision.source.description,
-                SKIPPED_WITHOUT_TREE_CHECK
-                if request.allow_dirty
-                else SKIPPED_WITH_TREE_CHECK,
             )
             return
 
@@ -371,80 +326,6 @@ def _run_checks(
         )
     finally:
         _record_preflight_metrics(decision, request.clock() - started_at)
-
-
-def _compose_preflight_arguments(
-    target_dir: Path, *, include_all_targets: bool
-) -> tuple[str, ...]:
-    """Build the ordered argument tuple shared by pre-flight cargo commands."""
-    arguments = ["--workspace"]
-    if include_all_targets:
-        arguments.append("--all-targets")
-    arguments.append(f"--target-dir={target_dir}")
-    return tuple(arguments)
-
-
-def _preflight_argument_sets(
-    target_dir: Path, *, unit_tests_only: bool
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return argument tuples for cargo check and cargo test pre-flight calls."""
-    check_arguments = _compose_preflight_arguments(target_dir, include_all_targets=True)
-    test_arguments = _compose_preflight_arguments(
-        target_dir, include_all_targets=not unit_tests_only
-    )
-    return check_arguments, test_arguments
-
-
-def _normalize_test_excludes(entries: cabc.Sequence[str]) -> tuple[str, ...]:
-    """Return sorted, deduplicated, trimmed crate names for ``--exclude`` flags."""
-    return tuple(sorted({crate.strip() for crate in entries if crate.strip()}))
-
-
-def _build_test_arguments(
-    base_arguments: list[str], options: _CargoPreflightOptions
-) -> list[str]:
-    """Return cargo test arguments derived from ``options``."""
-    arguments = list(base_arguments)
-    for crate_name in _normalize_test_excludes(options.test_excludes):
-        # Sorted unique values keep cargo invocations deterministic for tests/logging.
-        arguments.extend(("--exclude", crate_name))
-    if options.unit_tests_only:
-        arguments.extend(("--lib", "--bins"))
-    return arguments
-
-
-def _verify_clean_working_tree(
-    workspace_root: Path,
-    *,
-    allow_dirty: bool,
-    context: _PreflightCommandContext,
-) -> None:
-    """Ensure ``workspace_root`` has no uncommitted changes unless allowed."""
-    if allow_dirty:
-        return
-
-    exit_code, stdout, stderr = context.runner(
-        ("git", "status", "--porcelain"),
-        cwd=workspace_root,
-        env=context.env,
-    )
-    if exit_code != 0:
-        detail = selected_command_output(stdout, stderr)
-        base_message = (
-            "Failed to verify workspace state; is this a git repository?"
-            if "not a git repository" in detail.lower()
-            else "Failed to verify workspace state with git status"
-        )
-        message = append_detail(base_message, context.redact(detail).strip())
-        LOGGER.error(message)
-        raise PublishPreflightError(message)
-    if stdout.strip():
-        message = (
-            "Workspace has uncommitted changes; commit or stash them "
-            "before publishing or re-run without --forbid-dirty."
-        )
-        LOGGER.error(message)
-        raise PublishPreflightError(message)
 
 
 def _run_cargo_preflight(
@@ -499,5 +380,4 @@ __all__ = [
     "_compose_preflight_arguments",
     "_run_cargo_preflight",
     "_run_preflight_checks",
-    "_verify_clean_working_tree",
 ]

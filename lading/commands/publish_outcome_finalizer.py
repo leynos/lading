@@ -57,6 +57,8 @@ class PublishOutcomeFinalizer:
     counter_sink : cabc.Callable[..., None]
         Counter recorder, defaulting to
         :func:`lading.utils.metrics.increment_counter`.
+    redact : cabc.Callable[[str], str]
+        Redaction of error text before it enters the generated report.
     report_writer : cabc.Callable[[Path, str], None]
         Atomic file writer, defaulting to
         :func:`lading.commands.publish_sccache_report.write_atomically`.
@@ -77,6 +79,7 @@ class PublishOutcomeFinalizer:
     error: BaseException | None = None
     counter_sink: _CounterSink = metrics.increment_counter
     report_writer: _ReportWriter = write_atomically
+    redact: cabc.Callable[[str], str] = str
     _emitted: bool = dc.field(default=False, init=False)
 
     @property
@@ -108,6 +111,8 @@ class PublishOutcomeFinalizer:
                 live=self.live,
                 error=self.error,
             )
+            if report.error is not None:
+                report = dc.replace(report, error=self.redact(report.error))
             self._log_summary(report)
             self._record_counters(report)
             if self.summary_json is not None:

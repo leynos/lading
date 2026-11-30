@@ -92,7 +92,9 @@ def test_archive_publish_errors_log_the_abort_and_the_outcomes(
 
     messages = caplog.messages
     assert any(
-        message.startswith("Live pipeline: aborted on crate beta — 1/3")
+        message.startswith(
+            "Live pipeline: aborted on crate beta@0.1.0 (registry unknown) — 1/3"
+        )
         for message in messages
     ), "the live pipeline names the crate it aborted on"
     report = next(m for m in messages if m.startswith("Archive checks against"))

@@ -42,6 +42,6 @@ def test_registries_follow_the_publish_key(
     crate = build_workspace_graph(metadata).crates_by_name["crate"]
 
     assert crate.publish is expected_publish, "publish must follow the manifest key"
-    assert crate.registries == expected_registries, (
+    assert crate.publish_registries == (expected_registries or ()), (
         "registries must follow the manifest key"
     )

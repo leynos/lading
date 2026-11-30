@@ -6,7 +6,7 @@ import msgspec
 import pytest
 
 from lading.commands import publish_digests
-from lading.commands.publish_cargo_config import CargoEnvironment
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import ArchiveMismatchError, ExpectedDigestsError
 from lading.commands.publish_plan import plan_publication
 from tests.helpers.publish_digests import (
@@ -119,7 +119,7 @@ def _workspace_limiting_beta_to(
     """Return the rig's workspace with ``beta``'s ``publish`` key set."""
     workspace = rig.workspace()
     crates = tuple(
-        msgspec.structs.replace(crate, registries=registries)
+        msgspec.structs.replace(crate, publish_registries=registries)
         if crate.name == "beta"
         else crate
         for crate in workspace.crates

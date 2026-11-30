@@ -666,14 +666,14 @@ reason = "Independent frozen value objects with different domains: Cargo credent
 members = ["lading/commands/bump_commands.py::_composed_version", "lading/commands/bump_commands.py::_is_rewritable"]
 reason = "The predicate decides whether a value is safe to compose; the composer applies the target version and compares the result. Keeping them separate leaves the safety rule independently testable, and an extraction would merge policy with transformation."
 [[tool.duplication_gate.allow]]
-members = ["lading/commands/publish_failures.py", "lading/commands/bump_pipeline.py"]
-reason = "Type-checking import blocks, each listing the types that module alone needs in the conventional grouped order. The publish failure handlers and the bump pipeline share no behaviour; merging their blocks would create a shared typing module that couples publish and bump, which is the cross-layer coupling these blocks exist to avoid."
-[[tool.duplication_gate.allow]]
 members = ["lading/commands/publish_pipeline.py", "lading/commands/bump_prepare_manifest_rewrites.py"]
 reason = "Type-checking import blocks only: each lists the pathlib, workspace and command types that module alone annotates with, in the conventional grouped order. The publish pipeline and the bump manifest-rewrite preparation share no behaviour; a shared typing module would couple publish and bump, the cross-layer coupling these blocks avoid."
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/bump_prepare_manifest_rewrites.py", "lading/commands/publish_pipeline.py", "lading/commands/publish.py", "lading/commands/publish_archive_check.py", "lading/commands/publish_preflight.py"]
 reason = "The reported ranges contain type-only import blocks. Each module lists the types it annotates, while their logic runs in separate publication, verification, preflight and bump paths. A shared import module would couple these paths without providing a shared operation."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/publish_archive_check.py", "lading/commands/publish_digest_run.py", "lading/commands/publish_result.py"]
+reason = "These ranges contain typing imports for archive verification, digest orchestration and Cargo result classification. Sharing imports would couple the modules without sharing behaviour."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"

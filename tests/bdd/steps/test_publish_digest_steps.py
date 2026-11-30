@@ -23,7 +23,7 @@ import typing as typ
 import pytest
 from pytest_bdd import given, parsers, then, when
 
-from lading.commands.publish_cargo_config import CargoEnvironment
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import PublishPreflightError
 from tests.helpers.publish_digests import (
     CRATE_NAMES,

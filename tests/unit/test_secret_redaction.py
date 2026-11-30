@@ -11,7 +11,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from lading.commands.publish_cargo_config import CargoEnvironment
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import PublishPreflightError
 from lading.runtime import CommandSpawnError
 from lading.runtime.env_redaction import log_subprocess_environment

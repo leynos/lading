@@ -2286,13 +2286,13 @@ choice (`command_runner`, `discovery_runner`), early validation
 (`digest_checks`), post-preflight validation of a fresh locked plan
 (`recheck_plan`), and `refuse_staged_defaults`, which repeats the registry
 check from the staged paths. `publish_cargo_config_files` supplies lazy
-filesystem reads, and `publish_cargo_config.effective_default_registry` selects
-among the resulting values using Cargo's own order (`CARGO_REGISTRY_DEFAULT`,
-then `.cargo/config` or `.cargo/config.toml`, the extensionless file winning,
-from a start directory up through its ancestors, then Cargo home);
-`refuse_alternate_default` applies it to the workspace root and to each
-publishable crate's root before anything is staged. The inputs arrive as
-`PublishOptions.cargo_environment`, a `CargoEnvironment` resolved by
+filesystem reads, and `publish_digest_config.effective_default_registry`
+selects among the resulting values using Cargo's own order
+(`CARGO_REGISTRY_DEFAULT`, then `.cargo/config` or `.cargo/config.toml`, the
+extensionless file winning, from a start directory up through its ancestors,
+then Cargo home); `refuse_alternate_default` applies it to the workspace root
+and to each publishable crate's root before anything is staged. The inputs
+arrive as `PublishOptions.cargo_environment`, a `CargoEnvironment` resolved by
 `lading.cli`. `lading.utils.redaction`, `lading.utils.secret_scope` and
 `redacting_runner` keep exact registry-token values out of what lading shows,
 never out of what it parses. `lading.cli` collects the values from the
@@ -2466,63 +2466,53 @@ line that was never parsed. Resolving an _absent_ flag against
 forwarded to every `cargo package` and `cargo publish` invocation within a
 single `lading publish` run. Its fields are:
 
-| Field                              | Type                      | Default | Purpose                                                                                          |
-| ---------------------------------- | ------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `live`                             | `bool`                    | —       | When `True`, omits `--dry-run` from `cargo publish`.                                             |
-| `allow_dirty`                      | `bool`                    | —       | Passes `--allow-dirty` to both cargo subcommands.                                                |
-| `allow_unpublished_workspace_deps` | `bool`                    | `False` | Dry-run-only override; see `allow_unpublished_workspace_deps` above.                             |
-| `sccache_stats`                    | `bool`                    | `False` | Query sccache around every cargo build and log per-crate cache lines.                            |
-| `sccache_stats_json`               | `Path \| None`            | `None`  | Write the sccache report here; implies `sccache_stats`.                                          |
-| `verifier`                         | `ArchiveVerifier \| None` | `None`  | Set by `--expect-digests`; its presence also adds `--locked --registry crates-io` (`is_locked`). |
+| Field                              | Type                        | Default | Purpose                                                                                 |
+| ---------------------------------- | --------------------------- | ------- | --------------------------------------------------------------------------------------- |
+| `live`                             | `bool`                      | —       | When `True`, omits `--dry-run` from `cargo publish`.                                    |
+| `allow_dirty`                      | `bool`                      | —       | Passes `--allow-dirty` to both cargo subcommands.                                       |
+| `allow_unpublished_workspace_deps` | `bool`                      | `False` | Dry-run-only override; see `allow_unpublished_workspace_deps` above.                    |
+| `sccache_stats`                    | `bool`                      | `False` | Query sccache around every cargo build and log per-crate cache lines.                   |
+| `sccache_stats_json`               | `Path \| None`              | `None`  | Write the sccache report here; implies `sccache_stats`.                                 |
+| `environ`                          | `Mapping[str, str] \| None` | `None`  | Resolve live Cargo credential hints using this environment.                             |
+| `locked`                           | `bool`                      | `False` | Pass `--locked --registry crates-io` to both Cargo subcommands for checked publication. |
+| `verifier`                         | `ArchiveVerifier \| None`   | `None`  | Check package, publish and registry archives when `--expect-digests` is set.            |
+| `redact`                           | `Callable[[str], str]`      | `str`   | Redact diagnostic text at the display boundary during checked publication.              |
 
-The dataclass is an internal implementation detail; callers interact with the
-public `PublishOptions` dataclass, which `run()` converts before dispatching.
+The public `PublishOptions` dataclass is defined in `publish_options` and
+re-exported from `publish`. The command converts it before dispatching.
 
 ### Publication orchestration helpers
 
-`_validate_publication_options(options)` is the first publish-specific guard in
-`run()`. It rejects invalid option combinations before workspace loading or
-staging begins. Today that means `live=True` cannot be combined with
-`allow_unpublished_workspace_deps=True`, because the sibling-dependency
-index-lookup downgrade is only valid for dry-run workflows.
+`publish_options.validate_publication_options` checks the flags before
+workspace planning or staging. It requires caller-resolved Cargo settings for
+`--expect-digests` and restricts the sibling-dependency downgrade to dry runs.
 
-`_stage_and_dispatch(plan, configuration, *, options, runner)` owns the staged
-half of `run()`. It opens `publish_staging.staged_workspace` with the configured
-`stage_exclude`, applies the strip-patch strategy, builds the
-`_PublishExecutionOptions` from `PublishOptions`, dispatches
-`publish_pipeline._dispatch_publication`, and returns a `_StagedPublication`
-carrying the formatted plan message, the `PublishPreparation`, and the
-`retained` flag. `retained` is read after the staging block exits, because
-removal happens on exit; `run()` formats the preparation summary from those
-values. The helper exists so `run()` stays below CodeScene's Large Method
-threshold after the worktree guard was added.
+`_prepare_publication` checks the working tree, validates the digest plan when
+requested, checks live credentials, and runs pre-flight. A checked run
+rediscovers the workspace after pre-flight and validates the final plan against
+the expectations. The run checks the working tree before staging when the
+chosen policy requires a clean checkout.
 
-`_execute_live_publication_pipeline(plan, preparation, *, options, runner)` is
-the live-mode dispatcher. It walks `PublishPlan.publishable` in order and runs
-`cargo package` followed by `cargo publish` for each crate before advancing to
-the next crate. It logs per-crate progress, records completed crates for abort
-diagnostics, and normalizes staging/preparation failures into
-`PublishPreflightError` so callers receive the same publish command error
-boundary.
+`_stage_and_dispatch` opens the staged workspace, strips configured patches and
+checks registry selection from the staged crate directories. It gives the run's
+outcome ledger to `publish_pipeline._dispatch_publication` and renders the
+staging and archive summaries after cleanup.
 
-`_handle_publish_result(crate, result, *, state, crate_root)` owns the result
-classification for a completed `cargo publish` command. `result` is the
-`_TimedCargoResult` from `_run_timed_cargo` (exit code, captured streams,
-elapsed seconds) and `state` is the `_PublicationPipelineState` supplying the
-plan, the execution options, and the crate's `n/total` position. `crate_root`
-is the staged crate directory the invocation ran in; it is the base a relative
-`CARGO_HOME` resolves against in the missing-token hint. It logs success with
-the position and elapsed time, skips already-published crate versions, adapts
-crates.io index lookup failures through `parse_index_lookup_failure()` before
-delegating to `_handle_index_missing_version`, and raises `PublishError` for
-all other non-zero publish exits after formatting the cargo failure message.
+The live pipeline runs packaging and publication for each crate in plan order.
+When an archive already served by crates.io matches the expectation, the
+package phase records a skip and the publish phase carries that decision
+forward. The dry-run pipeline packages all plan entries before its publication
+phase. Both pipelines record explicit per-crate outcomes.
 
-`_CargoPreflightOptions` lives in `publish_preflight.py` and carries the
-per-invocation settings for cargo pre-flight commands: extra cargo arguments,
-test exclusions, unit-test-only narrowing, environment overrides, and optional
-stderr-tail diagnostics. `_run_preflight_checks` builds these option objects for
-`cargo check` and `cargo test` so command construction stays explicit and
-testable.
+`publish_result` classifies Cargo results from the timed invocation and the
+crate's plan context. It applies the dry-run index override and adds missing
+credential hints for live Cargo errors. A relative `CARGO_HOME` in a hint
+resolves against the staged crate directory.
+
+`publish_preflight_arguments` builds the Cargo arguments and compiletest
+environment for pre-flight. Its `_CargoPreflightOptions` carries extra Cargo
+arguments, test exclusions, unit-test-only narrowing, environment overrides,
+stderr-tail limits and the checked diagnostic redactor.
 
 Design review (issue #72): `_dispatch_publication` and
 `_PublicationPipelineState` were assessed after contradictory static-analysis
@@ -2794,8 +2784,8 @@ Defined metrics:
 | `publish.sccache.query`          | `outcome`                     | One increment per sccache statistics query while instrumentation is on (`--sccache-stats`, or a `--sccache-stats-json` path, which implies it); `outcome` is `success` or `failure` (issue [#252](https://github.com/leynos/lading/issues/252)).            |
 | `publish.staging`                | `outcome`                     | One increment per `_recorded_stage` attempt; `outcome` is `success`, `rejected` when the exclusions cannot be used, `inspection_failed` when the workspace cannot be read to check them, or `failed` for any other error.                                   |
 | `publish.staging.duration`       | (none)                        | Duration observation around each `_recorded_stage` attempt, from exclusion validation to a finished copy, successful or not.                                                                                                                                |
-| `publish.archive_check`          | `outcome`                     | `ArchiveVerifier` decides an archive outcome under `--expect-digests`; `outcome` is `verified`, `already_published`, `conflict`, `mismatch`, `unverified`, or `unavailable` (issue #419).                                                        |
-| `publish.archive_fetch`          | `result`                      | One increment per crates.io archive download attempt under `--expect-digests` (`publish_registry_telemetry.FetchTelemetry`); `result` is `succeeded`, `not_published`, `retried`, or `unavailable`, never a URL or error text.                   |
+| `publish.archive_check`          | `outcome`                     | `ArchiveVerifier` decides an archive outcome under `--expect-digests`; `outcome` is `verified`, `already_published`, `conflict`, `mismatch`, `unverified`, or `unavailable` (issue #419).                                                                   |
+| `publish.archive_fetch`          | `result`                      | One increment per crates.io archive download attempt under `--expect-digests` (`publish_registry_telemetry.FetchTelemetry`); `result` is `succeeded`, `not_published`, `retried`, or `unavailable`, never a URL or error text.                              |
 
 Duration metrics aggregate a count and total seconds per label set via
 `observe_duration` / `duration_stats` and appear in the exit summary with

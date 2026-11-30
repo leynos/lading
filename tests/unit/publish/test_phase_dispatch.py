@@ -106,7 +106,7 @@ def test_publish_skips_only_the_crate_with_an_explicit_skip_decision(
     publish_pipeline._publish_crates(
         state,
         runner=runner,
-        decisions={first.name: publish_pipeline.PublishedDecision.SKIP},
+        decisions={first.name: publish_pipeline.PhaseResult.ALREADY_PUBLISHED},
     )
 
     assert [cwd for _, cwd in runner.calls] == [

@@ -8,9 +8,9 @@ are printed once, unwrapped and without colour. Existing flags and
 `[[bump.manifest_rewrites]]` allowlist, `publish.stage_exclude`, the
 `lading bump --diff` flag (which requires `--dry-run` and is described below),
 and the opt-in publish `--expect-digests` flag. The release also adds Python
-modules and per-crate publish outcome reporting.
-`publish.stage_exclude` changes what a staged publish tree contains and
-therefore which files `cargo package` may publish. On the published Python
+modules and per-crate publish outcome reporting. `publish.stage_exclude`
+changes what a staged publish tree contains and therefore which files
+`cargo package` may publish. On the published Python
 surface, `staged_workspace` and `prepare_workspace` gain a keyword-only
 `stage_exclude` parameter that defaults to `(".git",)`, so programmatic staging
 no longer copies `.git` unless the caller passes `stage_exclude=()`. An

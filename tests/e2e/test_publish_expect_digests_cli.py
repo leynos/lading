@@ -235,7 +235,9 @@ def test_invalid_expectations_fail_before_anything_runs(
     """Each refusal that needs no network stops the real process early."""
     rig.digests.write_text(digests, encoding="utf-8")
 
-    result = rig.run("--live", "--expect-digests", str(rig.digests), env=env)
+    result = rig.run(
+        "--live", "--no-forbid-dirty", "--expect-digests", str(rig.digests), env=env
+    )
 
     _assert_nothing_ran(rig, result)
     assert expected in result.stderr, f"the diagnostic must say why: {result.stderr}"
@@ -273,7 +275,13 @@ def test_an_identical_published_archive_is_skipped_in_a_live_run(
             _digest_line("alpha") + _digest_line("beta"), encoding="utf-8"
         )
 
-        result = rig.run("--live", "--expect-digests", str(rig.digests))
+        result = rig.run(
+            "--live",
+            "--no-forbid-dirty",
+            "--expect-digests",
+            str(rig.digests),
+            env={"CARGO_REGISTRY_TOKEN": "fixture-registry-credential"},
+        )
 
     assert result.returncode == 0, f"the run must succeed: {result.stderr}"
     assert "alpha 0.1.0: already published and identical" in result.stdout, (

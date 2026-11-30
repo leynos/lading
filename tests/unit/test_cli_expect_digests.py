@@ -13,7 +13,7 @@ from lading.cli_options import PublishFlags
 from lading.commands import publish as publish_command
 
 if typ.TYPE_CHECKING:
-    from lading.commands.publish_cargo_config import CargoEnvironment
+    from lading.commands.publish_digest_config import CargoEnvironment
     from lading.workspace import WorkspaceCrate, WorkspaceGraph
 
 

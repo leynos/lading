@@ -13,7 +13,7 @@ from lading.commands import (
     publish_digest_run,
     publish_execution,
 )
-from lading.commands.publish_cargo_config import CargoEnvironment
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_preflight import _PreflightCommandContext
 from lading.runtime import subprocess_runner
 from lading.runtime.credentials import credential_file_tokens

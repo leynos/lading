@@ -1,121 +1,229 @@
-r"""Find the registry Cargo will publish to by default.
+"""Merge Cargo configuration and predict the credential source Cargo uses.
 
-``lading publish --expect-digests`` can only compare against crates.io, so it
-must refuse a run whose effective default registry is anything else. Cargo
-decides that default from its environment and configuration files; this module
-follows the documented order so the refusal comes before anything is staged,
-rather than leaving ``--registry crates-io`` to override the configuration
-silently:
+This is the policy half of the Cargo credential reader. It merges the layers
+that :mod:`lading.commands.publish_cargo_files` discovers, resolves the
+default registry and provider chain, and answers whether an environment
+variable, a credentials file, or a configuration file holds a token.
 
-1. the ``CARGO_REGISTRY_DEFAULT`` environment variable;
-2. ``.cargo/config`` or ``.cargo/config.toml`` in the directory Cargo runs in,
-   then in each ancestor, nearest first. When a directory has both, Cargo uses
-   only the extensionless ``config`` (checked against Cargo 1.100, which also
-   warns about it), so this does too;
-3. ``config.toml`` (or ``config``) in the Cargo home directory.
+The module never retains a token value. Every query returns a boolean or a
+provider identifier, so callers cannot log or retain a secret. The documented
+Cargo rules reproduced here are:
 
-Publication runs from each crate's own directory, so the search starts from each
-publishable crate's root as well as the workspace root: a member's own
-``.cargo/config.toml`` can set a default.
+- Environment variables override configuration files.
+- Deeper configuration directories take precedence; the Cargo home is the
+  lowest priority. Arrays join in increasing precedence order.
+- ``CARGO_REGISTRY_DEFAULT`` outranks ``registry.default``.
 
-The environment value, the Cargo home and the registry token values are carried
-in a :class:`CargoEnvironment` that the command-line entry point resolves once.
-A filesystem adapter reads configuration defaults from the supplied paths.
-The selection policy works on those values in precedence order.
+Provider precedence and alias resolution live in
+:mod:`lading.commands.publish_cargo_providers`.
 
 Examples
 --------
->>> effective_default_registry(None, (None, "internal", "crates-io"))
-'internal'
+```python
+from pathlib import Path
+
+from lading.commands.publish_cargo_config import discover_cargo_configuration
+
+configuration = discover_cargo_configuration(Path("."), Path.home() / ".cargo")
+configuration.default_registry is None
+```
 """
 
 import collections.abc as cabc
 import dataclasses as dc
-import typing as typ
+from pathlib import Path
 
-from lading.commands.publish_errors import ExpectedDigestsError
-
-if typ.TYPE_CHECKING:
-    from pathlib import Path
-
-    from lading.runtime.redacting_runner import CargoCredentialHomes
+from lading.commands.publish_cargo_files import (
+    CargoConfigLayer,
+    ConfigurationSearch,
+    CredentialFile,
+    ProviderSpec,
+    read_configuration_layers,
+)
+from lading.commands.publish_cargo_providers import (
+    BUILT_IN_PROVIDERS as BUILT_IN_PROVIDERS,
+)
+from lading.commands.publish_cargo_providers import (
+    CARGO_PLAINTEXT_PROVIDER as CARGO_PLAINTEXT_PROVIDER,
+)
+from lading.commands.publish_cargo_providers import (
+    CRATES_IO_REGISTRY as CRATES_IO_REGISTRY,
+)
+from lading.commands.publish_cargo_providers import (
+    DEFAULT_REGISTRY as DEFAULT_REGISTRY,
+)
+from lading.commands.publish_cargo_providers import (
+    credential_alias_variable as credential_alias_variable,
+)
+from lading.commands.publish_cargo_providers import (
+    provider_identifier as provider_identifier,
+)
+from lading.commands.publish_cargo_providers import (
+    registry_provider_variable as registry_provider_variable,
+)
+from lading.commands.publish_cargo_providers import (
+    registry_token_variable as registry_token_variable,
+)
+from lading.commands.publish_cargo_providers import (
+    resolve_provider_chain as resolve_provider_chain,
+)
 
 
 @dc.dataclass(frozen=True, slots=True)
-class CargoEnvironment:
-    """The Cargo environment a digest-checked publish was resolved against.
-
-    Resolved by the caller (the command-line entry point reads the process
-    environment and Cargo home) so that lading's own modules never read ambient
-    state. A caller using ``--expect-digests`` must supply one: ``None`` means
-    "not resolved", which is different from a resolved environment that names no
-    alternate default.
+class CargoConfiguration:
+    """The merged credential-relevant Cargo configuration.
 
     Attributes
     ----------
+    layers : tuple[CargoConfigLayer, ...]
+        Parsed files in increasing precedence order: the Cargo home first, the
+        outermost ancestor next, and the workspace root last.
     default_registry : str | None
-        The value of ``CARGO_REGISTRY_DEFAULT``, or ``None`` when unset.
-    cargo_home : Path | None
-        Cargo's home directory, or ``None`` when it has none to search.
-    secrets : tuple[str, ...]
-        Registry credential values to hide from subprocess output.
-    credential_homes : CargoCredentialHomes | None
-        Credential lookup rules for commands with their own environments.
+        Effective ``registry.default`` before environment overrides.
+    global_providers : tuple[ProviderSpec, ...] | None
+        Merged ``registry.global-credential-providers``; ``None`` when no layer
+        configured the key.
+    crates_io_provider : ProviderSpec | None
+        Effective ``registry.credential-provider``.
+    registry_providers : cabc.Mapping[str, ProviderSpec]
+        Effective per-registry credential providers.
+    crates_io_token_present : bool
+        Whether any layer configured a non-empty ``registry.token``.
+    registry_tokens : frozenset[str]
+        Registry names for which any layer configured a non-empty token.
+    credential_aliases : cabc.Mapping[str, ProviderSpec]
+        Effective credential provider aliases.
+    registry_indexes : cabc.Mapping[str, str]
+        Effective ``registries.<name>.index`` URL per registry. Cargo resolves
+        a registry's credential name by this URL.
     """
 
+    layers: tuple[CargoConfigLayer, ...]
     default_registry: str | None
-    cargo_home: Path | None
-    secrets: tuple[str, ...] = dc.field(default=(), repr=False)
-    credential_homes: CargoCredentialHomes | None = None
+    global_providers: tuple[ProviderSpec, ...] | None
+    crates_io_provider: ProviderSpec | None
+    registry_providers: cabc.Mapping[str, ProviderSpec]
+    crates_io_token_present: bool
+    registry_tokens: frozenset[str]
+    credential_aliases: cabc.Mapping[str, ProviderSpec]
+    registry_indexes: cabc.Mapping[str, str]
 
 
-def effective_default_registry(
-    env_default: str | None, configured: cabc.Iterable[str | None]
-) -> str | None:
-    """Select the environment default or the first non-empty configured default.
-
-    Returns
-    -------
-    str | None
-        The selected registry, or ``None`` to use Cargo's default.
-
-    Examples
-    --------
-    >>> effective_default_registry(None, (None, "local", "fallback"))
-    'local'
-    >>> effective_default_registry("crates-io", ("local",))
-    'crates-io'
-    """
-    return env_default or next(filter(None, configured), None)
-
-
-@dc.dataclass(frozen=True, slots=True)
-class RegistryDefault:
-    """The resolved registry and location label for one Cargo invocation."""
-
-    location: str
-    registry: str | None
-
-
-def refuse_alternate_default_at(defaults: cabc.Iterable[RegistryDefault]) -> None:
-    """Refuse the first resolved default that names another registry.
+def discover_cargo_configuration(
+    workspace_root: Path,
+    cargo_home: Path,
+    *,
+    options: ConfigurationSearch | None = None,
+) -> CargoConfiguration:
+    """Return the merged Cargo configuration one publish would read.
 
     Parameters
     ----------
-    defaults : Iterable[RegistryDefault]
-        Resolved registry names and their location labels.
+    workspace_root : Path
+        Root directory of the workspace being published.
+    cargo_home : Path
+        Effective Cargo home directory.
+    options : ConfigurationSearch | None, optional
+        The staged context: the publishable crate's directory, the staging
+        parent, and the staging exclusion patterns.
 
-    Raises
-    ------
-    ExpectedDigestsError
-        If a supplied default names an unsupported registry.
+    Returns
+    -------
+    CargoConfiguration
+        Merged credential-relevant settings in Cargo's precedence order.
     """
-    for default in defaults:
-        if default.registry not in {None, "", "crates-io"}:
-            message = (
-                "--expect-digests supports crates.io only, but the default "
-                f"registry for {default.location} is {default.registry!r}. Remove the "
-                "`[registry] default` setting or CARGO_REGISTRY_DEFAULT, or drop "
-                "`--expect-digests`"
-            )
-            raise ExpectedDigestsError(message)
+    return _merge_layers(
+        read_configuration_layers(workspace_root, cargo_home, options=options)
+    )
+
+
+def effective_default_registry(
+    configuration: CargoConfiguration, environ: cabc.Mapping[str, str]
+) -> str:
+    """Return the registry Cargo selects when no ``--registry`` is passed.
+
+    Parameters
+    ----------
+    configuration : CargoConfiguration
+        Merged Cargo configuration.
+    environ : cabc.Mapping[str, str]
+        Environment Cargo commands will inherit.
+
+    Returns
+    -------
+    str
+        ``CARGO_REGISTRY_DEFAULT`` when set, then ``registry.default``, then
+        ``crates-io``.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> configuration = discover_cargo_configuration(
+    ...     Path("/nonexistent/workspace"), Path("/nonexistent/cargo-home")
+    ... )
+    >>> effective_default_registry(
+    ...     configuration, {"CARGO_REGISTRY_DEFAULT": "internal"}
+    ... )
+    'internal'
+    """
+    override = environ.get("CARGO_REGISTRY_DEFAULT")
+    if override:
+        return override
+    return configuration.default_registry or DEFAULT_REGISTRY
+
+
+def _merge_layers(layers: tuple[CargoConfigLayer, ...]) -> CargoConfiguration:
+    """Merge configuration layers in increasing precedence order."""
+    default_registry: str | None = None
+    global_providers: tuple[ProviderSpec, ...] | None = None
+    crates_io_provider: ProviderSpec | None = None
+    crates_io_token = False
+    providers: dict[str, ProviderSpec] = {}
+    aliases: dict[str, ProviderSpec] = {}
+    indexes: dict[str, str] = {}
+    tokens: set[str] = set()
+    for layer in layers:
+        default_registry = _prefer(layer.default_registry, default_registry)
+        crates_io_provider = _prefer(layer.crates_io_provider, crates_io_provider)
+        if layer.global_providers is not None:
+            previous = global_providers or ()
+            global_providers = (*previous, *layer.global_providers)
+        providers.update(layer.registry_providers)
+        aliases.update(layer.credential_aliases)
+        indexes.update(layer.registry_indexes)
+        tokens.update(layer.registry_tokens)
+        crates_io_token = crates_io_token or layer.crates_io_token_present
+    return CargoConfiguration(
+        layers=layers,
+        default_registry=default_registry,
+        global_providers=global_providers or None,
+        crates_io_provider=crates_io_provider,
+        registry_providers=providers,
+        crates_io_token_present=crates_io_token,
+        registry_tokens=frozenset(tokens),
+        credential_aliases=aliases,
+        registry_indexes=indexes,
+    )
+
+
+def _prefer[T](candidate: T | None, current: T | None) -> T | None:
+    """Return ``candidate`` when set, otherwise ``current``."""
+    return current if candidate is None else candidate
+
+
+__all__ = [
+    "BUILT_IN_PROVIDERS",
+    "CARGO_PLAINTEXT_PROVIDER",
+    "CRATES_IO_REGISTRY",
+    "DEFAULT_REGISTRY",
+    "CargoConfigLayer",
+    "CargoConfiguration",
+    "CredentialFile",
+    "credential_alias_variable",
+    "discover_cargo_configuration",
+    "effective_default_registry",
+    "provider_identifier",
+    "registry_provider_variable",
+    "registry_token_variable",
+    "resolve_provider_chain",
+]

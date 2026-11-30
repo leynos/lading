@@ -7,7 +7,7 @@ import pytest
 
 from lading import config as config_module
 from lading.commands import publish
-from lading.commands.publish_cargo_config import CargoEnvironment
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import ExpectedDigestsError
 from lading.utils.redaction import redact_text
 from tests.helpers.publish_digests import PublishRig

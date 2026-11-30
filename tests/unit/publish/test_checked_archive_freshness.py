@@ -5,7 +5,7 @@ import pytest
 
 from lading import config
 from lading.commands import publish, publish_preflight
-from lading.commands.publish_cargo_config import CargoEnvironment
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import ArchiveUnavailableError, ExpectedDigestsError
 from tests.helpers.publish_digests import PLAIN_ARCHIVE, PublishRig
 

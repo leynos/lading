@@ -14,7 +14,7 @@ import functools
 import typing as typ
 
 from lading.commands import (
-    publish_cargo_config,
+    publish_digest_config,
     publish_digest_files,
     publish_digests,
     publish_execution,
@@ -25,6 +25,7 @@ from lading.commands.publish_execution import redacting_invoke
 from lading.commands.publish_registry import fetch_crates_io_digest
 from lading.commands.publish_registry_telemetry import FetchTelemetry
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
+from lading.commands.publish_staging_types import format_preparation_summary
 from lading.runtime.redacting_runner import redacting_runner
 from lading.utils.secret_scope import SecretScope, use_secrets
 
@@ -33,6 +34,7 @@ if typ.TYPE_CHECKING:
 
     from lading.commands.publish import PublishOptions
     from lading.commands.publish_plan import PublishPlan
+    from lading.commands.publish_staging import StagedWorkspace
     from lading.runtime import CommandRunner
 
 
@@ -62,12 +64,12 @@ def discovery_runner(
 
 def registry_defaults_at(
     starts: cabc.Iterable[tuple[str, pathlib.Path]],
-    environment: publish_cargo_config.CargoEnvironment,
+    environment: publish_digest_config.CargoEnvironment,
     *,
     read: cabc.Callable[
         [pathlib.Path, pathlib.Path | None], cabc.Iterable[str | None]
     ] = configured_registry_defaults,
-) -> cabc.Iterator[publish_cargo_config.RegistryDefault]:
+) -> cabc.Iterator[publish_digest_config.RegistryDefault]:
     """Resolve registry inputs for the policy through the supplied adapter.
 
     Yields
@@ -79,10 +81,10 @@ def registry_defaults_at(
         configured = (
             () if environment.default_registry else read(start, environment.cargo_home)
         )
-        default = publish_cargo_config.effective_default_registry(
+        default = publish_digest_config.effective_default_registry(
             environment.default_registry, configured
         )
-        yield publish_cargo_config.RegistryDefault(label, default)
+        yield publish_digest_config.RegistryDefault(label, default)
 
 
 def refuse_staged_defaults(
@@ -105,7 +107,7 @@ def refuse_staged_defaults(
         )
         for crate in plan.publishable
     ]
-    publish_cargo_config.refuse_alternate_default_at(
+    publish_digest_config.refuse_alternate_default_at(
         registry_defaults_at(starts, options.cargo_environment)
     )
 
@@ -179,7 +181,7 @@ def recheck_plan(
         starts += [
             (f"crate {crate.name}", crate.root_path) for crate in plan.publishable
         ]
-        publish_cargo_config.refuse_alternate_default_at(
+        publish_digest_config.refuse_alternate_default_at(
             registry_defaults_at(starts, options.cargo_environment)
         )
     publish_digests.validate_against_plan(expected, plan)
@@ -233,3 +235,25 @@ def archive_summary(verifier: ArchiveVerifier) -> tuple[str, ...]:
         for decided in verifier.outcomes
     )
     return (header, *lines)
+
+
+def render_summary(
+    plan_message: str,
+    staged: StagedWorkspace,
+    verifier: ArchiveVerifier | None,
+) -> str:
+    """Join the plan, staging fate, and archive checks into the run summary.
+
+    Called after the staging block ends, not inside it: the removal happens as
+    the block exits and can fail, so asking about it from within would report
+    a tree as gone whenever `shutil.rmtree` raised.
+
+    Returns
+    -------
+    str
+        The plan, then the staging summary, then any archive-check lines.
+    """
+    lines = format_preparation_summary(staged.preparation, retained=staged.retained)
+    if verifier is not None:
+        lines = (*lines, "", *archive_summary(verifier))
+    return f"{plan_message}\n\n" + "\n".join(lines)

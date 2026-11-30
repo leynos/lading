@@ -10,9 +10,9 @@ from cyclopts import CycloptsError
 from lading import cli_entrypoint
 from lading.commands.cargo_output_adapter import CargoSubprocessResult
 from lading.commands.lockfile import validate_lockfile_freshness
-from lading.commands.publish_cargo_config import CargoEnvironment
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import ArchiveUnavailableError
-from lading.commands.publish_index_check import _format_cargo_failure_message
+from lading.commands.publish_failure_message import format_cargo_failure_detail
 from lading.commands.publish_preflight import _build_cargo_error_message
 from lading.commands.publish_sccache_stats import SccacheQueryError
 from lading.commands.publish_target_dir import CargoTargetLocator
@@ -67,7 +67,7 @@ def test_formatting_preserves_whitespace_until_the_display_value_is_replaced(
             )
         case "package":
             error = RuntimeError(
-                _format_cargo_failure_message(
+                format_cargo_failure_detail(
                     "package",
                     "example",
                     CargoSubprocessResult(1, "", _DISPLAY_MARKER),

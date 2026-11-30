@@ -28,9 +28,9 @@ import pytest
 from lading.commands import (
     publish,
     publish_execution,
-    publish_failures,
     publish_pipeline,
     publish_plan,
+    publish_result,
     publish_staging,
 )
 from lading.commands.cargo_output_adapter import (
@@ -162,7 +162,7 @@ def _handle_index_missing_version_message(
     )
 
     with pytest.raises(publish.PublishPreflightError) as excinfo:
-        publish_failures._handle_index_missing_version(
+        publish_result.handle_index_missing_version(
             failure,
             plan=plan,
             options=publish_pipeline._PublishExecutionOptions(
@@ -246,7 +246,7 @@ def test_index_missing_in_plan_downgrade_snapshot(
     )
 
     # Must not raise - the success/downgrade path returns without raising.
-    publish_failures._handle_index_missing_version(
+    publish_result.handle_index_missing_version(
         failure,
         plan=plan,
         options=publish_pipeline._PublishExecutionOptions(
@@ -423,7 +423,6 @@ def test_already_published_warning_snapshot(
     publish_pipeline._handle_publish_result(
         beta,
         publish_execution._TimedCargoResult(101, "", stderr_marker, 0.0),
-        previous=None,
         state=publish_pipeline._PublicationPipelineState(
             plan,
             publish_staging.PublishPreparation(staging_root=workspace_root),

@@ -21,9 +21,9 @@ import pytest
 
 from lading.commands import (
     publish,
-    publish_failures,
     publish_pipeline,
     publish_plan,
+    publish_result,
     publish_staging,
 )
 from lading.commands.cargo_output_adapter import CargoIndexLookupFailure
@@ -141,7 +141,7 @@ def test_missing_dep_in_plan_allows_cargo_name_normalization(
         missing_dependency_name="alpha_crate",
     )
 
-    publish_failures._handle_index_missing_version(
+    publish_result.handle_index_missing_version(
         failure,
         plan=plan,
         options=publish_pipeline._PublishExecutionOptions(

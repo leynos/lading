@@ -6,13 +6,13 @@ from pathlib import Path
 import pytest
 
 from lading.commands import publish
-from lading.commands.publish_cargo_config import (
+from lading.commands.publish_cargo_config_files import configured_registry_defaults
+from lading.commands.publish_digest_config import (
     CargoEnvironment,
     RegistryDefault,
     effective_default_registry,
     refuse_alternate_default_at,
 )
-from lading.commands.publish_cargo_config_files import configured_registry_defaults
 from lading.commands.publish_digest_run import registry_defaults_at
 from lading.commands.publish_errors import ExpectedDigestsError
 
@@ -215,6 +215,7 @@ def test_alternate_default_only_above_the_staging_root_is_refused_after_staging(
     """Cargo runs from the staged paths, so configuration above them counts."""
     staging_parent = tmp_path_factory.mktemp("staging-parent")
     _write_config(staging_parent, _default("internal"))
+    monkeypatch.setenv("CARGO_REGISTRIES_INTERNAL_TOKEN", "fixture-registry-credential")
 
     with pytest.raises(ExpectedDigestsError, match=r"staged.*'internal'"):
         digest_rig.run(

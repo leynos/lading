@@ -22,7 +22,7 @@ from pathlib import Path
 
 from lading import config as config_module
 from lading.commands import publish, publish_preflight
-from lading.commands.publish_cargo_config import CargoEnvironment
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.workspace import WorkspaceCrate, WorkspaceDependency, WorkspaceGraph
 
 if typ.TYPE_CHECKING:
@@ -328,6 +328,8 @@ class PublishRig:
                 None, self.root.parent / "no-cargo-home"
             )
         options = dc.replace(wired, **overrides)
+        if options.live:
+            monkeypatch.setenv("CARGO_REGISTRY_TOKEN", "fixture-registry-credential")
         workspace = self.workspace()
         monkeypatch.setattr(
             "lading.workspace.load_workspace", lambda *_a, **_k: workspace

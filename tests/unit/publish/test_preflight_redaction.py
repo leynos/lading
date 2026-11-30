@@ -40,7 +40,7 @@ def _request(
         return (1, "", "boom") if command[0] == "make" else (0, "", "")
 
     return publish_preflight.PreflightRequest(
-        allow_dirty=True, configuration=configuration, runner=runner, secrets=secrets
+        configuration=configuration, runner=runner, secrets=secrets
     )
 
 

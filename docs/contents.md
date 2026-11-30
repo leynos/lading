@@ -94,9 +94,9 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   checks, component-wise confinement, read-only `--no-deps` discovery, and
   prepare-then-commit.
 - [ADR-013: Verify archives against caller-supplied digests before
-  upload][adr-013-digests] - accepted design for `lading publish --expect-digests`:
-  validation before staging, three comparison points, locked builds, and the
-  crates.io-only scope.
+  upload][adr-013-digests] - accepted design for
+  `lading publish --expect-digests`: validation before staging, three
+  comparison points, locked builds, and the crates.io-only scope.
 
 - [ADR-013: Check live publish registry credentials before the
   pre-flight][adr-013] - accepted policy for the pure credential resolver,

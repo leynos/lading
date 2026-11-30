@@ -253,9 +253,9 @@ def require_crates_io_crates(plan: PublishPlan) -> None:
         Naming each such crate and the registries its manifest allows.
     """
     elsewhere = [
-        f"{crate.name} (publish = {list(crate.registries)})"
+        f"{crate.name} (publish = {list(crate.publish_registries)})"
         for crate in plan.publishable
-        if crate.registries is not None and _CRATES_IO not in crate.registries
+        if crate.publish_registries and _CRATES_IO not in crate.publish_registries
     ]
     if elsewhere:
         message = (

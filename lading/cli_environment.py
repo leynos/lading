@@ -3,7 +3,7 @@
 The entry point is the composition root: it is the one place that reads the
 ambient environment and hands the result inward. For ``lading publish
 --expect-digests`` that result is a
-:class:`~lading.commands.publish_cargo_config.CargoEnvironment` (default
+:class:`~lading.commands.publish_digest_config.CargoEnvironment` (default
 registry, Cargo home, registry token values) and, for the duration of the
 command, a scope that hides those token values from everything lading prints.
 """
@@ -14,7 +14,7 @@ import sys
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 
-from lading.commands.publish_cargo_config import CargoEnvironment
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.runtime.credentials import credential_file_tokens
 from lading.runtime.redacting_runner import (
     CargoCredentialHomes,

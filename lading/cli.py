@@ -108,7 +108,7 @@ from .workspace import (
 from .workspace import metadata as metadata_module
 
 if typ.TYPE_CHECKING:
-    from .commands.publish_cargo_config import CargoEnvironment
+    from .commands.publish_digest_config import CargoEnvironment
     from .runtime import CommandRunner
     from .utils.secret_scope import SecretScope
 
