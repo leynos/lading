@@ -90,8 +90,8 @@ The ExecPlan file is excluded from every size count below.
   this ExecPlan; the authorized plan actually required about 130, as recorded
   in D8.
 - Interface: a public API change beyond `DocumentationConfig` gaining
-  `command_languages` and the new module-level function would require
-  escalation.
+  `command_languages`, the new module-level function, and the scanner signature
+  decision recorded in D19 would require escalation.
 - Dependencies: any new dependency would require escalation.
 - Iterations: three failed fix attempts on one milestone require escalation.
 - Ambiguity: if the users' guide and the implementation disagree about a
@@ -164,6 +164,9 @@ exists for this area.
 - [x] (2026-11-30 11:00Z) Compatibility repair: trailing-blank-line
   preservation is command-pass-only, so the TOML pass remains byte-identical
   for existing configurations.
+- [x] (2026-11-30 11:20Z) Interface decision: accept the removal of the unused
+  `language` parameter from the exported `render_fence` helper; D19 records the
+  pre-1.0 scope, the lack of external callers, and the updated in-repo caller.
 - [ ] Final gates, reassessment, ready transition, and merge.
 
 ## Surprises & discoveries
@@ -333,6 +336,15 @@ exists for this area.
   base behaviour while the command pass opts into lossless blank-line
   preservation. The TOML regression test now pins the base behaviour.
   Date/Author: 2026-11-30, assessment compatibility response.
+- D19. Decision: accept the removal of the unused `language` parameter from
+  `render_fence` rather than add a compatibility shim. Rationale: the package
+  is pre-1.0 (`0.4.0b1`), the helper is an internal scanner surface exported
+  for tests, `language` was unused, no external callers are evidenced, and the
+  only in-repo caller was updated in the same change. The replacement
+  `replace_markdown_fences` parameter is keyword-only with a default, so
+  existing calls keep working. The ExecPlan tolerances and interfaces record
+  the accepted exception. Date/Author: 2026-11-30, interface assessment
+  response.
 - D15. Decision: flush a pending continued word at end of input, do not join a
   control or redirection operator to that word, and use the redirection-aware
   value lookup for ordinary value-taking options. Rationale: the last CLI
@@ -667,7 +679,7 @@ failed milestone can be reverted without disturbing the others.
   snapshot test passed.
 - Milestone 2: `make test` reported 2,149 passed and 29 skipped after the
   CodeRabbit hardening.
-- Final local gates at code head `e38326f1`: `make check-fmt`, `make lint`
+- Final local gates at code head `32a643a8`: `make check-fmt`, `make lint`
   (including Ruff, Interrogate, Pylint, df12-pylint, ambrleaks, Skylos, and
   duplication), `make typecheck`, `make test` (2,282 passed, 29 skipped),
   `make markdownlint`, and `make nixie` all pass.
@@ -692,6 +704,11 @@ failed milestone can be reverted without disturbing the others.
 - `lading.config_documentation.BUMP_DOCUMENTATION_TOML_KEYS`
 - `lading.commands.bump_commands.rewrite_markdown_command_fences(
   markdown_text, dependency_targets, target_version, languages) -> tuple[str, bool]`
+- `lading.commands.bump_docs_markdown.render_fence(
+  token, lines, transform, *, preserve_trailing_blank_lines=False) -> str`
+  (the unused `language` parameter is removed; see D19)
+- `lading.commands.bump_docs_markdown.replace_markdown_fences` gains the
+  keyword-only `preserve_trailing_blank_lines` option, default `False`.
 - `lading.commands.bump_command_arguments.Positional`
 - `lading.commands.bump_command_arguments.scan_arguments(tokens, subcommand)
   -> tuple[list[Positional], ShellToken | None]`
