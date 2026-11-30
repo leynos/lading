@@ -272,6 +272,15 @@ order does not change the reported summary.
   guide, migration guide, design notes, and marker tests record the narrower
   contract, so the Coding Plan's broader wording is superseded rather than
   unimplemented.
+- Explicit exception to the 400-line guideline for two pre-existing test
+  files. `tests/unit/test_config.py` (490 lines) and `tests/unit/conftest.py`
+  (443 lines) already exceeded the guideline at the base commit (490 and 473).
+  This change does not grow `test_config.py` and reduces `conftest.py`; the
+  only production file that grew, `lading/config.py`, is back below 400 lines.
+  Splitting the two test files is unrelated test-infrastructure work, so it is
+  deferred rather than folded into this issue. The property generator draws at
+  least one protected and at least one unprotected fence, so every generated
+  document is mixed.
 
 ## Outcomes & retrospective
 
