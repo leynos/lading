@@ -183,11 +183,10 @@ order does not change the reported summary.
   The original-issue assessment repeated the property and size findings, which
   the same commit repairs, and asked for the narrower marker contract to be
   explicitly accepted, which is recorded above.
-- [ ] EP-M6: Push, open a draft pull request, and merge after equilibrium.
-  The push, draft pull request, CI, and CodeScene results are complete; only
-  the merge remains pending at equilibrium. This milestone records delivery
-  state rather than an implementation gap; implementation completeness is EP-M1
-  through EP-M5.
+- [x] EP-M6: Publish the candidate. The branch is pushed and draft pull
+  request #433 is open with hosted CI and CodeScene green. Merging after
+  equilibrium is the separate delivery step described under `Delivery`, not an
+  implementation milestone.
 
 ## Surprises & discoveries
 
@@ -220,6 +219,10 @@ order does not change the reported summary.
   protected fences and checked only slice membership. It now generates at least
   one protected fence, asserts the complete expected document, and a separate
   test proves the snippet callback is never invoked for a protected fence.
+- (2026-11-30) The completeness assessment could not clear the whole plan while
+  EP-M6 included the merge: readiness requires the whole-plan verdict before
+  the merge, so a merge milestone makes that gate circular. The plan now
+  separates publication (EP-M6) from delivery, which the PR workflow owns.
 - (2026-11-30) `lading/config.py` reached 402 lines and `test_config.py` grew
   from an already-oversized 490 lines. The config class docstring was condensed
   to 398 lines, the documentation configuration tests moved to their own
@@ -396,12 +399,20 @@ pass.
 
 Recovery path: revert the documentation commit; no runtime behaviour changes.
 
-### EP-M5 and EP-M6: Gates, review, and delivery
+### EP-M5 and EP-M6: Gates, review, and publication
 
 End state: all commit gates pass, CodeRabbit findings are cleared, the branch
-is pushed, a draft pull request is open, and the pull request merges after the
-review reaches equilibrium.
+is pushed, and a draft pull request is open with hosted CI and CodeScene green.
 
 Acceptance evidence: `scrutineer` gate report with green formatting, lint,
 typecheck, test, Markdown, and Mermaid results; CodeRabbit review output;
-`gh pr view` showing a merged pull request.
+`gh pr view 433` showing an open draft at the accepted head.
+
+### Delivery
+
+Merging after review equilibrium is owned by the PR babysitting workflow. It is
+a repository lifecycle action rather than an implementation milestone, so it
+does not form part of this plan's completeness subject. The plan is complete
+when the implementation, tests, documentation, gates, and published draft
+candidate are complete; the merge follows the repository's review and
+protection process.
