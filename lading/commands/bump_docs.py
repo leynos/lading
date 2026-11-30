@@ -90,6 +90,21 @@ class DocumentationUpdateRequest:
     read_source: cabc.Callable[[ConfinedPath], str]
 
 
+def _documentation_matches(
+    workspace_root: Path, pattern: str, *, key: str
+) -> tuple[ConfinedPath, ...]:
+    """Expand one documentation pattern under the confined file policy."""
+    return expand_confined_glob(
+        workspace_root,
+        pattern,
+        key=key,
+        options=GlobOptions(
+            expect=MatchExpectation.REGULAR_FILE,
+            unmatched=UnmatchedPolicy.IGNORE,
+        ),
+    )
+
+
 def prepare_documentation_updates(
     workspace_root: Path,
     documentation: config_module.DocumentationConfig,
@@ -102,14 +117,15 @@ def prepare_documentation_updates(
     workspace_root : Path
         Canonical workspace root.
     documentation : config_module.DocumentationConfig
-        Configured glob patterns and command fence languages.
+        Configured glob, exclusion, and command fence language patterns.
     request : DocumentationUpdateRequest
         Target version, crate names, and the reader for selected files.
 
     Returns
     -------
     tuple[tuple[ConfinedPath, str], ...]
-        Confined paths and their complete rewritten text, in expansion order.
+        Confined paths and their complete rewritten text, sorted by display
+        path. Excluded files and files without a change are omitted.
 
     Raises
     ------
@@ -143,7 +159,7 @@ def _prepare_documentation_updates_with_sources(
     workspace_root : Path
         Canonical workspace root.
     documentation : config_module.DocumentationConfig
-        Configured glob patterns and command fence languages.
+        Configured glob, exclusion, and command fence language patterns.
     request : DocumentationUpdateRequest
         Target version, crate names, and the reader for selected files.
 
@@ -151,7 +167,8 @@ def _prepare_documentation_updates_with_sources(
     -------
     tuple[tuple[ConfinedPath, str, str], ...]
         Confined paths, the exact source text read, and their complete
-        rewritten text, in expansion order.
+        rewritten text, sorted by display path. Excluded files and files
+        without a change are omitted.
 
     Raises
     ------
@@ -162,20 +179,14 @@ def _prepare_documentation_updates_with_sources(
         If a directory or selected file cannot be examined.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by expand_confined_glob
     dependency_targets = {name for name in request.updated_crates if name}
+    excluded = _excluded_parts(workspace_root, documentation.exclude)
     updates: list[tuple[ConfinedPath, str, str]] = []
     seen: set[tuple[str, ...]] = set()
     for index, pattern in enumerate(documentation.globs):
-        matches = expand_confined_glob(
-            workspace_root,
-            pattern,
-            key=f"bump.documentation.globs[{index}]",
-            options=GlobOptions(
-                expect=MatchExpectation.REGULAR_FILE,
-                unmatched=UnmatchedPolicy.IGNORE,
-            ),
-        )
-        for match in matches:
-            if match.parts in seen:
+        for match in _documentation_matches(
+            workspace_root, pattern, key=f"bump.documentation.globs[{index}]"
+        ):
+            if match.parts in seen or match.parts in excluded:
                 continue
             seen.add(match.parts)
             source = request.read_source(match)
@@ -193,4 +204,22 @@ def _prepare_documentation_updates_with_sources(
             if not changed:
                 continue
             updates.append((match, source, updated_text))
-    return tuple(updates)
+    return tuple(sorted(updates, key=lambda update: update[0].display))
+
+
+def _excluded_parts(
+    workspace_root: Path, patterns: tuple[str, ...]
+) -> frozenset[tuple[str, ...]]:
+    """Return the component sets excluded by ``patterns``."""
+    excluded: set[tuple[str, ...]] = set()
+    for index, pattern in enumerate(patterns):
+        matches = _documentation_matches(
+            workspace_root, pattern, key=f"bump.documentation.exclude[{index}]"
+        )
+        excluded.update(match.parts for match in matches)
+    return frozenset(excluded)
+
+
+
+
+# weave: run 'weave explain lading/commands/bump_docs.py' for per-hunk detail, 'weave check' to verify your resolution

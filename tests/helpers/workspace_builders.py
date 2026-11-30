@@ -121,6 +121,7 @@ def _make_config(
     *,
     exclude: tuple[str, ...] = (),
     documentation_globs: tuple[str, ...] | None = None,
+    documentation_exclude: tuple[str, ...] | None = None,
     documentation_command_languages: tuple[str, ...] | None = None,
 ) -> config_module.LadingConfig:
     """Construct a configuration instance for tests."""
@@ -130,6 +131,8 @@ def _make_config(
     documentation: dict[str, typ.Any] = {}
     if documentation_globs is not None:
         documentation["globs"] = documentation_globs
+    if documentation_exclude is not None:
+        documentation["exclude"] = documentation_exclude
     if documentation_command_languages is not None:
         documentation["command_languages"] = documentation_command_languages
     if documentation:
@@ -213,3 +216,4 @@ def _create_beta_crate_with_dependencies(
             ),
         ),
     )
+# weave: run 'weave explain tests/helpers/workspace_builders.py' for per-hunk detail, 'weave check' to verify your resolution
