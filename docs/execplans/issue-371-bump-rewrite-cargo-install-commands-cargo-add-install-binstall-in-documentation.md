@@ -73,13 +73,13 @@ versions. TOML fences, dry-run reporting, atomic writes, and the
 The ExecPlan file is excluded from every size count below.
 
 - Files: the original estimate was 10 non-ExecPlan files; the authorized plan
-  actually required 22, as recorded in D8.
+  actually required 29, as recorded in D8.
 - Code: the original estimate was 1,000 net lines of production and test code;
-  the authorized plan actually required about 1,600, as recorded in D8.
+  the authorized plan actually required about 2,400, as recorded in D8.
 - Configuration: more than 10 net lines of configuration would breach the
   estimate.
 - Documentation: the original estimate was 350 net lines of prose excluding
-  this ExecPlan; the authorized plan actually required about 500, as recorded
+  this ExecPlan; the authorized plan actually required about 130, as recorded
   in D8.
 - Interface: a public API change beyond `DocumentationConfig` gaining
   `command_languages` and the new module-level function would require
@@ -240,9 +240,12 @@ exists for this area.
   documentation surfaces, this ExecPlan, a code-health refactor, property
   tests, and repairs for two hosted assessments. The user's task explicitly
   required the whole plan, so the overrun is authorized scope rather than
-  unapproved drift. Revised budgets: 22 non-ExecPlan files, about 1,600 net
-  code lines, and about 500 net documentation lines. Date/Author: 2026-11-30,
-  assessment response.
+  unapproved drift. Revised budgets: 29 non-ExecPlan files, about 2,400 net
+  Python and feature lines, and about 130 net documentation lines excluding
+  this ExecPlan. The hosted assessment at head `9e90f75a` counted 27 files and
+  1,976 net lines; the two later review rounds added the argument module, the
+  shell test module, and their tests. Date/Author: 2026-11-30, assessment
+  response.
 - D9. Decision: preserve the original trailing blank lines when a changed fence
   is reconstructed, count positionals after `--`, and reject versions with a
   redirection after their first digit. Rationale: the first preserves the
