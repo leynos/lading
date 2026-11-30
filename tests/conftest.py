@@ -53,6 +53,7 @@ pytest_plugins = (
     "tests.bdd.steps.bump_documentation_fixtures",
     "tests.bdd.steps.bump_output_steps",
     "tests.bdd.steps.config_fixtures",
+    "tests.bdd.steps.documentation_config_fixtures",
     "tests.bdd.steps.documentation_command_fixtures",
     "tests.bdd.steps.manifest_fixtures",
     "tests.bdd.steps.metadata_fixtures",
@@ -247,3 +248,4 @@ def minimal_config(write_config: cabc.Callable[[str], Path]) -> Path:
         strip_patches = "all"
         """
     )
+# weave: run 'weave explain tests/conftest.py' for per-hunk detail, 'weave check' to verify your resolution

@@ -90,53 +90,6 @@ def given_workspace_without_configuration(tmp_path: Path) -> Path:
     return tmp_path
 
 
-@given(parsers.parse('bump.documentation.globs contains "{pattern}"'))
-def given_documentation_glob(workspace_directory: Path, pattern: str) -> None:
-    """Append ``pattern`` to the documentation glob list in ``lading.toml``.
-
-    Parameters
-    ----------
-    workspace_directory : Path
-        The workspace root containing ``lading.toml``.
-    pattern : str
-        The glob pattern to append to ``bump.documentation.globs``.
-
-    Raises
-    ------
-    AssertionError
-        If the existing ``globs`` value is not an array.
-
-    Examples
-    --------
-    >>> import pathlib, tempfile
-    >>> ws = pathlib.Path(tempfile.mkdtemp())
-    >>> given_documentation_glob(ws, "docs/*.md")
-    >>> "docs/*.md" in (ws / "lading.toml").read_text()
-    True
-    """
-    config_path = workspace_directory / config_module.CONFIG_FILENAME
-    document = toml_utils.load_or_create_document(config_path)
-    bump_table = document.get("bump")
-    if bump_table is None:
-        bump_table = table()
-        document["bump"] = bump_table
-    documentation_table = bump_table.get("documentation")
-    if documentation_table is None:
-        documentation_table = table()
-        bump_table["documentation"] = documentation_table
-    globs_value = documentation_table.get("globs")
-    if globs_value is None:
-        globs_array = array()
-        documentation_table["globs"] = globs_array
-    elif hasattr(globs_value, "append"):
-        globs_array = globs_value
-    else:  # pragma: no cover - defensive guard for unexpected config edits
-        message = "bump.documentation.globs must be an array"
-        raise AssertionError(message)
-    globs_array.append(pattern)
-    config_path.write_text(document.as_string(), encoding="utf-8")
-
-
 @given("bump.manifest_rewrites selects an unmatched fixture glob")
 def given_unmatched_manifest_rewrite_glob(workspace_directory: Path) -> None:
     """Configure a fixture glob that cannot match a manifest."""
