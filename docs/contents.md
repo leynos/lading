@@ -33,6 +33,8 @@ looking for project guidance, then follow the link that matches the task.
 - [Migrate to lading 0.3.0](v0-3-0-migration-guide.md) -
   explains lockfile discovery, configuration fallback, and regeneration before
   publishing.
+- [Migrate to lading 0.5.0](v0-5-0-migration-guide.md) - explains the optional
+  documentation exclusions and the per-fence `no-bump` marker added in 0.5.0.
 
 ## Execution plans
 
@@ -68,6 +70,9 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 - [Record adapter compatibility policy](execplans/5-1-5-record-adapter-compatibility-policy.md)
   - completed plan for roadmap 5.1.5, recording the cuprum beta2 adapter
   policy; the 5.2 implementation remains out of scope.
+- [Documentation exclusions and fence opt-out](execplans/issue-372-bump-allow-excluding-documentation-files-and-individual-fences.md)
+  - delivered plan for subtracting excluded documentation files after glob
+  expansion and preserving fences marked `no-bump`.
 
 ## Decision records
 

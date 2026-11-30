@@ -165,12 +165,16 @@ order does not change the reported summary.
 ## Progress
 
 - [x] (2026-11-30) Create the branch ExecPlan and record the current code shape.
-- [ ] EP-M1: Add `exclude` to `DocumentationConfig` and subtract excluded
-  targets after expansion.
-- [ ] EP-M2: Add the `<!-- lading: no-bump -->` fence marker and verbatim
-  preservation.
-- [ ] EP-M3: Prove the CLI workflow with BDD scenarios and `bump.run` coverage.
-- [ ] EP-M4: Update the users' guide, design notes, migration guide, roadmap,
+- [x] EP-M1: Add `exclude` to `DocumentationConfig` and subtract excluded
+  targets after expansion. Commits `92953c7a`; gates green; CodeRabbit found no
+  findings.
+- [x] EP-M2: Add the `<!-- lading: no-bump -->` fence marker and verbatim
+  preservation. Commits `2b554d44`, `d2a0e7fa`, `5067486d`; gates green;
+  CodeRabbit findings on non-comment HTML and comment regex backtracking were
+  fixed.
+- [x] EP-M3: Prove the CLI workflow with BDD scenarios and `bump.run` coverage.
+  Commit `ed8e3ac5`; all six gates green; CodeRabbit found no findings.
+- [x] EP-M4: Update the users' guide, design notes, migration guide, roadmap,
   and contents index; run the documentation gates.
 - [ ] EP-M5: Run the complete commit gates and request CodeRabbit review.
 - [ ] EP-M6: Push, open a draft pull request, and merge after equilibrium.
@@ -187,6 +191,16 @@ order does not change the reported summary.
   `docs/v0-4-0-migration-guide.md`, so that guide is a published artefact. The
   new optional-adoption section belongs in a new guide for the next unreleased
   minor release, `docs/v0-5-0-migration-guide.md`.
+- (2026-11-30) A plain `html_block` run is too broad: `<div>Separator</div>`
+  between the marker and the fence is also an `html_block`, so the first
+  implementation protected a fence across it. The run is now comment-only.
+- (2026-11-30) A non-greedy `<!--.*?-->` still matches from the first opener to
+  the last closer when the regex engine can choose a longer first comment.
+  Forbidding `-->` inside the comment body makes each comment end at its first
+  closer, so HTML between two comments breaks the block.
+- (2026-11-30) `tests/unit/test_bump_documentation_updates.py` is already 468
+  lines on `main`, so the combined `bump.run` scenario went into a new module
+  rather than growing an oversized file.
 
 ## Decision log
 
@@ -205,10 +219,34 @@ order does not change the reported summary.
   defined once in `bump_docs_markdown.py`.
 - Create `docs/v0-5-0-migration-guide.md` for the next unreleased minor
   release instead of editing the published 0.4.0 guide.
+- Put the combined `bump.run` test in
+  `tests/unit/test_bump_docs_exclusions_workflow.py` rather than extending
+  `tests/unit/test_bump_documentation_updates.py`, which is already over the
+  400-line code-file limit.
+- Restrict marker association to comment-only `html_block` tokens after
+  CodeRabbit showed that a non-comment HTML block was crossed. A comment must
+  end at its first `-->`, so HTML between two comments is not treated as part
+  of a comment.
+- Keep the `exclude` and marker controls in the documentation stage only.
+  README adoption is unchanged, as recorded in the users' guide and design
+  notes.
 
 ## Outcomes & retrospective
 
-Not yet complete.
+The bump documentation pass now subtracts `[bump.documentation].exclude` after
+the inclusion expansion, and a TOML fence preceded by
+`<!-- lading: no-bump -->` is copied from the original source. The contract is
+proved at three levels: configuration coercion and target selection, exact
+Markdown rendering with a Hypothesis property, and the real CLI in live and
+dry-run modes. Existing configurations are unchanged, and the users' guide,
+design notes, migration guide, roadmap, and contents index record the new
+behaviour and its README-adoption boundary.
+
+The main lesson is that the marker association must be defined in terms of
+comment tokens, not the `html_block` token type alone, because other HTML
+blocks share that type. A second lesson is that a regex for a sequence of
+comments needs each comment to stop at its first closer; otherwise the engine
+can absorb intervening HTML into one long comment.
 
 ## Verification plan
 

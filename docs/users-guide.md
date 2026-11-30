@@ -416,13 +416,17 @@ Create a minimal configuration file at the workspace root:
 [bump.documentation]
 globs = ["README.md", "docs/**/*.md"]
 command_languages = ["console", "sh", "bash", "shell"]
+exclude = ["docs/*-migration-guide.md"]
 
 [publish]
 strip_patches = "per-crate"
 ```
 
 `lading.toml` can be omitted entirely. When absent, `lading` uses the defaults
-documented in the configuration reference below.
+documented in the configuration reference below. The optional `exclude` list
+subtracts files from the documentation pass after `globs` expands, so the
+example keeps immediate migration guides at their published versions while
+`docs/**/*.md` still selects newly added documentation.
 
 ### 2. Bump versions
 
@@ -662,6 +666,63 @@ reconstruction, which drops such blank lines. A changed fence is otherwise
 re-rendered by the shared Markdown scanner: body lines use the opening fence's
 line ending, and an unclosed fence gains a closing fence. Dry-run reporting and
 the `(documentation)` suffix are the same as for TOML fences.
+
+#### Keep historical examples at their published versions
+
+Some documents must stay in the documentation pass while individual snippets
+keep an older version. A migration guide is the common case: its "before" fence
+records the version a reader is migrating from, and rewriting it would destroy
+the example.
+
+Add an `exclude` list to subtract whole files after `globs` expands:
+
+<!-- tested-example: bump-docs-exclude-config -->
+
+```toml
+[bump.documentation]
+globs = ["README.md", "docs/**/*.md"]
+exclude = ["docs/*-migration-guide.md"]
+```
+
+`exclude` uses the same glob syntax and confined, non-following expansion as
+`globs`. An unmatched pattern is a no-op, and a pattern that names only a
+directory excludes nothing beneath it: use `docs/archive/**/*.md` rather than
+`docs/archive` to exclude a tree.
+
+To keep a single fence instead of a whole file, put the marker below in a
+comment immediately before the fence; a blank line between the comment and the
+fence is allowed:
+
+<!-- tested-example: bump-docs-no-bump-fence -->
+
+````markdown
+<!-- lading: no-bump -->
+<!-- tested-example: migration-before -->
+```toml
+[dependencies]
+ortho_config = "0.9.0"
+```
+````
+
+The marker is associated through the run of HTML comments directly before the
+fence at the same nesting level. Prose, a heading, other HTML, another fence,
+or a list or block-quote boundary breaks the association. Put
+`<!-- lading: no-bump -->` first and the `tested-example` comment second, next
+to the fence, so the fence keeps its documentation marker. The marker is
+case-sensitive and tolerates whitespace inside the comment.
+
+A protected TOML fence keeps its marker, indentation, closing fence, and
+final newline. Like any documentation rewrite, the file is written with LF
+line endings when the original used CRLF, and the dry-run diff discloses that
+change. A file whose only fences are protected is not written and does not
+appear in the bump summary. Both controls affect documentation
+rewriting only. Workspace README adoption still copies the workspace
+`README.md` to every crate that sets `readme.workspace = true`, and a protected
+fence in that README is copied in its original form.
+
+`exclude` and the marker were introduced in lading 0.5.0. Earlier releases
+reject `exclude` as an unknown `bump.documentation` key, so a workspace that
+must run an older lading keeps whole files out of its globs instead.
 
 #### Confinement preflight
 
@@ -1871,6 +1932,16 @@ manifest.
   rejected because TOML fences are always scanned. See
   [Cargo install command rewriting](#cargo-install-command-rewriting) for the
   recognized forms and their limits.
+- `exclude`: array of strings, default `[]`. Glob patterns subtracted from the
+  files selected by `globs`. Exclusions are expanded with the same confined,
+  non-following policy as inclusions and applied after expansion. An unmatched
+  pattern is a no-op, and a pattern that matches only a directory excludes
+  nothing beneath it; use `docs/archive/**/*.md` to exclude a tree. An excluded
+  file is not read or rewritten. A `<!-- lading: no-bump -->` comment before a
+  TOML fence preserves that fence instead; see
+  [Keep historical examples at their published versions](#keep-historical-examples-at-their-published-versions).
+  This key was introduced in lading 0.5.0; earlier releases reject it as
+  unknown.
 
 ### `[publish]`
 
