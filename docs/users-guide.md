@@ -414,6 +414,7 @@ Create a minimal configuration file at the workspace root:
 ```toml
 [bump.documentation]
 globs = ["README.md", "docs/**/*.md"]
+command_languages = ["console", "sh", "bash", "shell"]
 
 [publish]
 strip_patches = "per-crate"
@@ -607,6 +608,45 @@ When upgrading from a release that matched dependency keys only, re-run
 `lading bump` with `--dry-run` and review the documentation files it reports:
 TOML fences that previously kept a stale alias now change, and fences whose key
 happened to match a bumped crate but renamed a different package no longer do.
+
+#### Cargo install command rewriting
+
+`[bump.documentation]` scans TOML fences by default. Installation instructions
+are also written as shell commands, so `command_languages` opts fence languages
+such as `console`, `sh`, `bash`, or `shell` into a second pass. When the option
+is set, `lading bump` rewrites the version in these commands inside matching
+fences:
+
+<!-- tested-example: users-guide-command-rewrite -->
+
+```console
+cargo add alpha@1.0.0
+cargo install alpha --version 1.0.0
+cargo binstall alpha@1.0.0
+```
+
+A bump to `1.2.3` produces `cargo add alpha@1.2.3`,
+`cargo install alpha --version 1.2.3`, and `cargo binstall alpha@1.2.3`. Only
+crates that the bump updates are changed; excluded crates and unrelated
+packages keep their versions.
+
+The pass recognizes an optional `$` prompt, `cargo`, an optional `+toolchain`
+selector, and the `add`, `install`, or `binstall` subcommand. It edits only the
+version substring, leaving quoting, whitespace, comments, and line
+continuations intact. Two version forms are rewritten:
+
+- `<crate>@<version>` on a positional crate specification, for an exact
+  non-excluded target crate;
+- `--version <version>` or `--vers <version>` when the command has exactly one
+  positional crate, that crate is a target, and it has no attached `@version`.
+
+A value is skipped when it contains no digit, a comma, or whitespace, so
+`latest`, `*`, and compound ranges such as `>=1, <2` stay unchanged. A
+requirement operator such as `^`, `~`, or `=` is preserved. The pass does not
+recognize `--version=<version>`, the standalone `cargo-binstall` executable,
+environment-variable prefixes such as `CARGO_TERM_COLOR=always cargo add`, or
+`sudo`; those commands keep their versions. Dry-run reporting and the
+`(documentation)` suffix are the same as for TOML fences.
 
 #### Confinement preflight
 
@@ -1341,6 +1381,7 @@ string_values = [
 
 [bump.documentation]
 globs = ["README.md", "docs/**/*.md"]
+command_languages = ["console", "sh", "bash", "shell"]
 
 [publish]
 exclude = ["some-internal-tooling-crate"]
@@ -1577,6 +1618,11 @@ manifest.
   whose TOML code fences should be updated. Every dependency table location a
   bump recognizes is rewritten, including `[workspace.*]` and
   `[target.<spec>.*]`; see the bump section above for the list and its limits.
+- `command_languages`: array of strings, default `[]`. Fence languages whose
+  Cargo install commands should also be rewritten. Entries are lower-cased and
+  de-duplicated; `toml` is rejected because TOML fences are always scanned. See
+  [Cargo install command rewriting](#cargo-install-command-rewriting)
+  for the recognized forms and their limits.
 
 ### `[publish]`
 

@@ -21,6 +21,62 @@ _optional_mapping = functools.partial(
 _string_tuple = functools.partial(toml_coerce.string_tuple, error=ConfigurationError)
 
 
+def command_languages(value: object, field_name: str) -> tuple[str, ...]:
+    """Return validated, normalized fence-language identifiers.
+
+    Documentation command rewriting scans only fences whose language the user
+    lists. A language is an info-string word, so a blank entry, an entry with
+    whitespace, or a repeated spelling cannot match a fence reliably. TOML
+    fences already have their own rewriter, so naming ``toml`` is rejected
+    rather than silently applying the command pass twice.
+
+    Parameters
+    ----------
+    value : object
+        Configured value: ``None``, a bare string, or a sequence of strings.
+    field_name : str
+        Configuration path used in error messages.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Lower-cased, de-duplicated languages in first-seen order.
+
+    Raises
+    ------
+    ConfigurationError
+        If an entry is not a string, is blank, contains whitespace, or names
+        ``toml``.
+
+    Examples
+    --------
+    >>> command_languages(["Console", "sh", "console"], "languages")
+    ('console', 'sh')
+    >>> command_languages(None, "languages")
+    ()
+    """
+    entries = _string_tuple(value, field_name)
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for index, entry in enumerate(entries):
+        location = f"{field_name}[{index}]"
+        if not entry.strip():
+            message = f"{location} must be non-blank."
+            raise ConfigurationError(message)
+        if any(character.isspace() for character in entry):
+            message = f"{location} must not contain whitespace."
+            raise ConfigurationError(message)
+        language = entry.lower()
+        if language == "toml":
+            message = f'{location} must not be "toml"; TOML fences are always scanned.'
+            raise ConfigurationError(message)
+        if language in seen:
+            continue
+        seen.add(language)
+        normalized.append(language)
+    return tuple(normalized)
+
+
 def validate_mapping_keys(
     mapping: cabc.Mapping[str, object] | None,
     allowed_keys: set[str],
