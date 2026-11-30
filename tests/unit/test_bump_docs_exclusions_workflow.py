@@ -13,10 +13,18 @@ from pathlib import Path
 import pytest
 
 from lading.commands import bump
+from tests.helpers.lockfile_stub import install_lockfile_stub
 from tests.helpers.workspace_builders import _make_config, _make_workspace
 
 if typ.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
+
+
+@pytest.fixture(autouse=True)
+def stub_lockfiles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Install deterministic lockfile doubles for this module."""
+    install_lockfile_stub(monkeypatch)
+
 
 _MARKER = "<!-- lading: no-bump -->"
 
@@ -54,6 +62,19 @@ _GUIDE = '# Guide\n\n```toml\n[dependencies]\nalpha = "0.1.0"\n```\n'
 _GUIDE_AFTER_BUMP = '# Guide\n\n```toml\n[dependencies]\nalpha = "1.2.3"\n```\n'
 _MIGRATION_GUIDE = (
     '# Migration guide\n\n```toml\n[dependencies]\nalpha = "0.1.0"\n```\n'
+)
+
+_CRLF_README = (
+    "# Migration\r\n\r\n"
+    f"{_MARKER}\r\n"
+    '```toml\r\n[dependencies]\r\nalpha = "0.1.0"\r\n```\r\n\r\n'
+    '```toml\r\n[dependencies]\r\nalpha = "0.1.0"\r\n```\r\n'
+)
+_CRLF_README_AFTER_BUMP = (
+    "# Migration\r\n\r\n"
+    f"{_MARKER}\r\n"
+    '```toml\r\n[dependencies]\r\nalpha = "0.1.0"\r\n```\r\n\r\n'
+    '```toml\r\n[dependencies]\r\nalpha = "1.2.3"\r\n```\r\n'
 )
 
 
@@ -112,3 +133,26 @@ def test_bump_applies_exclusions_and_fence_protection(
     assert not any("migration-guide" in line for line in lines), (
         f"the excluded guide must not be reported: {message!r}"
     )
+
+
+def test_protected_fence_survives_crlf_normalization(tmp_path: Path) -> None:
+    """A CRLF source is written as LF while keeping the protected fence content."""
+    workspace = _make_workspace(tmp_path)
+    readme = tmp_path / "README.md"
+    readme.write_bytes(_CRLF_README.encode("utf-8"))
+    configuration = _make_config(documentation_globs=("README.md",))
+
+    bump.run(
+        tmp_path,
+        "1.2.3",
+        options=bump.BumpOptions(configuration=configuration, workspace=workspace),
+    )
+
+    updated = readme.read_bytes().decode("utf-8")
+    assert updated == _CRLF_README_AFTER_BUMP.replace("\r\n", "\n"), (
+        "the documentation pass normalizes the CRLF source to LF"
+    )
+    assert "\r" not in updated, "no carriage return may survive the rewrite"
+    assert (
+        f'{_MARKER}\n```toml\n[dependencies]\nalpha = "0.1.0"\n```' in updated
+    ), "the protected fence content must survive the normalization"

@@ -176,7 +176,10 @@ order does not change the reported summary.
   Commit `ed8e3ac5`; all six gates green; CodeRabbit found no findings.
 - [x] EP-M4: Update the users' guide, design notes, migration guide, roadmap,
   and contents index; run the documentation gates.
-- [ ] EP-M5: Run the complete commit gates and request CodeRabbit review.
+- [x] EP-M5: Run the complete commit gates and request CodeRabbit review. All
+  six gates and hosted CI passed; the completeness assessment then required
+  CRLF byte preservation, a stronger property test, and a file-size response,
+  which are repaired in the assessment-repair commit.
 - [ ] EP-M6: Push, open a draft pull request, and merge after equilibrium.
 
 ## Surprises & discoveries
@@ -201,6 +204,21 @@ order does not change the reported summary.
 - (2026-11-30) `tests/unit/test_bump_documentation_updates.py` is already 468
   lines on `main`, so the combined `bump.run` scenario went into a new module
   rather than growing an oversized file.
+- (2026-11-30) The completeness assessment found that `PlanBuilder.read` used
+  universal-newline translation, so a CRLF document with one changed fence was
+  rewritten all-LF and a protected fence lost its original bytes. The read path
+  now decodes bytes directly, and a live `bump.run` test compares the complete
+  CRLF output.
+- (2026-11-30) The same assessment found the property test allowed zero
+  protected fences and checked only slice membership. It now generates at least
+  one protected fence, asserts the complete expected document, and a separate
+  test proves the snippet callback is never invoked for a protected fence.
+- (2026-11-30) `lading/config.py` reached 402 lines and `test_config.py` grew
+  from an already-oversized 490 lines. The config class docstring was condensed
+  to 398 lines, the documentation configuration tests moved to their own
+  module, and the lockfile test double moved to
+  `tests/helpers/lockfile_stub.py` so `tests/unit/conftest.py` shrinks below
+  its previous size.
 
 ## Decision log
 
@@ -230,6 +248,16 @@ order does not change the reported summary.
 - Keep the `exclude` and marker controls in the documentation stage only.
   README adoption is unchanged, as recorded in the users' guide and design
   notes.
+- Preserve newline bytes on the plan read path. `PlanBuilder.read` decodes
+  bytes instead of using universal-newline text mode, because the byte-level
+  protection contract cannot hold if the documentation pass sees LF text for a
+  CRLF source. Manifests read through `render_manifest`, not this path.
+- Move the documentation configuration tests to
+  `tests/unit/test_documentation_config.py` and extract the lockfile test
+  double to `tests/helpers/lockfile_stub.py`. This meets the assessment's
+  file-size concern without a broad refactor: `test_config.py` returns to its
+  base size, `conftest.py` shrinks, and `lading/config.py` returns below 400
+  lines.
 
 ## Outcomes & retrospective
 

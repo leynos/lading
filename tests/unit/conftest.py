@@ -15,9 +15,10 @@ import pytest
 import tomlkit
 
 from lading import config as config_module
-from lading.commands import bump, publish, publish_preflight
+from lading.commands import publish, publish_preflight
 from lading.commands.publish_preflight import _run_preflight_checks as _real_preflight
 from lading.workspace import WorkspaceCrate, WorkspaceDependency, WorkspaceGraph
+from tests.helpers.lockfile_stub import install_lockfile_stub
 
 # These modules drive ``bump.run`` to exercise manifest updates, documentation
 # rewriting, and the rebuild_lockfiles resolution logic -- none of which need
@@ -30,7 +31,6 @@ _LOCKFILE_STUB_MODULES = frozenset({
     "test_bump_manifest_updates",
     "test_bump_documentation_updates",
     "test_bump_documentation_previews",
-    "test_bump_docs_exclusions_workflow",
     "test_bump_context_properties",
     "test_bump_result_formatting",
     "test_bump_lockfile_rebuild",
@@ -183,38 +183,7 @@ def stub_lockfile_regeneration(
     """
     if request.module.__name__.rsplit(".", 1)[-1] not in _LOCKFILE_STUB_MODULES:
         return
-    monkeypatch.setattr(
-        bump.bump_lockfiles,
-        "merge_discovered_manifests",
-        lambda _root, manifests, **_kwargs: tuple(manifests),
-    )
-    monkeypatch.setattr(
-        bump.bump_lockfiles,
-        "regenerate_lockfiles",
-        lambda *_args, **_kwargs: (),
-    )
-    # The pipeline now consumes the repository port's plan methods rather than
-    # the module-level helpers above, so both surfaces are stubbed.
-    from lading.commands.bump_lockfile_planning import LockfilePlan
-
-    def empty_plan(
-        _repository: object,
-        workspace_root: Path,
-        _manifests: object,
-    ) -> LockfilePlan:
-        """Return a plan with no lockfile work."""
-        return LockfilePlan(root=workspace_root, manifests=(), lockfiles=())
-
-    monkeypatch.setattr(
-        bump.bump_lockfiles.CargoLockfileRepository,
-        "plan_lockfiles",
-        empty_plan,
-    )
-    monkeypatch.setattr(
-        bump.bump_lockfiles.CargoLockfileRepository,
-        "regenerate_planned",
-        lambda _repository, _plan: (),
-    )
+    install_lockfile_stub(monkeypatch)
 
 
 @pytest.fixture
@@ -473,4 +442,5 @@ def prepare_workspace_fixtures(
 ) -> PrepareWorkspaceFixtures:
     """Pre-assemble fixtures for prepare-workspace integration tests."""
     return publish_fixtures
+# weave: run 'weave explain tests/unit/conftest.py' for per-hunk detail, 'weave check' to verify your resolution
 # weave: run 'weave explain tests/unit/conftest.py' for per-hunk detail, 'weave check' to verify your resolution

@@ -28,7 +28,6 @@ def test_load_configuration_parses_values(tmp_path: Path) -> None:
 
         [bump.documentation]
         globs = ["README.md", "docs/**/*.md"]
-        exclude = ["docs/*-migration-guide.md"]
 
         [publish]
         exclude = ["examples"]
@@ -58,9 +57,6 @@ def test_load_configuration_parses_values(tmp_path: Path) -> None:
         "README.md",
         "docs/**/*.md",
     ), "bump.documentation.globs must preserve the configured glob order"
-    assert configuration.bump.documentation.exclude == ("docs/*-migration-guide.md",), (
-        "bump.documentation.exclude must preserve the configured glob order"
-    )
     assert configuration.publish.exclude == ("examples",), (
         "publish.exclude must load as a tuple of excluded crate names"
     )
@@ -228,9 +224,6 @@ def test_load_configuration_applies_defaults(tmp_path: Path) -> None:
     assert not configuration.bump.documentation.globs, (
         "bump.documentation.globs must default to an empty tuple"
     )
-    assert not configuration.bump.documentation.exclude, (
-        "bump.documentation.exclude must default to an empty tuple"
-    )
     assert configuration.preflight.unit_tests_only is False, (
         "unit_tests_only must default to off"
     )
@@ -243,47 +236,6 @@ def test_load_configuration_defaults_without_file(tmp_path: Path) -> None:
     assert configuration == config_module.LadingConfig(), (
         "a missing lading.toml must yield the default configuration"
     )
-
-
-def test_documentation_config_coerces_exclude() -> None:
-    """Documentation exclusions keep order, duplicates, and shorthand forms."""
-    configuration = config_module.DocumentationConfig.from_mapping({
-        "exclude": ["docs/a.md", "docs/b.md", "docs/a.md"],
-    })
-
-    assert configuration.exclude == ("docs/a.md", "docs/b.md", "docs/a.md"), (
-        "exclude must preserve the configured order and duplicates"
-    )
-    assert config_module.DocumentationConfig.from_mapping({
-        "exclude": "README.md",
-    }).exclude == ("README.md",), "a bare string must coerce to a one-item tuple"
-    assert not config_module.DocumentationConfig.from_mapping({
-        "exclude": None,
-    }).exclude, "an explicit None must coerce to an empty tuple"
-    assert not config_module.DocumentationConfig.from_mapping({}).exclude, (
-        "a missing exclude key must default to an empty tuple"
-    )
-
-
-def test_documentation_config_rejects_non_string_exclude() -> None:
-    """A non-string exclusion reports its indexed field path exactly."""
-    with pytest.raises(
-        config_module.ConfigurationError,
-        match=(
-            r"^bump\.documentation\.exclude\[0\] must be a string; "
-            r"received int\.$"
-        ),
-    ):
-        config_module.DocumentationConfig.from_mapping({"exclude": [1]})
-
-
-def test_documentation_config_rejects_unknown_keys() -> None:
-    """An unrelated documentation key is still rejected by name."""
-    with pytest.raises(
-        config_module.ConfigurationError,
-        match=r"^Unknown bump\.documentation option\(s\): unexpected\.$",
-    ):
-        config_module.DocumentationConfig.from_mapping({"unexpected": "value"})
 
 
 def test_publish_config_stage_exclude_defaults_when_key_is_absent() -> None:

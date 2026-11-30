@@ -10,7 +10,7 @@ import hypothesis.strategies as st
 import pytest
 from hypothesis import given
 
-from lading.commands import bump_docs_fences
+from lading.commands import bump_docs_fences, bump_docs_markdown
 from lading.commands.bump_docs_markdown import NO_BUMP_MARKER as MARKER
 
 
@@ -257,10 +257,34 @@ def test_a_document_with_only_protected_fences_reports_no_change() -> None:
     assert updated == text, "the complete document must be byte-identical"
 
 
+def test_the_transform_is_not_called_for_a_protected_fence() -> None:
+    """A protected fence never reaches the snippet callback."""
+    seen: list[str] = []
+
+    def transform(content: str) -> str:
+        """Record the fence content and rewrite its dependency version."""
+        seen.append(content)
+        return content.replace("0.1.0", "2.0.0")
+
+    protected = f"{MARKER}\n{_toml_fence('0.1.0')}"
+    unprotected = _toml_fence("0.1.0")
+
+    updated = bump_docs_markdown.replace_markdown_fences(
+        f"{protected}\n{unprotected}", "toml", transform
+    )
+
+    assert seen == ['[dependencies]\nalpha = "0.1.0"\n'], (
+        "only the unprotected fence may reach the callback"
+    )
+    assert updated == f"{protected}\n{_toml_fence('2.0.0')}", (
+        "the protected fence must still be copied verbatim"
+    )
+
+
 @st.composite
-def _mixed_fence_documents(draw: st.DrawFn) -> tuple[str, list[str], int]:
-    """Return a mixed document, its protected segments, and changed count."""
-    protected_count = draw(st.integers(min_value=0, max_value=3))
+def _mixed_fence_documents(draw: st.DrawFn) -> tuple[str, str, list[str]]:
+    """Return a mixed document, its exact expected output, and protected slices."""
+    protected_count = draw(st.integers(min_value=1, max_value=3))
     unprotected_count = draw(st.integers(min_value=1, max_value=3))
     flags = [True] * protected_count + [False] * unprotected_count
     shuffled = draw(st.permutations(flags))
@@ -268,38 +292,43 @@ def _mixed_fence_documents(draw: st.DrawFn) -> tuple[str, list[str], int]:
     opener = draw(st.sampled_from(["```toml", "~~~toml"]))
     closer = opener[0] * draw(st.integers(min_value=3, max_value=5))
     segments: list[str] = []
+    expected_segments: list[str] = []
     protected_segments: list[str] = []
     for is_protected in shuffled:
         fence = (
             f"{opener}{ending}[dependencies]{ending}"
             f'alpha = "0.1.0"{ending}{closer}{ending}'
         )
+        marker = f"{MARKER}{ending}" if is_protected else ""
+        segment = f"{marker}{fence}{ending}"
+        segments.append(segment)
         if is_protected:
-            marker = f"{MARKER}{ending}"
             protected_segments.append(f"{marker}{fence}")
+            expected_segments.append(segment)
         else:
-            marker = ""
-        segments.append(f"{marker}{fence}{ending}")
-    return "".join(segments), protected_segments, unprotected_count
+            expected_fence = (
+                f"{opener}{ending}[dependencies]{ending}"
+                f'alpha = "2.0.0"{ending}{closer}{ending}'
+            )
+            expected_segments.append(f"{expected_fence}{ending}")
+    return "".join(segments), "".join(expected_segments), protected_segments
 
 
 @given(document=_mixed_fence_documents())
 def test_protected_fences_are_unchanged_in_mixed_documents(
-    document: tuple[str, list[str], int],
+    document: tuple[str, str, list[str]],
 ) -> None:
-    """Every protected source slice survives while unprotected fences change."""
-    text, protected_segments, unprotected_count = document
+    """Mixed documents render exactly, with every protected slice unchanged."""
+    text, expected, protected_segments = document
 
     updated, changed = _rewrite(text)
 
     assert changed is True, "at least one unprotected fence must change"
+    assert updated == expected, "the complete mixed document must render exactly"
     for segment in protected_segments:
         assert segment in updated, (
             "each protected marker and fence must appear byte-for-byte"
         )
-    assert updated.count('alpha = "2.0.0"') == unprotected_count, (
-        "every unprotected fence must carry the target version"
-    )
     assert updated.count('alpha = "0.1.0"') == len(protected_segments), (
         "every protected fence must keep its original version"
     )

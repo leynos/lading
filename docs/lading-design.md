@@ -589,10 +589,13 @@ lading bump <new_version> [--dry-run] [--diff]
 - A protected fence is copied from its original source lines instead of being
   re-rendered. The snippet callback is not invoked for it, so it cannot set the
   document-level change flag; a file is written and reported only when another
-  fence changes. The reconstruction of unprotected fences, CRLF normalization,
-  and the U+2028 line-index caveat are unchanged. Protection applies only to
-  the documentation pass: workspace README adoption still copies the README,
-  including any protected fence in its original form.
+  fence changes. The plan builder normalizes line endings before the
+  documentation pass, and the dry-run diff discloses a CRLF or CR
+  normalization, so a protected fence keeps its source text apart from that
+  normalization. The reconstruction of unprotected fences and the U+2028
+  line-index caveat are unchanged. Protection
+  applies only to the documentation pass: workspace README adoption still
+  copies the README, including any protected fence in its original form.
 - Shapes the documentation traversal cannot reach are skipped silently, in
   keeping with the manifest pass: a `target` value given as an inline table or
   a scalar, a selector whose value is an inline table, a dependency table below

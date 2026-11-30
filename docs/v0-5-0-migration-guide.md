@@ -57,12 +57,15 @@ ortho_config = "0.9.0"
 ````
 
 A protected fence is copied from the original source, so the version, marker,
-indentation, closing fence, and final newline are unchanged. The fence is not
-reported, and a file whose only fences are protected is not written at all. The
-marker is case-sensitive, tolerates whitespace inside the comment, and is
-associated through the run of HTML comments directly before the fence at the
-same nesting level. A blank line is allowed; prose, a heading, other HTML,
-another fence, or a list or block-quote boundary breaks the association.
+indentation, closing fence, and final newline are unchanged. Like any
+documentation rewrite, the file is written with LF line endings when the
+original used CRLF, and the dry-run diff discloses that change. The fence is
+not reported, and a file whose only fences are protected is not written at
+all. The marker is case-sensitive, tolerates whitespace inside the
+comment, and is associated through the run of HTML comments directly before the
+fence at the same nesting level. A blank line is allowed; prose, a heading,
+other HTML, another fence, or a list or block-quote boundary breaks the
+association.
 
 Both controls affect documentation rewriting only. Workspace README adoption
 still copies the workspace `README.md` into every crate that sets
