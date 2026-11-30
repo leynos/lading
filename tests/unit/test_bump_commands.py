@@ -107,6 +107,16 @@ def _rewrite(
             id="background-operator",
         ),
         pytest.param(
+            "cargo binstall alpha --target x86_64-unknown-linux-gnu --version 1.0.0\n",
+            "cargo binstall alpha --target x86_64-unknown-linux-gnu --version 2.0.0\n",
+            id="binstall-target-alias",
+        ),
+        pytest.param(
+            "cargo install alpha --version 1.0.0 2>/dev/null\n",
+            "cargo install alpha --version 2.0.0 2>/dev/null\n",
+            id="descriptor-redirection",
+        ),
+        pytest.param(
             "cargo add alpha@1.0.0>install.log\n",
             "cargo add alpha@2.0.0>install.log\n",
             id="attached-redirection",
@@ -311,6 +321,36 @@ def test_a_redirection_target_is_not_a_crate_specification() -> None:
 
     assert changed is False, "a redirection target must not be rewritten"
     assert updated == markdown, "the redirection must be byte-identical"
+
+
+def test_an_escaped_option_name_value_is_not_a_crate_specification() -> None:
+    r"""Shell backslash removal makes ``--ro\ot`` the ``--root`` option."""
+    markdown = _fence("cargo install beta --ro\\ot alpha@1.0.0\n")
+
+    updated, changed = _rewrite(markdown)
+
+    assert changed is False, "the directory operand must not be rewritten"
+    assert updated == markdown, "the command must be byte-identical"
+
+
+def test_an_attached_continuation_joins_the_next_word() -> None:
+    """A continued word becomes one non-target crate name."""
+    body = "cargo install other\\\nalpha --version 1.0.0\n"
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is False, "the joined crate is not a target"
+    assert updated == _fence(body), "the text must be byte-identical"
+
+
+def test_a_blank_line_after_a_continuation_starts_a_new_command() -> None:
+    """A continuation joins one physical break, not a following blank line."""
+    body = "echo setup \\\n\ncargo add alpha@1.0.0\n"
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is True, "the cargo command starts a new logical line"
+    assert updated == _fence("echo setup \\\n\ncargo add alpha@2.0.0\n"), updated
 
 
 def test_a_mixed_quote_option_value_is_not_a_crate_specification() -> None:

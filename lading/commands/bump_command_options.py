@@ -85,6 +85,7 @@ VALUE_OPTIONS: typ.Final[dict[str, frozenset[str]]] = {
         "--settings",
         "--strategies",
         "--tag",
+        "--target",
         "--targets",
         "-Z",
     }),

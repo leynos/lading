@@ -1,5 +1,5 @@
 # serializer version: 1
-# name: test_a_changed_block_quoted_fence_keeps_quoted_blank_lines
+# name: test_a_changed_fence_preserves_trailing_blank_lines[block-quoted]
   '''
   > ```toml
   > [dependencies]
@@ -9,7 +9,7 @@
   
   '''
 # ---
-# name: test_a_changed_fence_preserves_a_trailing_blank_line
+# name: test_a_changed_fence_preserves_trailing_blank_lines[plain]
   '''
   ```toml
   [dependencies]

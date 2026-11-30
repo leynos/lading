@@ -48,37 +48,33 @@ def test_an_unchanged_fence_is_copied_verbatim() -> None:
     )
 
 
-def test_a_changed_fence_preserves_a_trailing_blank_line(
-    snapshot: SnapshotAssertion,
+@pytest.mark.parametrize(
+    ("text", "expected_ending"),
+    [
+        pytest.param(
+            '```toml\n[dependencies]\nalpha = "0.1.0"\n\n```\n',
+            "\n\n```\n",
+            id="plain",
+        ),
+        pytest.param(
+            '> ```toml\n> [dependencies]\n> alpha = "0.1.0"\n> \n> ```\n',
+            "> \n> ```\n",
+            id="block-quoted",
+        ),
+    ],
+)
+def test_a_changed_fence_preserves_trailing_blank_lines(
+    text: str, expected_ending: str, snapshot: SnapshotAssertion
 ) -> None:
-    """A blank line before the closer survives a changed fence."""
-    text = '```toml\n[dependencies]\nalpha = "0.1.0"\n\n```\n'
-
+    """A blank line before the closer survives, including inside a block quote."""
     updated, changed = bump_docs_fences.rewrite_markdown_toml_fences(
         text, ("alpha",), "1.2.3"
     )
 
     assert changed, "the dependency version must be rewritten"
     assert updated == snapshot, "the rewritten fence drifted from its snapshot"
-    assert updated.endswith("\n\n```\n"), (
-        "the blank line before the closing fence must be preserved"
-    )
-
-
-def test_a_changed_block_quoted_fence_keeps_quoted_blank_lines(
-    snapshot: SnapshotAssertion,
-) -> None:
-    """A restored blank line keeps the block-quote marker."""
-    text = '> ```toml\n> [dependencies]\n> alpha = "0.1.0"\n> \n> ```\n'
-
-    updated, changed = bump_docs_fences.rewrite_markdown_toml_fences(
-        text, ("alpha",), "1.2.3"
-    )
-
-    assert changed, "the dependency version must be rewritten"
-    assert updated == snapshot, "the rewritten fence drifted from its snapshot"
-    assert updated.endswith("> \n> ```\n"), (
-        "the blank line before the closer must stay inside the block quote"
+    assert updated.endswith(expected_ending), (
+        "the blank line before the closer must be preserved"
     )
 
 

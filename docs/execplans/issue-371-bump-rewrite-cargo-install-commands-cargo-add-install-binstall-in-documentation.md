@@ -136,6 +136,9 @@ exists for this area.
   here-document and redirection-operand exclusion, single `&`, attached
   continuations, mixed-quote option identity, block-quoted blank lines, and
   quoted comparator generation.
+- [x] (2026-11-30 07:30Z) Second CLI review: escaped option names, the binstall
+  `--target` alias, descriptor prefixes, joined continuation words, multiple
+  line breaks after a continuation, and deduplicated trailing-blank-line tests.
 - [ ] Final gates, reassessment, ready transition, and merge.
 
 ## Surprises & discoveries
@@ -257,6 +260,14 @@ exists for this area.
   separator, an odd trailing backslash continues the line, mixed-quote option
   names are decoded for classification only, and an unquoted comparator is
   documented as shell redirection. Date/Author: 2026-11-30, CLI review response.
+- D12. Decision: decode backslash escapes for option identity, consume an
+  adjacent file-descriptor prefix with its redirection, join a continued word
+  with the next line's first word, and count physical line breaks so one
+  continuation joins only one break. Rationale: the second CLI review showed
+  that each form could otherwise misclassify a directory operand, a Git
+  revision, or a crate name. The changes stay within the conservative model:
+  joined words are non-editable, and ambiguous forms skip the rewrite.
+  Date/Author: 2026-11-30, second CLI review response.
 
 ## Outcomes & retrospective
 

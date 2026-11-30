@@ -522,8 +522,12 @@ lading bump <new_version> [--dry-run] [--diff]
   of Cargo options that take a value; other options are flags, `--opt=value` is
   one token, and `--` ends classified-option parsing. Tokens after `--` are
   counted as positionals for the single-positional rule but are never edited.
-  Option identity uses shell quote removal even for tokens that are unsafe to
-  edit, so `--ro"ot"` is recognized as `--root`.
+  Option identity uses shell quote and backslash removal even for tokens that
+  are unsafe to edit, so `--ro"ot"` and `--ro\ot` are recognized as `--root`. A
+  file-descriptor prefix adjacent to a redirection, such as `2>`, is consumed
+  with the redirection. A word ending in a continuation backslash is joined
+  with the next line's first word into one non-editable token, and a blank line
+  after a continuation ends the logical command.
 - Rewrites are span edits applied from the last span to the first. A positional
   `<crate>@<version>` is rewritten when the crate is an exact, non-excluded
   target. A `--version` or `--vers` value is rewritten only when the command

@@ -11,6 +11,7 @@ operators ``&&``, ``||``, ``;`` and ``|``.
 
 import collections.abc as cabc
 import dataclasses as dc
+import re
 import typing as typ
 
 __all__ = [
@@ -22,6 +23,7 @@ __all__ = [
 
 _COMMAND_SEPARATORS: typ.Final[frozenset[str]] = frozenset({"&&", "&", "||", ";", "|"})
 _MIN_QUOTED_LENGTH: typ.Final[int] = 2
+_LINE_BREAK: typ.Final[re.Pattern[str]] = re.compile(r"\r\n|\r|\n")
 REDIRECTION_OPERATORS: typ.Final[tuple[str, ...]] = (
     "&>>",
     "&>",
@@ -270,6 +272,8 @@ class _LineState:
     """Track continuation and comment state while grouping lines."""
 
     continued: bool = False
+    joined_prefix: str | None = None
+    joined_start: int = 0
     in_comment: bool = False
 
 
@@ -282,10 +286,13 @@ def _logical_lines(
     state = _LineState()
     previous_end = 0
     for token in tokens:
-        starts_line = _crosses_newline(content, previous_end, token.start)
+        breaks = _line_break_count(content, previous_end, token.start)
         previous_end = token.end
-        if starts_line:
-            current = _begin_line(state, lines, current)
+        if breaks:
+            current = _begin_line(state, lines, current, breaks)
+        if state.joined_prefix is not None:
+            token = _joined_token(token, state.joined_prefix, state.joined_start)
+            state.joined_prefix = None
         if _consume_line_token(token, state):
             continue
         current.append(token)
@@ -297,9 +304,11 @@ def _begin_line(
     state: _LineState,
     lines: list[list[ShellToken]],
     current: list[ShellToken],
+    breaks: int,
 ) -> list[ShellToken]:
-    """Close the previous logical line unless it was continued."""
-    if not state.continued and current:
+    """Close the previous logical line unless one break was continued."""
+    joined = state.continued and breaks == 1
+    if not joined and current:
         lines.append(current)
         current = []
     state.continued = False
@@ -316,6 +325,9 @@ def _consume_line_token(token: ShellToken, state: _LineState) -> bool:
         return True
     if _ends_with_continuation(token):
         state.continued = True
+        if token.text != "\\":
+            state.joined_prefix = token.text[:-1]
+            state.joined_start = token.start
         return True
     return False
 
@@ -326,9 +338,15 @@ def _ends_with_continuation(token: ShellToken) -> bool:
     return trailing % 2 == 1
 
 
-def _crosses_newline(content: str, start: int, end: int) -> bool:
-    """Return whether ``content[start:end]`` contains a line break."""
-    return any(character in "\r\n" for character in content[start:end])
+def _joined_token(token: ShellToken, prefix: str, start: int) -> ShellToken:
+    """Return a non-editable token joining a continued word to ``token``."""
+    joined = _plain_token(f"{prefix}{token.text}", start)
+    return dc.replace(joined, end=token.end, value_end=token.end)
+
+
+def _line_break_count(content: str, start: int, end: int) -> int:
+    """Return the number of physical line breaks in ``content[start:end]``."""
+    return len(_LINE_BREAK.findall(content[start:end]))
 
 
 def _separator_groups(tokens: cabc.Sequence[ShellToken]) -> list[list[ShellToken]]:
