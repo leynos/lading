@@ -128,13 +128,18 @@ def test_run_rejects_allow_unpublished_with_live(
         "combining --live with --allow-unpublished-workspace-deps must fail "
         "pre-flight with the locked diagnostic"
     )
-    assert caplog.messages == [
-        (
-            "Unpublished workspace dependency override is only valid in dry-run "
-            "mode. Live publish requires all dependency packages to be "
-            "available on crates.io before the dependent crate is published."
+    assert caplog.messages[0] == (
+        "Unpublished workspace dependency override is only valid in dry-run "
+        "mode. Live publish requires all dependency packages to be "
+        "available on crates.io before the dependent crate is published."
+    ), "the rejection must warn that the override is only valid in dry-run mode"
+    assert any(
+        message.startswith(
+            "publish plan unavailable; staging and per-crate publication "
+            "were not reached"
         )
-    ], "the rejection must warn that the override is only valid in dry-run mode"
+        for message in caplog.messages
+    ), "the rejected run must still report that no plan was reached"
 
 
 def _handle_index_missing_version_message(
@@ -164,6 +169,7 @@ def _handle_index_missing_version_message(
                 allow_dirty=True,
                 allow_unpublished_workspace_deps=allow_unpublished_workspace_deps,
             ),
+            crate_display="beta@0.1.0",
         )
 
     return str(excinfo.value)
@@ -247,6 +253,7 @@ def test_index_missing_in_plan_downgrade_snapshot(
             allow_dirty=True,
             allow_unpublished_workspace_deps=True,
         ),
+        crate_display="beta@0.1.0",
     )
 
     assert _warning_records(caplog) == snapshot(name="warning"), (
@@ -369,10 +376,12 @@ def test_pipeline_info_log_snapshot(
     plan, preparation, _staging_root = publish_plan_and_prep
 
     publish_pipeline._dispatch_publication(
-        plan,
-        preparation,
-        options=options,
-        runner=CallTrackingRunner(),
+        publish_pipeline._DispatchRequest(
+            plan=plan,
+            preparation=preparation,
+            options=options,
+            runner=CallTrackingRunner(),
+        )
     )
 
     assert _pipeline_info_records(caplog) == snapshot(), (

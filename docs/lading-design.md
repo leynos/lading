@@ -574,7 +574,7 @@ registry.
 
 ```shell
 lading publish [--live] [--forbid-dirty] [--keep-staging] [--sccache-stats]
-               [--sccache-stats-json PATH]
+               [--sccache-stats-json PATH] [--summary-json PATH]
 ```
 
 - `--live`: By default, the command simulates the entire process, including
@@ -607,6 +607,11 @@ lading publish [--live] [--forbid-dirty] [--keep-staging] [--sccache-stats]
   rehearsal. The environment variables `LADING_SCCACHE_STATS` and
   `LADING_SCCACHE_STATS_JSON` supply defaults so CI can enable it without
   editing a Makefile.
+- `--summary-json PATH`: Write the per-crate outcome summary to a JSON file for
+  release automation (issue #380). A relative path resolves against the
+  workspace root; `LADING_SUMMARY_JSON` supplies the default. The report is
+  observational: a write failure is a WARNING and never changes the publish
+  result.
 
 **Execution Flow:**
 
@@ -811,6 +816,42 @@ _Figure 2: Publish pre-flight sequence from checks through crate publication._
     publication loop. Live publishing is not transactional: if a later crate
     fails, any earlier successful uploads remain on crates.io and are skipped
     on a subsequent run.
+
+### Publish outcome ledger and finalizer
+
+Per-crate progress lines alone cannot answer what became of every planned crate
+once the run ends, especially when a later crate aborts the pipeline.
+`lading.commands.publish_outcomes` therefore owns a `PublishLedger` with one
+`CrateRecord` per planned crate, in plan order. A record holds the package and
+publish `PhaseResult` values, the registry Cargo reported for a live success,
+and a failure detail. `begin_phase` runs before each helper, so a pre-spawn
+failure such as a missing staged root is attributed to the crate being
+attempted; `complete_phase` records the explicit result the helper returns. The
+pipeline never records outcomes by catching exceptions. `publish.run` owns the
+single `abort` call, which converts an in-progress phase to `failed`, and the
+single finalizer, which runs from a `finally` block after staging cleanup.
+
+`derive_outcome` applies one precedence to every record: a failed or unfinished
+phase dominates, then publish `already_published`, then any tolerated
+`downgraded` phase, then publish success (`published` in live mode,
+`dry_run_ok` in dry-run mode), then `not_attempted`. This keeps a dry-run crate
+that packaged before an earlier failure out of both the success and failure
+counts. `publish_outcome_report.PublishOutcomeFinalizer` logs the summary,
+increments `publish.crate` once per planned crate, and optionally writes the
+JSON report. It guards against repeated finalization and suppresses its own
+failures, so reporting cannot mask the publish result.
+
+The registry comes from Cargo's captured `Published … at registry …` or
+`Uploaded … to registry …` status line, matched against the current crate and
+version. Lading does not pass `--registry`, and a manifest `publish` allowlist
+does not prove the effective target, so the adapter reports `unknown` for a dry
+run, an already-published skip, a failure, and any absent, ambiguous, or
+conflicting line. Registry reporting is display-only.
+
+Two limits are inherent. `SIGTERM` and hard termination end the process before
+the finalizer runs, and a CLI workspace-discovery failure happens before
+`publish.run` is entered; neither can produce a summary or `publish.crate`
+series.
 
 ## 4a. `clean` Subcommand Design
 

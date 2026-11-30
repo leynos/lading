@@ -10,6 +10,7 @@ import dataclasses as dc
 import logging
 import typing as typ
 
+from lading.commands.publish_outcomes import registry_label
 from lading.utils import metrics
 from lading.utils.process import with_detail
 
@@ -31,6 +32,7 @@ class _IndexMissingVersionFailure:
     failure: CargoIndexLookupFailure
     failure_message: str
     logger: logging.Logger
+    crate_display: str
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -40,6 +42,7 @@ class _IndexMissingVersionHandling:
     plan: PublishPlan
     options: _PublishExecutionOptions
     logger: logging.Logger
+    crate_display: str | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -66,7 +69,8 @@ def _format_cargo_failure_message(
     """Format a human-readable error string for a failed cargo invocation."""
     stdout, stderr = output
     return with_detail(
-        f"cargo {command} failed for crate {crate_name} with exit code {exit_code}",
+        f"cargo {command} failed for crate {crate_name} "
+        f"({registry_label(None)}) with exit code {exit_code}",
         stdout,
         stderr,
     )
@@ -80,7 +84,7 @@ def _raise_name_extraction_failure(
         "cargo %s for crate %s matched index-missing-version markers "
         "but the dependency name could not be extracted; treating as fatal",
         context.failure.subcommand,
-        context.failure.crate_name,
+        context.crate_display,
     )
     raise context.error_cls(context.failure_message)
 
@@ -97,17 +101,16 @@ def _format_missing_dependency_failure(
 
 
 def _log_missing_dependency_failure(
-    logger: logging.Logger,
-    lookup_failure: CargoIndexLookupFailure,
+    context: _IndexMissingVersionFailure,
     *,
     missing_name: str,
     detail: str,
 ) -> None:
     """Emit the shared warning shape for fatal dependency index misses."""
-    logger.warning(
+    context.logger.warning(
         "cargo %s for crate %s failed due to unindexed dependency %r %s",
-        lookup_failure.subcommand,
-        lookup_failure.crate_name,
+        context.failure.subcommand,
+        context.crate_display,
         missing_name,
         detail,
     )
@@ -139,8 +142,7 @@ def _raise_missing_dependency(
         guidance=wording.guidance,
     )
     _log_missing_dependency_failure(
-        context.logger,
-        context.failure,
+        context,
         missing_name=wording.missing_name,
         detail=wording.detail,
     )
@@ -229,7 +231,7 @@ def _validate_dependency_placement(
     if current_index is None:
         message = (
             f"cargo {context.failure.subcommand} failed for crate "
-            f"{context.failure.crate_name}, but that crate is not part "
+            f"{context.crate_display}, but that crate is not part "
             "of the current publish plan."
         )
         raise context.error_cls(message)
@@ -238,7 +240,7 @@ def _validate_dependency_placement(
     handling.logger.debug(
         "index-missing-version handler: current crate %r at publish-order index %d; "
         "missing dependency canonical name %r",
-        context.failure.crate_name,
+        context.crate_display,
         current_index,
         missing_canonical_name,
     )
@@ -253,7 +255,7 @@ def _validate_dependency_placement(
         _raise_missing_dependency(
             context,
             _placement_wording(
-                context.failure.crate_name,
+                context.crate_display,
                 missing_name,
                 current_index=current_index,
                 missing_index=missing_index,
@@ -281,13 +283,15 @@ def _emit_downgrade_success(
         subcommand=failure.subcommand,
         missing_crate=missing_name,
     )
+    crate_display = handling.crate_display or failure.crate_name
     handling.logger.warning(
         "cargo %s for crate %s could not resolve sibling dependency %s "
-        "from crates.io; continuing because the unpublished workspace "
+        "from crates.io (%s); continuing because the unpublished workspace "
         "dependency override is enabled",
         failure.subcommand,
-        failure.crate_name,
+        crate_display,
         missing_name,
+        registry_label(None),
     )
     handling.logger.debug(
         "canonicalised dependency name %r -> %r",
@@ -299,7 +303,7 @@ def _emit_downgrade_success(
         "dependency %s (index %d) is part of the publish plan and the "
         "unpublished workspace dependency override is enabled",
         failure.subcommand,
-        failure.crate_name,
+        crate_display,
         placement.current_index,
         missing_name,
         placement.missing_index,
@@ -318,9 +322,10 @@ def _handle_index_missing_version(
     is in the current publish plan and the caller opted into the dry-run
     override.
     """
+    crate_display = handling.crate_display or failure.crate_name
     failure_message = _format_cargo_failure_message(
         failure.subcommand,
-        failure.crate_name,
+        crate_display,
         failure.exit_code,
         (failure.stdout, failure.stderr),
     )
@@ -329,6 +334,7 @@ def _handle_index_missing_version(
         failure=failure,
         failure_message=failure_message,
         logger=handling.logger,
+        crate_display=crate_display,
     )
 
     missing_name = failure.missing_dependency_name
@@ -354,7 +360,7 @@ def _downgrade_or_raise(
         "index-missing-version handler: allow_unpublished_workspace_deps=%r "
         "for crate %r; %s",
         handling.options.allow_unpublished_workspace_deps,
-        failure.crate_name,
+        context.crate_display,
         "will raise"
         if not handling.options.allow_unpublished_workspace_deps
         else "will downgrade to warning",

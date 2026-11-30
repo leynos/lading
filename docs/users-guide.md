@@ -755,21 +755,126 @@ remaining crates.
 
 Each `cargo package` and `cargo publish` invocation streams its own output (the
 `Compiling` lines from a verify build appear as cargo emits them) and reports
-its position in the publish order and its elapsed time when it succeeds, so an
-operator can tell which crate a run is on and a slow verify build can be
-attributed to a crate:
+its `name@version`, position in the publish order, and elapsed time when it
+succeeds, so an operator can tell which crate a run is on and a slow verify
+build can be attributed to a crate:
 
 <!-- tested-example: users-guide-example-22 -->
 
 ```plaintext
-INFO: Running cargo package for crate alpha (1/3)
-INFO: Successfully packaged crate alpha (1/3) in 84.2s
-INFO: Running cargo publish --dry-run for crate alpha (1/3)
-INFO: Dry-run publish succeeded for crate alpha (1/3) in 61.9s
+INFO: Running cargo package for crate alpha@0.1.0 (1/3)
+INFO: Successfully packaged crate alpha@0.1.0 (1/3) in 84.2s
+INFO: Running cargo publish --dry-run for crate alpha@0.1.0 (1/3)
+INFO: Dry-run publish succeeded for crate alpha@0.1.0 (1/3) in 61.9s; registry unknown
+```
+
+The registry is reported only when Cargo's own success line names it. A live
+publish therefore reports the observed target:
+
+```plaintext
+INFO: Successfully published crate ortho_l10n@0.10.0 to registry crates-io (1/5) in 3.8s
+```
+
+A dry run, an already-published skip, and a failure have no trustworthy
+registry evidence, so those lines say `registry unknown` rather than assuming
+`crates-io`:
+
+```plaintext
+WARNING: Crate alpha@0.1.0 is already published at registry unknown; skipping
+ERROR: cargo publish failed for crate beta@0.1.0 (registry unknown) with exit code 1: ...
 ```
 
 The same durations are recorded per crate and subcommand in the metrics summary
 printed at exit (see [Observability](#observability)).
+
+#### The end-of-run outcome summary
+
+Every `lading publish` run ends with a summary that reports one outcome per
+planned crate, including when the run fails or is interrupted. The summary is
+logged at `INFO` on success and at `ERROR` on failure, before the
+`Publish workflow completed successfully` line:
+
+<!-- markdownlint-disable MD013 -->
+
+<!-- tested-example: users-guide-example-36 -->
+
+```plaintext
+INFO: Publish outcome summary (dry-run): status=succeeded published=0 dry_run_ok=3 already_published=0 dry_run_downgraded=0 failed=0 not_attempted=0
+INFO: Dry-run OK (3): alpha@0.1.0, beta@0.1.0, gamma@0.1.0
+```
+
+<!-- markdownlint-enable MD013 -->
+
+Each non-empty outcome group is listed on its own line. Failed entries also
+carry the registry label and the failure detail. Crates skipped by
+`publish = false` or `publish.exclude` are listed separately and are not
+outcomes:
+
+<!-- markdownlint-disable MD013 -->
+
+<!-- tested-example: users-guide-example-37 -->
+
+```plaintext
+ERROR: Publish outcome summary (live): status=failed published=1 dry_run_ok=0 already_published=0 dry_run_downgraded=0 failed=1 not_attempted=1
+ERROR: Published (1): alpha@0.1.0
+ERROR: Failed (1): beta@0.1.0 (registry unknown): cargo package failed for crate beta@0.1.0 (registry unknown) with exit code 1: ...
+ERROR: Not attempted (1): gamma@0.1.0
+INFO: Skipped (publish = false) (1): delta@0.1.0
+```
+
+<!-- markdownlint-enable MD013 -->
+
+The outcomes are:
+
+- `published`: a live publish succeeded.
+- `dry_run_ok`: a dry-run publish succeeded.
+- `already_published`: Cargo reported the version as already present.
+- `dry_run_downgraded`: a dry-run phase hit an index miss that
+  `--allow-unpublished-workspace-deps` tolerates.
+- `failed`: a phase failed or was interrupted.
+- `not_attempted`: no publish attempt was made. A dry-run crate that packaged
+  before an earlier failure still has no publish attempt to classify, so it is
+  `not_attempted` rather than a success.
+
+The summary cannot be produced by `SIGTERM` or a hard termination, because the
+process ends before the finalizer runs. A CLI workspace-discovery failure also
+happens before the publish command starts, so it reports its own error and no
+summary.
+
+#### Writing the summary as JSON
+
+Pass `--summary-json PATH` to write the same summary as a JSON report for
+release automation. A relative path resolves against the workspace root, like
+every other path `lading` accepts, and the `LADING_SUMMARY_JSON` environment
+variable supplies the default:
+
+<!-- tested-example: users-guide-example-38 -->
+
+```bash
+lading publish --summary-json target/publish-summary.json
+```
+
+The report contains `schema_version`, `mode` (`live` or `dry-run`), `status`
+(`succeeded` or `failed`), `plan_available`, `error` (a string or `null`), and
+`crates`, with one entry per planned crate:
+
+```json
+{
+  "crate": "alpha",
+  "version": "0.1.0",
+  "outcome": "dry_run_ok",
+  "registry": null,
+  "package": "succeeded",
+  "publish": "succeeded",
+  "detail": null
+}
+```
+
+It also carries `totals` per outcome and separate `skipped_manifest` and
+`skipped_configuration` lists, each entry naming a crate and version. When the
+failure happens before planning, `plan_available` is `false`, `crates` is
+empty, and `error` names the failure. A report write that fails is logged as a
+warning and does not change the publish result.
 
 At the end of the run, `lading publish` prints a summary of the publish plan it
 computed, listing the crates to publish and any crates skipped because they are
@@ -1362,6 +1467,20 @@ the publish pipeline, recorded whether or not the invocation succeeded. Labels:
 
 - `subcommand` — `package` or `publish`.
 - `crate` — the crate the invocation ran for.
+
+#### `publish.crate`
+
+One increment per planned crate, recorded once when the run ends, including on
+failure. Labels:
+
+- `crate` — the crate name.
+- `outcome` — `published`, `dry_run_ok`, `already_published`,
+  `dry_run_downgraded`, `failed`, or `not_attempted`, with the meanings given in
+  [the end-of-run outcome summary](#the-end-of-run-outcome-summary).
+
+Crates skipped by `publish = false` or `publish.exclude` are not planned for
+publication and have no series. A run that fails before planning records no
+`publish.crate` series at all.
 
 #### `publish.preflight`
 

@@ -1,11 +1,14 @@
 """Unit tests for adapting cargo output into structured index failures."""
 
+import typing as typ
+
 import pytest
 
 from lading.commands.cargo_output_adapter import (
     CargoAlreadyPublishedFailure,
     CargoIndexLookupFailure,
     CargoSubprocessResult,
+    extract_published_registry,
     parse_already_published_failure,
 )
 
@@ -182,3 +185,104 @@ def test_parse_index_lookup_failure_returns_structured_failure(
         stderr=stderr,
         missing_dependency_name=expected_name,
     ), "the parsed failure must retain the command context and dependency name"
+
+
+class _RegistryCase(typ.NamedTuple):
+    """Cargo output streams and the registry they must yield."""
+
+    stdout: str
+    stderr: str
+    expected: str | None
+
+
+_REGISTRY_CASES = (
+    pytest.param(
+        _RegistryCase(
+            stdout="",
+            stderr="    Published alpha v0.1.0 at registry `crates-io`",
+            expected="crates-io",
+        ),
+        id="published-backticks",
+    ),
+    pytest.param(
+        _RegistryCase(
+            stdout="",
+            stderr="Published alpha v0.1.0 at registry internal-registry",
+            expected="internal-registry",
+        ),
+        id="published-without-backticks",
+    ),
+    pytest.param(
+        _RegistryCase(
+            stdout="",
+            stderr="    Uploaded alpha v0.1.0 to registry `crates-io`",
+            expected="crates-io",
+        ),
+        id="uploaded-backticks",
+    ),
+    pytest.param(
+        _RegistryCase(
+            stdout="Uploaded alpha v0.1.0 to registry crates-io",
+            stderr="",
+            expected="crates-io",
+        ),
+        id="uploaded-on-stdout",
+    ),
+    pytest.param(
+        _RegistryCase(
+            stdout="",
+            stderr="    Published beta v0.1.0 at registry `crates-io`",
+            expected=None,
+        ),
+        id="different-crate",
+    ),
+    pytest.param(
+        _RegistryCase(
+            stdout="",
+            stderr="    Published alpha v0.2.0 at registry `crates-io`",
+            expected=None,
+        ),
+        id="different-version",
+    ),
+    pytest.param(
+        _RegistryCase(stdout="", stderr="no status line", expected=None),
+        id="missing-line",
+    ),
+    pytest.param(
+        _RegistryCase(
+            stdout="    Published alpha v0.1.0 at registry `crates-io`",
+            stderr="    Uploaded alpha v0.1.0 to registry `internal`",
+            expected=None,
+        ),
+        id="conflicting-lines",
+    ),
+    pytest.param(
+        _RegistryCase(
+            stdout="    Published other v9.9.9 at registry `elsewhere`",
+            stderr="    Published alpha v0.1.0 at registry `crates-io`",
+            expected="crates-io",
+        ),
+        id="ignores-other-crates",
+    ),
+    pytest.param(
+        _RegistryCase(
+            stdout="    Published alpha v0.1.0 at registry `crates-io`",
+            stderr="    Published alpha v0.1.0 at registry crates-io",
+            expected="crates-io",
+        ),
+        id="same-registry-in-both-streams",
+    ),
+)
+
+
+@pytest.mark.parametrize("case", _REGISTRY_CASES)
+def test_extract_published_registry(case: _RegistryCase) -> None:
+    """Only an unambiguous line for the current crate and version counts."""
+    result = CargoSubprocessResult(exit_code=0, stdout=case.stdout, stderr=case.stderr)
+
+    assert (
+        extract_published_registry(
+            crate_name="alpha", crate_version="0.1.0", result=result
+        )
+        == case.expected
+    ), "the registry must come from Cargo's own line for this crate and version"

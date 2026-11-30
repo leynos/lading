@@ -15,6 +15,13 @@ entirely; both shapes are recognized. The adapter likewise recognizes Cargo's
 already-published registry diagnostic as ``CargoAlreadyPublishedFailure``.
 Non-matching or successful invocations return ``None``.
 
+``extract_published_registry`` is a display-only query. After a live publish
+succeeds it reads Cargo's own ``Published <name> v<version> at registry
+<registry>`` or ``Uploaded <name> v<version> to registry <registry>`` status
+line, matching the current crate and version. It returns :data:`None` when the
+line is absent, ambiguous, or names a different crate or version; publication
+behaviour never depends on it.
+
 Example
 -------
 ```python
@@ -87,6 +94,22 @@ _INDEX_MISSING_PACKAGE_NAME_PATTERN = re.compile(
 _INDEX_MISS_NAME_PATTERNS: tuple[re.Pattern[str], ...] = (
     _INDEX_MISSING_VERSION_NAME_PATTERN,
     _INDEX_MISSING_PACKAGE_NAME_PATTERN,
+)
+
+# Cargo reports a successful live publication in one of two status forms. The
+# registry is usually backtick-quoted, so the pattern accepts the backticks as
+# optional punctuation rather than as part of the name.
+_PUBLISHED_REGISTRY_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"^\s*Published\s+(?P<name>[A-Za-z0-9_.-]+)\s+v(?P<version>\S+)\s+"
+        r"at\s+registry\s+`?(?P<registry>[^`\s]+)`?\s*$",
+        re.MULTILINE,
+    ),
+    re.compile(
+        r"^\s*Uploaded\s+(?P<name>[A-Za-z0-9_.-]+)\s+v(?P<version>\S+)\s+"
+        r"to\s+registry\s+`?(?P<registry>[^`\s]+)`?\s*$",
+        re.MULTILINE,
+    ),
 )
 
 
@@ -272,6 +295,76 @@ def parse_already_published_failure(
         stdout=result.stdout,
         stderr=result.stderr,
     )
+
+
+def extract_published_registry(
+    *,
+    crate_name: str,
+    crate_version: str,
+    result: CargoSubprocessResult,
+) -> str | None:
+    """Return the registry Cargo reported for a successful live publish.
+
+    Cargo's status line is the only authoritative evidence of the target
+    registry: lading never passes ``--registry`` and a crate's manifest may or
+    may not restrict publication. The line is matched against the current crate
+    and version so a stale or adjacent line cannot be attributed to this
+    invocation.
+
+    Parameters
+    ----------
+    crate_name : str
+        Name of the crate whose publish invocation produced ``result``.
+    crate_version : str
+        Version of that crate, without a leading ``v``.
+    result : CargoSubprocessResult
+        Completed Cargo invocation output.
+
+    Returns
+    -------
+    str | None
+        The registry name when Cargo reported exactly one registry for this
+        crate and version; otherwise :data:`None` when the line is missing,
+        names another crate or version, or reports conflicting registries.
+
+    Examples
+    --------
+    >>> result = CargoSubprocessResult(
+    ...     0,
+    ...     "",
+    ...     "    Published alpha v0.1.0 at registry `crates-io`",
+    ... )
+    >>> extract_published_registry(
+    ...     crate_name="alpha", crate_version="0.1.0", result=result
+    ... )
+    'crates-io'
+
+    A different crate version is not this invocation's evidence:
+
+    >>> extract_published_registry(
+    ...     crate_name="alpha", crate_version="0.2.0", result=result
+    ... ) is None
+    True
+    """
+    registries = [
+        match.group("registry")
+        for stream in (result.stderr, result.stdout)
+        for pattern in _PUBLISHED_REGISTRY_PATTERNS
+        for match in pattern.finditer(stream)
+        if match.group("name") == crate_name and match.group("version") == crate_version
+    ]
+    if not registries:
+        return None
+    unique_registries = set(registries)
+    if len(unique_registries) != 1:
+        LOGGER.debug(
+            "cargo publish status for %s@%s named conflicting registries: %s",
+            crate_name,
+            crate_version,
+            ", ".join(sorted(unique_registries)),
+        )
+        return None
+    return unique_registries.pop()
 
 
 def _output_matches_index_markers(haystack: str) -> bool:

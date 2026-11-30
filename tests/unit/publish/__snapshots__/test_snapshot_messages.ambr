@@ -2,10 +2,10 @@
 # name: test_already_published_warning_snapshot[index-exists]
   tuple(
     tuple(
-      'Crate %s @ %s is already published; skipping',
+      'Crate %s is already published at %s; skipping',
       tuple(
-        'beta',
-        '0.1.0',
+        'beta@0.1.0',
+        'registry unknown',
       ),
     ),
   )
@@ -13,10 +13,10 @@
 # name: test_already_published_warning_snapshot[uploaded]
   tuple(
     tuple(
-      'Crate %s @ %s is already published; skipping',
+      'Crate %s is already published at %s; skipping',
       tuple(
-        'beta',
-        '0.1.0',
+        'beta@0.1.0',
+        'registry unknown',
       ),
     ),
   )
@@ -24,18 +24,19 @@
 # name: test_index_missing_in_plan_downgrade_snapshot[warning]
   tuple(
     tuple(
-      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io; continuing because the unpublished workspace dependency override is enabled',
+      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io (%s); continuing because the unpublished workspace dependency override is enabled',
       tuple(
         'package',
-        'beta',
+        'beta@0.1.0',
         'alpha',
+        'registry unknown',
       ),
     ),
   )
 # ---
 # name: test_index_missing_in_plan_fatal_message_snapshot[out_of_order][message]
   '''
-  cargo package failed for crate beta with exit code 1: error: failed to prepare local package for uploading
+  cargo package failed for crate beta@0.1.0 (registry unknown) with exit code 1: error: failed to prepare local package for uploading
   <blank>
   Caused by:
     failed to select a version for the requirement `alpha = "^0.1.0"`
@@ -43,7 +44,7 @@
     location searched: crates.io index
     required by package `beta v0.1.0`
   <blank>
-  dependency 'alpha' appears after crate 'beta' in publish order, so it will not be available when this crate is published. Adjust publish.order so the dependency comes first, or omit publish.order and rely on dependency-derived topological sorting.
+  dependency 'alpha' appears after crate 'beta@0.1.0' in publish order, so it will not be available when this crate is published. Adjust publish.order so the dependency comes first, or omit publish.order and rely on dependency-derived topological sorting.
   '''
 # ---
 # name: test_index_missing_in_plan_fatal_message_snapshot[out_of_order][warning]
@@ -52,7 +53,7 @@
       'cargo %s for crate %s failed due to unindexed dependency %r %s',
       tuple(
         'package',
-        'beta',
+        'beta@0.1.0',
         'alpha',
         'which appears after the current crate in publish order; cannot continue',
       ),
@@ -61,7 +62,7 @@
 # ---
 # name: test_index_missing_in_plan_fatal_message_snapshot[self_dependency][message]
   '''
-  cargo package failed for crate beta with exit code 1: error: failed to prepare local package for uploading
+  cargo package failed for crate beta@0.1.0 (registry unknown) with exit code 1: error: failed to prepare local package for uploading
   <blank>
   Caused by:
     failed to select a version for the requirement `beta = "^0.1.0"`
@@ -69,7 +70,7 @@
     location searched: crates.io index
     required by package `beta v0.1.0`
   <blank>
-  dependency 'beta' is the same crate as 'beta', so the publish plan cannot make it available before itself. Remove the self-dependency from the crate manifest.
+  dependency 'beta' is the same crate as 'beta@0.1.0', so the publish plan cannot make it available before itself. Remove the self-dependency from the crate manifest.
   '''
 # ---
 # name: test_index_missing_in_plan_fatal_message_snapshot[self_dependency][warning]
@@ -78,7 +79,7 @@
       'cargo %s for crate %s failed due to unindexed dependency %r %s',
       tuple(
         'package',
-        'beta',
+        'beta@0.1.0',
         'beta',
         'which is the current crate; cannot continue',
       ),
@@ -87,7 +88,7 @@
 # ---
 # name: test_index_missing_out_of_plan_message_snapshot[message]
   '''
-  cargo package failed for crate beta with exit code 1: error: failed to prepare local package for uploading
+  cargo package failed for crate beta@0.1.0 (registry unknown) with exit code 1: error: failed to prepare local package for uploading
   Caused by:
     failed to select a version for the requirement `external_crate = "^1"`
     location searched: crates.io index
@@ -101,7 +102,7 @@
       'cargo %s for crate %s failed due to unindexed dependency %r %s',
       tuple(
         'package',
-        'beta',
+        'beta@0.1.0',
         'external_crate',
         'which is not in the current publish plan; cannot continue',
       ),
@@ -110,7 +111,7 @@
 # ---
 # name: test_index_missing_version_message_snapshot[flag_disabled][message]
   '''
-  cargo package failed for crate beta with exit code 1: error: failed to prepare local package for uploading
+  cargo package failed for crate beta@0.1.0 (registry unknown) with exit code 1: error: failed to prepare local package for uploading
   <blank>
   Caused by:
     failed to select a version for the requirement `alpha = "^0.1.0"`
@@ -127,7 +128,7 @@
       'cargo %s for crate %s failed due to unindexed dependency %r %s',
       tuple(
         'package',
-        'beta',
+        'beta@0.1.0',
         'alpha',
         '(in plan); enable the dry-run unpublished workspace dependency override to downgrade to a warning, or follow the staged-publish workaround',
       ),
@@ -136,7 +137,7 @@
 # ---
 # name: test_index_missing_version_message_snapshot[name_extraction_failure][message]
   '''
-  cargo package failed for crate beta with exit code 1: error: failed to prepare local package for uploading
+  cargo package failed for crate beta@0.1.0 (registry unknown) with exit code 1: error: failed to prepare local package for uploading
   <blank>
   Caused by:
     failed to select a version for the requirement without a quoted name
@@ -149,7 +150,7 @@
       'cargo %s for crate %s matched index-missing-version markers but the dependency name could not be extracted; treating as fatal',
       tuple(
         'package',
-        'beta',
+        'beta@0.1.0',
       ),
     ),
   )
@@ -178,37 +179,37 @@
     tuple(
       'Live pipeline: starting crate %s',
       tuple(
-        'alpha',
+        'alpha@0.1.0',
       ),
     ),
     tuple(
       'Live pipeline: completed crate %s',
       tuple(
-        'alpha',
+        'alpha@0.1.0',
       ),
     ),
     tuple(
       'Live pipeline: starting crate %s',
       tuple(
-        'beta',
+        'beta@0.1.0',
       ),
     ),
     tuple(
       'Live pipeline: completed crate %s',
       tuple(
-        'beta',
+        'beta@0.1.0',
       ),
     ),
     tuple(
       'Live pipeline: starting crate %s',
       tuple(
-        'gamma',
+        'gamma@0.1.0',
       ),
     ),
     tuple(
       'Live pipeline: completed crate %s',
       tuple(
-        'gamma',
+        'gamma@0.1.0',
       ),
     ),
   )

@@ -15,6 +15,7 @@ import pytest
 
 from lading.commands import publish_execution, publish_pipeline
 from lading.commands.publish_errors import PublishError, PublishPreflightError
+from lading.commands.publish_outcomes import crate_label
 from lading.utils import metrics
 
 from .conftest import CallTrackingRunner, make_failing_runner
@@ -48,7 +49,7 @@ _TIMING_CASES = (
             action=publish_pipeline._package_crate,
             live=False,
             subcommand="package",
-            expected_message="Successfully packaged crate alpha (1/3) in 2.5s",
+            expected_message="Successfully packaged crate alpha@0.1.0 (1/3) in 2.5s",
         ),
         id="package",
     ),
@@ -57,7 +58,10 @@ _TIMING_CASES = (
             action=publish_pipeline._publish_crate,
             live=False,
             subcommand="publish",
-            expected_message="Dry-run publish succeeded for crate alpha (1/3) in 2.5s",
+            expected_message=(
+                "Dry-run publish succeeded for crate alpha@0.1.0 (1/3) "
+                "in 2.5s; registry unknown"
+            ),
         ),
         id="publish-dry-run",
     ),
@@ -66,7 +70,10 @@ _TIMING_CASES = (
             action=publish_pipeline._publish_crate,
             live=True,
             subcommand="publish",
-            expected_message="Successfully published crate alpha (1/3) in 2.5s",
+            expected_message=(
+                "Successfully published crate alpha@0.1.0 to registry unknown "
+                "(1/3) in 2.5s"
+            ),
         ),
         id="publish-live",
     ),
@@ -239,16 +246,27 @@ def test_publish_progress_lines_carry_position_and_elapsed_time(
     )
 
     publish_pipeline._for_each_publishable_crate(
-        state, runner=CallTrackingRunner(), action=publish_pipeline._publish_crate
+        state,
+        runner=CallTrackingRunner(),
+        action=publish_pipeline._publish_crate,
+        phase="publish",
     )
 
     total = len(plan.publishable)
     expected: list[str] = []
     for index, crate in enumerate(plan.publishable, start=1):
-        expected.append(f"{lines.start_prefix} {crate.name} ({index}/{total})")
-        expected.append(
-            f"{lines.success_prefix} {crate.name} ({index}/{total}) in 5.0s"
-        )
+        label = crate_label(crate)
+        expected.append(f"{lines.start_prefix} {label} ({index}/{total})")
+        if lines.live:
+            expected.append(
+                f"{lines.success_prefix} {label} to registry unknown "
+                f"({index}/{total}) in 5.0s"
+            )
+        else:
+            expected.append(
+                f"{lines.success_prefix} {label} ({index}/{total}) in 5.0s; "
+                "registry unknown"
+            )
     assert caplog.messages == expected, "one start and one success line per crate"
 
 
