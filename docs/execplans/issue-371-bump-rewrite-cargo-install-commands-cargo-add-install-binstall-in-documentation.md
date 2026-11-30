@@ -5,12 +5,14 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE (implementation and gates; pull request pending merge)
 
 Branch:
 `issue-371-bump-rewrite-cargo-install-commands-cargo-add-install-binstall-in-documentation`
 
 Issue: <https://github.com/leynos/lading/issues/371>
+
+Pull request: <https://github.com/leynos/lading/pull/432>
 
 Roadmap item: "Rewrite Cargo install commands in documentation" in
 `docs/roadmap.md`, Step 2.2.
@@ -309,13 +311,19 @@ exists for this area.
 ## Outcomes & retrospective
 
 The configuration, rewriter, integration, and documentation are complete and
-covered by unit, integration, and BDD tests. The command pass preserves the
-existing plan and reporting architecture. The main lesson is that the issue's
-plan described an older module layout; checking the current tree before
-following file-level instructions avoided a needless rename and a duplicated
-scanner. A second lesson is that shell syntax has several ways to make a
-"version" token unsafe (comments, quoting, expansion), so the conservative
-eligibility rules matter as much as the happy-path grammar.
+covered by unit, integration, property, and BDD tests. The command pass
+preserves the existing plan and reporting architecture, and every touched
+production file measures CodeScene 10.00.
+
+The main lesson is that the issue's plan described an older module layout;
+checking the current tree before following file-level instructions avoided a
+needless rename and a duplicated scanner. A second lesson is that shell syntax
+has many ways to make a "version" token unsafe — comments, quoting, escapes,
+here-documents, redirections, descriptors, grouping parentheses, and line
+continuations — so the conservative eligibility rules and repeated review
+rounds mattered as much as the happy-path grammar. The final module split
+(recognition/editing, tokenizer, argument classification, option vocabulary)
+followed both the size limit and the code-health gates.
 
 ## Context and orientation
 
@@ -623,11 +631,20 @@ failed milestone can be reverted without disturbing the others.
   snapshot test passed.
 - Milestone 2: `make test` reported 2,149 passed and 29 skipped after the
   CodeRabbit hardening.
-- New-module coverage measured with `pytest --cov` was 98% for both
-  `bump_commands.py` and `bump_command_tokens.py`.
-- CodeRabbit milestone 2 findings (comments, quoted options, shell expansion)
-  were fixed and covered by regression tests.
-- Final gate transcripts are appended here after the final run.
+- Final local gates at `a6ffc1c4`: `make check-fmt`, `make lint` (including
+  Ruff, Interrogate, Pylint, df12-pylint, ambrleaks, Skylos, and duplication),
+  `make typecheck`, `make test` (2,278 passed, 29 skipped),
+  `make markdownlint`, and `make nixie` all pass.
+- Command-module coverage measured with `pytest --cov` is 99% overall:
+  `bump_command_arguments.py` 100%, `bump_command_options.py` 100%,
+  `bump_command_tokens.py` 99%, and `bump_commands.py` 97%.
+- CodeScene reports 10.00 for every touched production file, including the
+  final refactors. Hosted CodeScene and CI were green on the immediately
+  preceding head; the final head is rechecked before merge.
+- CodeRabbit CLI and hosted assessment rounds found and cleared shell edge
+  cases across comments, quoting, escapes, here-documents, redirections,
+  descriptors, continuations, background operators, grouping parentheses, and
+  comparator quoting. The final CLI review reported zero verified findings.
 
 ## Interfaces and dependencies
 
@@ -659,3 +676,8 @@ discovery.
 - 2026-11-30: created from the issue's CodeRabbit plan and the current tree.
   Recorded the scanner's existing location, the tokenizer split, and the
   CodeRabbit hardening decisions.
+- 2026-11-30: reconciled the plan with the final implementation after the
+  hosted assessments and four CLI review rounds. Recorded the final module
+  layout, tolerance overrun, gate results, coverage, and closure status. The
+  milestones, obligations, and acceptance mapping are unchanged; the additions
+  are the shell-grammar corrections and their regression tests.
