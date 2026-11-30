@@ -657,7 +657,9 @@ token, so `latest`, `*`, compound ranges such as `>=1, <2`,
 `--version=<version>`, the standalone `cargo-binstall` executable,
 environment-variable prefixes such as `CARGO_TERM_COLOR=always cargo add`, or
 `sudo`; those commands keep their versions. Changed fences keep their original
-blank lines before the closing fence. Dry-run reporting and the
+blank lines before the closing fence. A changed fence is otherwise re-rendered
+by the shared Markdown scanner: body lines use the opening fence's line ending,
+and an unclosed fence gains a closing fence. Dry-run reporting and the
 `(documentation)` suffix are the same as for TOML fences.
 
 #### Confinement preflight

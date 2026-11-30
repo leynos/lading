@@ -143,8 +143,7 @@ def _is_descriptor_redirection(tokens: cabc.Sequence[ShellToken], index: int) ->
         return False
     operator = tokens[index + 1]
     return (
-        tokens[index].end == operator.start
-        and _argument_text(operator) in REDIRECTION_OPERATORS
+        tokens[index].end == operator.start and operator.text in REDIRECTION_OPERATORS
     )
 
 
@@ -173,7 +172,7 @@ def _redirection_span(tokens: cabc.Sequence[ShellToken], index: int) -> int:
     """Return how many tokens a redirection at ``index`` consumes."""
     if _is_descriptor_redirection(tokens, index):
         return 3
-    if _argument_text(tokens[index]) in REDIRECTION_OPERATORS:
+    if tokens[index].text in REDIRECTION_OPERATORS:
         return 2
     return 0
 

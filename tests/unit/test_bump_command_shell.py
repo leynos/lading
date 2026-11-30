@@ -128,6 +128,28 @@ def test_an_option_value_after_a_redirection_is_consumed() -> None:
     ), updated
 
 
+def test_a_quoted_operator_does_not_hide_a_second_positional() -> None:
+    """A quoted ``>`` is a literal value, so ``beta`` remains a positional."""
+    markdown = _fence("cargo install alpha --version 1.0.0 --root '>' beta\n")
+
+    updated, changed = _rewrite(markdown)
+
+    assert changed is False, "two positionals make the shared flag ambiguous"
+    assert updated == markdown, "the command must be byte-identical"
+
+
+def test_a_quoted_operator_value_is_not_a_crate() -> None:
+    """The literal ``>`` option value is consumed, and ``beta`` is a positional."""
+    markdown = _fence("cargo install alpha --version 1.0.0 --root '>'\n")
+
+    updated, changed = _rewrite(markdown)
+
+    assert changed is True, "the single positional target still allows the flag"
+    assert updated == _fence("cargo install alpha --version 2.0.0 --root '>'\n"), (
+        updated
+    )
+
+
 def test_a_redirection_target_is_not_an_option_value_crate() -> None:
     """The value after a skipped redirection is the option operand, not a crate."""
     body = "cargo install beta --root >build.log alpha@1.0.0\n"

@@ -54,8 +54,11 @@ versions. TOML fences, dry-run reporting, atomic writes, and the
   named in `command_languages`.
 - Only crates in the bump's updated set are rewrite targets. `bump.exclude`
   must therefore exclude a crate from command rewrites automatically.
-- Rewrites edit only the version substring. Quoting, whitespace, comments,
-  line continuations, and every other byte of a fence must survive.
+- Rewrites edit only the version substring. Quoting, whitespace, comments, line
+  continuations, and every other byte of a fence must survive, subject to the
+  established fence reconstruction shared with the TOML pass: a changed fence
+  uses the opener's line ending for body lines, an unclosed fence gains a
+  closer, and `PlanBuilder.read` normalizes line endings before the pass.
 - The change flag is semantic. A fence that already carries the target version
   must report no change, and the documentation file must be proposed, written,
   and reported once.
@@ -152,6 +155,9 @@ exists for this area.
 - [x] (2026-11-30 09:20Z) Last CLI review: flush a pending word at end of
   input, keep shell operators separate from continued words, and use the
   redirection-aware lookup for ordinary value-taking options.
+- [x] (2026-11-30 10:15Z) Assessment follow-up: quoted operators stay literal,
+  the grouping module split brings the tokenizer under 400 lines, and
+  `INV-lossless` is scoped to the established fence reconstruction.
 - [ ] Final gates, reassessment, ready transition, and merge.
 
 ## Surprises & discoveries
@@ -293,13 +299,28 @@ exists for this area.
   both test modules under 400 lines. Date/Author: 2026-11-30, third CLI review
   response.
 - D14. Decision: reject a configured fence language containing a backtick.
-  Rationale: CommonMark forbids backticks in a backtick fence's info string, so
-  such an entry could never match a fence and would be silently ignored. Tildes
-  remain allowed. The unverified suggestion to rename the shared private
-  `_string_tuple` coercer is not adopted: `lading/config.py` and
-  `lading/config_publish_preflight.py` already import it, so a rename is an
-  unrelated cross-module refactor. Date/Author: 2026-11-30, final CLI review
-  response.
+  Rationale: a backtick fence cannot carry a backtick in its info string, and a
+  backtick entry is rejected as a deliberate configuration restriction so a
+  typo is not silently ignored. Tilde fences could carry one, but the
+  restriction remains intentional and is documented as such. The unverified
+  suggestion to rename the shared private `_string_tuple` coercer is not
+  adopted: `lading/config.py` and `lading/config_publish_preflight.py` already
+  import it, so a rename is an unrelated cross-module refactor. Date/Author:
+  2026-11-30, final CLI review response.
+- D16. Decision: scope `INV-lossless` to the established fence reconstruction.
+  Rationale: the approved plan explicitly kept `replace_markdown_fences` and
+  its reconstruction unchanged, while the branch invariant claimed full byte
+  preservation. A changed fence uses the opener's line ending, an unclosed
+  fence gains a closer, and `PlanBuilder.read` normalizes line endings before
+  the pass. Changing those shared behaviours would alter the TOML pass and
+  exceed this issue's scope, so the invariant and user guide now state the
+  boundary. Date/Author: 2026-11-30, assessment follow-up.
+- D17. Decision: split command grouping into `bump_command_grouping.py`.
+  Rationale: the tokenizer reached 412 lines. Tokenization and logical-command
+  grouping are separate responsibilities, and the split brings both modules
+  under 400 lines while keeping the public `tokenize_shell` and
+  `logical_commands` names in the module that owns each. Date/Author:
+  2026-11-30, assessment follow-up.
 - D15. Decision: flush a pending continued word at end of input, do not join a
   control or redirection operator to that word, and use the redirection-aware
   value lookup for ordinary value-taking options. Rationale: the last CLI
@@ -417,7 +438,9 @@ selector.
 
 - `INV-lossless`: every byte outside a replaced version span is identical
   before and after a successful edit, including trailing blank lines before the
-  closing fence.
+  closing fence, subject to the established fence reconstruction shared with
+  the TOML pass (opener line ending for body lines, a closer for an unclosed
+  fence, and line-ending normalization in `PlanBuilder.read`).
 - `INV-target`: a version is replaced only when its crate is in `targets`.
 - `INV-idempotence`: a second pass with the same target reports
   `changed = false` and returns identical text.
@@ -660,8 +683,9 @@ failed milestone can be reverted without disturbing the others.
   -> tuple[list[Positional], ShellToken | None]`
 - `lading.commands.bump_command_tokens.ShellToken`
 - `lading.commands.bump_command_tokens.REDIRECTION_OPERATORS`
+- `lading.commands.bump_command_tokens.plain_token(text, start) -> ShellToken`
 - `lading.commands.bump_command_tokens.tokenize_shell(content) -> list[ShellToken]`
-- `lading.commands.bump_command_tokens.logical_commands(content, tokens) -> list[list[ShellToken]]`
+- `lading.commands.bump_command_grouping.logical_commands(content, tokens) -> list[list[ShellToken]]`
 - `lading.commands.bump_command_options.VALUE_OPTIONS: dict[str, frozenset[str]]`
 - `lading.commands.bump_docs.prepare_documentation_updates` gains no signature
   change; it reads `documentation.command_languages`.

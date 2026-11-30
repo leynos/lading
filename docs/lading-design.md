@@ -510,8 +510,14 @@ lading bump <new_version> [--dry-run] [--diff]
   quote pair is editable, and a backslash marks a token unsafe. Comments are
   physical-line scoped, so an apostrophe inside a comment cannot open a quote.
   `lading.commands.bump_command_options` owns the per-subcommand vocabulary of
-  options that take a value, and `lading.commands.bump_command_arguments`
-  classifies positionals and identifies the version flag value.
+  options that take a value, `lading.commands.bump_command_arguments`
+  classifies positionals and identifies the version flag value, and
+  `lading.commands.bump_command_grouping` groups tokens into logical commands.
+  A changed fence is re-rendered by the shared scanner: body lines use the
+  opener's line ending, an unclosed fence gains a closer, and
+  `PlanBuilder.read` normalizes line endings before the documentation pass.
+  Full byte preservation across mixed line endings is outside this change; the
+  established reconstruction is shared with the TOML pass.
 - Recognition grammar: an optional `$` prompt, `cargo`, an optional
   `+toolchain` selector, then `add`, `install`, or `binstall`. Logical commands
   split at the unquoted control operators `&&`, `&`, `||`, `;`, and `|`; a

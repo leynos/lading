@@ -28,11 +28,8 @@ import dataclasses as dc
 import typing as typ
 
 from lading.commands.bump_command_arguments import Positional, scan_arguments
-from lading.commands.bump_command_tokens import (
-    ShellToken,
-    logical_commands,
-    tokenize_shell,
-)
+from lading.commands.bump_command_grouping import logical_commands
+from lading.commands.bump_command_tokens import ShellToken, tokenize_shell
 from lading.commands.bump_docs_markdown import replace_markdown_fences
 from lading.commands.bump_toml_dependencies import compose_requirement
 
