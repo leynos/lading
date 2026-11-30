@@ -641,8 +641,9 @@ registry.
 **Command Signature:**
 
 ```shell
-lading publish [--live] [--forbid-dirty] [--keep-staging] [--sccache-stats]
-               [--sccache-stats-json PATH] [--summary-json PATH]
+lading publish [--live] [--forbid-dirty | --no-forbid-dirty] [--keep-staging]
+               [--sccache-stats] [--sccache-stats-json PATH]
+               [--summary-json PATH]
 ```
 
 - `--live`: By default, the command simulates the entire process, including
@@ -650,9 +651,14 @@ lading publish [--live] [--forbid-dirty] [--keep-staging] [--sccache-stats]
   registry. Specifying `--live` takes the process to completion by packaging
   and publishing each crate before moving to the next crate in the publish
   order.
-- `--forbid-dirty`: Require a clean working tree before running the pre-flight
-  checks. When omitted the git status guard is skipped so that developers can
-  iterate on pending changes.
+- `--forbid-dirty` / `--no-forbid-dirty`: Require a clean working tree, or
+  explicitly permit a dirty one. `--forbid-dirty` fails a publish with a dirty
+  tree in either mode; `--no-forbid-dirty` permits one. When the flag is
+  omitted the default follows the mode: a live publish requires a clean tree
+  because an uploaded version cannot be replaced and would not match any
+  commit, while a dry run permits a dirty one so that developers can rehearse
+  pending changes. An explicit opt-out in live mode logs one WARNING and passes
+  `--allow-dirty` to both cargo subcommands.
 - `--keep-staging`: Retain the staged workspace copy after publication and log
   where it is, instead of removing it. The copy is the whole workspace plus its
   verify build, so retaining it is the exception and the flag names the
@@ -664,7 +670,8 @@ lading publish [--live] [--forbid-dirty] [--keep-staging] [--sccache-stats]
   verified the workspace. The flag overrides `[preflight] skip` in both
   directions and takes its default from `LADING_SKIP_PREFLIGHT`, so a CI
   workflow can suppress the repeat without editing the command line. The
-  lockfile guard and the opt-in working-tree guard are unaffected.
+  lockfile guard and the working-tree guard are unaffected; the tree guard
+  follows its mode-dependent default.
 - `--sccache-stats` / `--sccache-stats-json PATH`: Opt-in compiler-cache
   instrumentation (issue #252). Lading queries the sccache binary named by
   `RUSTC_WRAPPER` for a baseline after pre-flight and again after every
@@ -683,8 +690,35 @@ lading publish [--live] [--forbid-dirty] [--keep-staging] [--sccache-stats]
 
 **Execution Flow:**
 
-1. **Execute pre-flight checks:** Before publishing, run a series of checks in
-   the workspace itself to ensure integrity:
+1. **Verify the working-tree policy:** Run
+   `git status --porcelain=v1 -z --untracked-files=normal --ignore-submodules=none`
+   in the workspace root when the resolved policy forbids a dirty tree. The
+   report lists the dirty paths relative to the repository root, at most twenty
+   entries plus a remainder count, and raises `PublishPreflightError` before
+   any packaging or upload. The check runs before the pre-flight, independently
+   of `--skip-preflight`, and again after the pre-flight and workspace
+   discovery because those commands execute in the live workspace and can
+   rewrite tracked files or generate a lockfile. The explicit untracked and
+   submodule modes override repository display preferences. Inherited `GIT_DIR`,
+   `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, and
+   `GIT_COMMON_DIR` values are removed so the guard cannot inspect a different
+   repository. Tracked files marked `assume-unchanged` or `skip-worktree` are
+   compared with their stage-zero index entry across the repository, because
+   Git status hides their changes. Content, file type, and existence are
+   compared. The executable bit is compared only when `core.fileMode` is
+   enabled, because Git otherwise ignores checkout permission bits, and a
+   symlink entry checked out as a regular file under `core.symlinks=false` is
+   compared by that file's content. A `skip-worktree` path absent from the
+   working tree is a sparse-checkout entry and is not a change. Initialized
+   submodules are verified recursively, and a clean flagged gitlink is
+   accepted. A dirty path whose name is not valid UTF-8 fails closed rather
+   than being printed lossily, and an index-flagged path or symlink target with
+   such a name or target also fails closed. A live publish that explicitly
+   allows a dirty tree logs one WARNING. A dry run allows a dirty tree by
+   default.
+
+2. **Execute pre-flight checks:** Run a series of checks in the workspace
+   itself to ensure integrity:
 
     - Run `cargo check --all-targets` for the entire workspace.
     - Run `cargo test --all-targets` for the entire workspace.
@@ -694,12 +728,9 @@ lading publish [--live] [--forbid-dirty] [--keep-staging] [--sccache-stats]
     dependencies remain accessible. Build artefacts are isolated by exporting a
     per-run target directory created with `tempfile.TemporaryDirectory`; the
     directory (and any compiled artefacts) is discarded automatically once the
-    checks complete. A preceding `git status --porcelain` verifies that the
-    working tree is clean only when operators pass `--forbid-dirty`. Skipping
-    the flag leaves the guard disabled so local experiments can reuse the same
-    entrypoint. For testing and controlled environments the helper honours the
-    `LADING_USE_CMD_MOX_STUB` environment variable: when set to a truthy value
-    (`1`, `true`, `yes`, or `on`) the pre-flight invocations contact the
+    checks complete. For testing and controlled environments the helper honours
+    the `LADING_USE_CMD_MOX_STUB` environment variable: when set to a truthy
+    value (`1`, `true`, `yes`, or `on`) the pre-flight invocations contact the
     cmd-mox IPC server instead of spawning real processes. Each subcommand is
     encoded as `cargo::<name>` so that behavioural tests can record
     expectations without interfering with the `cargo metadata` stub used
@@ -731,19 +762,19 @@ lading publish [--live] [--forbid-dirty] [--keep-staging] [--sccache-stats]
       check/test pair outright. A caller that has already built and tested the
       same commit otherwise pays for the whole suite twice; measured on a warm
       cache, the repeat was 883 of the 936 seconds a Linux publish step took.
-      The lockfile guard still runs, and so does the working-tree guard when
-      `--forbid-dirty` opts into it, because neither repeats the caller's work
-      and both still decide whether the publication would be correct.
-      `lading publish` logs the setting, flag, or environment variable that
-      requested the skip, and records the `publish.preflight` counter and
-      `publish.preflight.duration` observation for it.
+      The lockfile guard still runs. The working-tree guard is a separate
+      stage that runs before the pre-flight, so a skip neither removes it nor
+      excuses a dirty live publication. `lading publish` logs the setting,
+      flag, or environment variable that requested the skip, and records the
+      `publish.preflight` counter and `publish.preflight.duration` observation
+      for it. The guard's time and failures are outside those metrics.
 
     Any `PublishPreflightError` aborts execution before `plan_publication`,
     `publish_staging.staged_workspace`, or
     `publish_pipeline._dispatch_publication` run.
 
-2. **Discover Workspace:** Build the internal workspace model.
-3. **Determine Publishable Crates:**
+3. **Discover Workspace:** Build the internal workspace model.
+4. **Determine Publishable Crates:**
 
     - Filter the crate list to include only those where `publish` is not
       `false`.
@@ -752,7 +783,7 @@ lading publish [--live] [--forbid-dirty] [--keep-staging] [--sccache-stats]
       can explain how the plan was derived. Report any configuration exclusions
       that do not match workspace crates to help users prune stale entries.
 
-4. **Determine Publish Order:**
+5. **Determine Publish Order:**
 
     - If `publish.order` is defined in `lading.toml`, validate that it contains
       all publishable crates and use this order.
@@ -817,13 +848,17 @@ crate-by-crate publishing.
 sequenceDiagram
     participant Caller
     participant publish.py
+    participant publish_worktree
     participant publish_preflight
     participant publish_plan
     participant publish_staging
     participant publish_pipeline
     participant publish_execution
 
-    Caller->>publish.py: publish(…, forbid_dirty=…)
+    Caller->>publish.py: publish(…, allow_dirty=…)
+    publish.py->>publish.py: WARNING when live and a dirty tree is allowed
+    publish.py->>publish_worktree: _verify_clean_working_tree(...) when forbidden
+    publish_worktree-->>publish.py: PublishPreflightError when dirty
     publish.py->>publish_preflight: _run_preflight_checks(...)
     publish_preflight->>publish_execution: _invoke(cargo check/test, ...)
     publish_execution-->>publish_preflight: (rc, stdout, stderr)

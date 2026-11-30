@@ -132,9 +132,9 @@ class PreflightConfig:
 
     ``skip`` suppresses only the compilation-heavy part of the pre-flight: the
     auxiliary build commands, ``cargo check``, and ``cargo test``. The
-    working-tree cleanliness guard runs when ``--forbid-dirty`` is enabled,
-    and the lockfile freshness guard always runs. Skipping pre-flight therefore
-    does not disable either requested guard.
+    lockfile freshness guard always runs. The working-tree cleanliness guard is
+    a separate stage that runs before the pre-flight, so skipping the
+    pre-flight neither disables it nor excuses a dirty publication.
 
     Attributes
     ----------

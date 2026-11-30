@@ -17,6 +17,26 @@ from .test_publish_infrastructure import (
 )
 
 
+def _resolved_allow_dirty(tokens: cabc.Sequence[str]) -> bool:
+    """Return the dirty-tree policy the CLI resolves for ``tokens``.
+
+    The CLI forbids a dirty tree in live mode unless ``--no-forbid-dirty``
+    says otherwise, and allows one in dry runs unless ``--forbid-dirty`` says
+    otherwise. Stubs must expect the same ``--allow-dirty`` arguments the
+    publish pipeline will emit.
+
+    Returns
+    -------
+    bool
+        ``True`` when the invocation allows a dirty working tree.
+    """
+    if "--forbid-dirty" in tokens:
+        return False
+    if "--no-forbid-dirty" in tokens:
+        return True
+    return "--live" not in tokens
+
+
 @when("I invoke lading publish with that workspace", target_fixture="cli_run")
 def when_invoke_lading_publish(
     workspace_directory: Path,
@@ -129,7 +149,10 @@ def when_run_lading_publish_command(
         message = f"Unexpected publish command: {command}"
         raise AssertionError(message)
     extra_args = tokens[2:]
-    stub_config = preflight_test_context.create_stub_config()
+    stub_config = preflight_test_context.create_stub_config(
+        allow_dirty=_resolved_allow_dirty(extra_args),
+        live="--live" in extra_args,
+    )
     return _invoke_publish_with_options(
         repo_root,
         workspace_directory,
@@ -163,7 +186,7 @@ def when_invoke_lading_publish_forbid_dirty(
     CliRunResult
         The captured CLI run result.
     """
-    stub_config = preflight_test_context.create_stub_config()
+    stub_config = preflight_test_context.create_stub_config(allow_dirty=False)
     return _invoke_publish_with_options(
         repo_root,
         workspace_directory,
@@ -204,7 +227,9 @@ def when_invoke_lading_publish_live(
         preflight_test_context.overrides["cargo", "publish"] = _CommandResponse(
             exit_code=0
         )
-    stub_config = preflight_test_context.create_stub_config()
+    stub_config = preflight_test_context.create_stub_config(
+        allow_dirty=False, live=True
+    )
     return _invoke_publish_with_options(
         repo_root,
         workspace_directory,

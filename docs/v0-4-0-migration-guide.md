@@ -50,6 +50,13 @@ dependency requirement in the same fence still moves when it names a bumped
 crate; see
 [section 6](#6-review-documentation-snippets-for-over-broad-rewriting).
 
+`lading publish --live` also requires a clean working tree by default, because
+an uploaded crate version cannot be replaced and would not match any commit.
+Dry runs keep the previous permissive default. A release job that published
+from a dirty tree must now commit or stash its changes, or pass
+`--no-forbid-dirty`; see
+[section 7](#7-pass---no-forbid-dirty-when-a-live-release-must-run-from-a-dirty-tree).
+
 The number is derived rather than announced: 0.3.1 is the most recent release,
 and a breaking change under pre-1.0 semantic versioning advances the minor
 component, so the next final tag from this tree is 0.4.0. The documented
@@ -77,6 +84,7 @@ decision, recorded below.
 | CPython 3.14 or later, invalid implicit member manifest                | Required: make the path dependency real and regular.          |
 | CPython 3.14 or later, Cargo lockfile-path override                    | Required, with regeneration enabled: unset the variable.      |
 | CPython 3.14 or later, guide with unrelated or versionless TOML fences | Review: the guide's package versions are no longer rewritten. |
+| CPython 3.14 or later, live publish from a dirty tree                  | Required: commit or stash, or pass `--no-forbid-dirty`.       |
 | CPython 3.13                                                           | Required: upgrade the interpreter, or remain on 0.3.1.        |
 | CPython 3.12 or earlier                                                | Required: upgrade the interpreter; 0.3.1 required 3.13.       |
 
@@ -313,6 +321,30 @@ of its versions are rewritten when that crate is bumped and both are standard
 table sections. An inline `workspace = { package = { version = ... } }` table
 is not traversed, so its version stays as written.
 
+## 7. Pass --no-forbid-dirty when a live release must run from a dirty tree
+
+`lading publish --live` now requires a clean working tree by default. A live
+upload from uncommitted changes is irreversible: the version cannot be
+replaced, only yanked, and the uploaded crate will not match any commit or tag.
+The command therefore fails before the pre-flight and lists the dirty paths
+relative to the repository root. A dry run keeps the previous permissive
+default, where rehearsing uncommitted work is useful.
+
+An explicit `--forbid-dirty` still forces the check in either mode. An explicit
+`--no-forbid-dirty` allows a live publish from a dirty tree, logs one WARNING,
+and passes `--allow-dirty` to `cargo package` and `cargo publish`. The flag is
+the only way to restore the pre-0.4.0 live default; there is no environment
+variable or `lading.toml` key for it.
+
+A release job that intentionally publishes before committing, or that relied on
+the previous default, must add `--no-forbid-dirty` or commit and push its
+changes first. When the outstanding changes include untracked files, stash them
+with `git stash --include-untracked`; a plain `git stash` leaves them in the
+working tree and the guard still fails. A workspace that is not a Git
+repository cannot prove its tree clean, so a guarded live publish fails there
+with git's own diagnostic; a dry run is unaffected unless it also passes
+`--forbid-dirty`.
+
 ## What changed
 
 The requirement in the package metadata moved:
@@ -508,6 +540,8 @@ version is no longer updated automatically; see
       lockfile repository.
 - [ ] Review documentation TOML snippets for version rewrites that relied on
       the broader documentation pass.
+- [ ] Commit or stash changes before a live publish, or add
+      `--no-forbid-dirty` to a release job that must publish from a dirty tree.
 - [ ] Run `lading bump --dry-run` on the migrated workspace before bumping.
 - [ ] Ensure a live `lading publish` can resolve a registry token, or expect
       the new pre-flight credential failure. A deferred credential provider is

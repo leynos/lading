@@ -265,9 +265,16 @@ def given_workspace_dirty(
     preflight_overrides: dict[tuple[str, ...], ResponseProvider],
 ) -> None:
     """Simulate a dirty working tree for git status."""
-    preflight_overrides["git", "status", "--porcelain"] = _CommandResponse(
+    preflight_overrides[
+        "git",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=normal",
+        "--ignore-submodules=none",
+    ] = _CommandResponse(
         exit_code=0,
-        stdout=" M Cargo.toml\n",
+        stdout=" M Cargo.toml\0",
     )
 
 

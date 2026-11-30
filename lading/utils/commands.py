@@ -33,8 +33,9 @@ SCCACHE = Program("sccache")
 # - cargo: Required for workspace discovery (``cargo metadata``) and
 #   publish operations (``cargo check``, ``cargo test``, ``cargo package``,
 #   ``cargo publish``).
-# - git: Required for pre-flight dirty-tree checks (``git status``) and
-#   end-to-end test infrastructure.
+# - git: Required for the publish working-tree guard
+#   (``git status --porcelain=v1 -z --untracked-files=normal
+#   --ignore-submodules=none``) and end-to-end test infrastructure.
 # - sccache: Queried for compiler-cache statistics by
 #   ``lading publish --sccache-stats`` (issue #252); the binary invoked is the
 #   one ``RUSTC_WRAPPER`` names.

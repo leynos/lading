@@ -34,6 +34,9 @@ looking for project guidance, then follow the link that matches the task.
 Execution plans are living delivery documents under `execplans/`, one per
 branch, recording the plan, progress, decisions, and retrospective for a change.
 
+- [Forbid a dirty tree during live publish](execplans/live-publish-forbid-dirty.md)
+  - living plan for the mode-dependent working-tree guard, its explicit
+  opt-out, and the live-mode warning (issue #378).
 - [Regenerate discovered nested lockfiles][execplan-regenerate-lockfiles] -
   completed plan for discovery-driven lockfile regeneration in the bump command.
 - [Bump confinement preflight](execplans/bump-confinement-preflight.md) -

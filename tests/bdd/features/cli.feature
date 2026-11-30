@@ -406,7 +406,27 @@ Feature: Lading CLI scaffolding
     And the workspace has uncommitted changes
     When I invoke lading publish with that workspace using --forbid-dirty
     Then the CLI exits with code 1
-    And the stderr contains "Workspace has uncommitted changes; commit or stash them before publishing or re-run without --forbid-dirty."
+    And the stderr contains "Workspace has uncommitted changes; commit or stash them before publishing, or use --no-forbid-dirty (PublishOptions(allow_dirty=True)) when the dirty state is deliberate."
+    And the stderr contains "Cargo.toml"
+
+  Scenario: Live publish rejects a dirty workspace by default
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace has uncommitted changes
+    When I invoke lading publish with that workspace using --live
+    Then the CLI exits with code 1
+    And the stderr contains "Workspace has uncommitted changes"
+    And the stderr contains "Cargo.toml"
+    And the publish command invoked no cargo package or publish
+
+  Scenario: Live publish allows a dirty workspace with --no-forbid-dirty
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace has uncommitted changes
+    When I run "lading publish --live --no-forbid-dirty"
+    Then the publish command prints the publish plan for "alpha"
+    And the stderr contains "Live publish is allowed from a dirty working tree"
+    And the publish command passes --allow-dirty to live cargo publish
 
   Scenario: Publish command allows dirty workspaces by default
     Given a workspace directory with configuration

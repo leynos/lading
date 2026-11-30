@@ -62,7 +62,11 @@ LIVE_PARAMETER = Parameter(
 
 FORBID_DIRTY_PARAMETER = Parameter(
     name="forbid-dirty",
-    help=("Require a clean working tree before running publish pre-flight checks."),
+    help=(
+        "Require a clean working tree before publishing. Defaults to enabled "
+        "for --live and disabled for dry runs; pass --no-forbid-dirty to "
+        "allow a dirty live publish."
+    ),
 )
 
 ALLOW_UNPUBLISHED_WORKSPACE_DEPS_PARAMETER = Parameter(
@@ -84,8 +88,8 @@ SKIP_PREFLIGHT_PARAMETER = Parameter(
         "Skip the pre-flight auxiliary builds, cargo check and cargo test "
         "when the caller has already verified the workspace; overrides the "
         "[preflight] skip setting in either direction. The Cargo.lock "
-        "freshness check always runs; the working-tree check runs with "
-        "--forbid-dirty."
+        "freshness check always runs, and the working-tree guard runs before "
+        "the pre-flight according to the resolved --forbid-dirty policy."
     ),
 )
 
@@ -169,11 +173,13 @@ class PublishFlags:
     PosixPath('stats.json')
     >>> PublishFlags().skip_preflight is None
     True
+    >>> PublishFlags().forbid_dirty is None
+    True
     >>> PublishFlags().keep_staging
     False
     """
 
-    forbid_dirty: typ.Annotated[bool, FORBID_DIRTY_PARAMETER] = False
+    forbid_dirty: typ.Annotated[bool | None, FORBID_DIRTY_PARAMETER] = None
     live: typ.Annotated[bool, LIVE_PARAMETER] = False
     allow_unpublished_workspace_deps: typ.Annotated[
         bool | None, ALLOW_UNPUBLISHED_WORKSPACE_DEPS_PARAMETER
@@ -194,7 +200,7 @@ type VersionArgument = typ.Annotated[str, VERSION_PARAMETER]
 type DryRunFlag = typ.Annotated[bool, DRY_RUN_PARAMETER]
 type RebuildLockfilesFlag = typ.Annotated[bool, REBUILD_LOCKFILES_PARAMETER]
 type LiveFlag = typ.Annotated[bool, LIVE_PARAMETER]
-type ForbidDirtyFlag = typ.Annotated[bool, FORBID_DIRTY_PARAMETER]
+type ForbidDirtyFlag = typ.Annotated[bool | None, FORBID_DIRTY_PARAMETER]
 type AllowUnpublishedWorkspaceDepsFlag = typ.Annotated[
     bool | None, ALLOW_UNPUBLISHED_WORKSPACE_DEPS_PARAMETER
 ]

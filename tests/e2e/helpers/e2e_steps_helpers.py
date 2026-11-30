@@ -1,12 +1,15 @@
 """Shared helpers for pytest-bdd end-to-end steps."""
 
+import collections.abc as cabc
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import typing as typ
 from pathlib import Path
 
-from plumbum import local
 from tomlkit.items import InlineTable, Item, Table
 
 if typ.TYPE_CHECKING:  # pragma: no cover
@@ -152,6 +155,92 @@ class E2EExpectationError(AssertionError):
         return cls("publish output did not include staging root")
 
 
+def _isolated_cargo_environment() -> tuple[dict[str, str], Path]:
+    """Return a child environment with fake credentials and its Cargo home.
+
+    A live publish resolves registry credentials before the pre-flight, so a
+    host token must not leak into a scenario and an absent host token must not
+    fail an unrelated scenario. Every registry variable the parent process
+    holds is dropped and ``CARGO_HOME`` points at a temporary directory
+    holding a token file.
+
+    Returns
+    -------
+    tuple[dict[str, str], Path]
+        The child process environment and the temporary Cargo home that the
+        caller must remove.
+    """
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith(("CARGO_REGISTRY_", "CARGO_REGISTRIES_"))
+    }
+    cargo_home = Path(tempfile.mkdtemp(prefix="lading-e2e-cargo-home-"))
+    (cargo_home / "credentials.toml").write_text(
+        '[registry]\ntoken = "e2e-test-token"\n', encoding="utf-8"
+    )
+    environment["CARGO_HOME"] = str(cargo_home)
+    return environment, cargo_home
+
+
+def run_child_process(
+    repo_root: Path, *command: str
+) -> subprocess.CompletedProcess[str]:
+    """Run ``command`` in ``repo_root`` with the E2E child's environment.
+
+    The child receives an isolated ``CARGO_HOME`` holding a fake token and no
+    registry variable inherited from this process. :func:`subprocess.run` is
+    used rather than Plumbum because Plumbum 2.x merges the caller's ``env``
+    into its own snapshot of the parent environment; a host
+    ``CARGO_REGISTRY_TOKEN`` would then survive the filtering that keeps the
+    fixture deterministic.
+
+    Parameters
+    ----------
+    repo_root : Path
+        Directory used as the child's working directory.
+    *command : str
+        The program and its arguments.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        The completed process, including its captured streams.
+
+    Examples
+    --------
+    >>> completed = run_child_process(  # doctest: +SKIP
+    ...     repo_root, sys.executable, "-c", "print('hi')"
+    ... )
+    >>> completed.stdout.strip()  # doctest: +SKIP
+    'hi'
+    """
+    environment, cargo_home = _isolated_cargo_environment()
+    try:
+        return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - explicit shell-free argv list
+            list(command),
+            check=False,
+            cwd=str(repo_root),
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        shutil.rmtree(cargo_home, ignore_errors=True)
+
+
+def _cli_command(workspace_root: Path, args: cabc.Sequence[str]) -> list[str]:
+    """Return the argv that runs the CLI against ``workspace_root``."""
+    return [
+        sys.executable,
+        "-m",
+        "lading.cli",
+        "--workspace-root",
+        str(workspace_root),
+        *args,
+    ]
+
+
 def run_cli(repo_root: Path, workspace_root: Path, *args: str) -> _CliRunResult:
     """Execute the lading CLI module and capture the result.
 
@@ -170,6 +259,11 @@ def run_cli(repo_root: Path, workspace_root: Path, *args: str) -> _CliRunResult:
         The command line, return code, captured stdout and stderr, and the
         workspace root.
 
+    Notes
+    -----
+    The child runs with an isolated ``CARGO_HOME`` holding a fake token, so a
+    live publish scenario resolves credentials without touching the host.
+
     Examples
     --------
     >>> result = run_cli(  # doctest: +SKIP
@@ -178,24 +272,13 @@ def run_cli(repo_root: Path, workspace_root: Path, *args: str) -> _CliRunResult:
     >>> result["returncode"]  # doctest: +SKIP
     0
     """
-    with local.cwd(str(repo_root)):
-        exit_code, stdout, stderr = local[sys.executable].run(
-            ["-m", "lading.cli", "--workspace-root", str(workspace_root), *args],
-            retcode=None,
-            env=dict(os.environ),
-        )
+    command = _cli_command(workspace_root, args)
+    completed = run_child_process(repo_root, *command)
     return {
-        "command": [
-            sys.executable,
-            "-m",
-            "lading.cli",
-            "--workspace-root",
-            str(workspace_root),
-            *args,
-        ],
-        "returncode": exit_code,
-        "stdout": stdout,
-        "stderr": stderr,
+        "command": command,
+        "returncode": completed.returncode,
+        "stdout": completed.stdout,
+        "stderr": completed.stderr,
         "workspace_root": workspace_root,
     }
 

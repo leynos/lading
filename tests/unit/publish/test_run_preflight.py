@@ -88,7 +88,14 @@ def test_run_executes_preflight_checks_in_workspace(
     )
 
     assert (
-        ("git", "status", "--porcelain"),
+        (
+            "git",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ),
         root,
     ) in calls, "git cleanliness check should run in the workspace root"
     check_call = next(
@@ -239,78 +246,6 @@ def test_run_unit_tests_only_with_excludes(
         "--lib",
         "--bins",
     ), "exclusions should be sorted and precede the --lib/--bins narrowing"
-
-
-def test_dirty_workspace_allowed_by_default(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Publish skips git status when cleanliness enforcement is disabled."""
-    monkeypatch.setattr(publish_preflight, "_run_preflight_checks", _real_preflight)
-    root = tmp_path / "workspace"
-    root.mkdir()
-    workspace = make_workspace(root, make_crate(root, "alpha"))
-    configuration = make_config()
-
-    def skip_git_invoke(
-        command: cabc.Sequence[str],
-        *,
-        cwd: Path | None = None,
-        env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
-    ) -> tuple[int, str, str]:
-        """Fail the test if git status is invoked; succeed otherwise."""
-        del cwd, env
-        normalized_cmd = tuple(command)
-        if normalized_cmd == ("git", "status", "--porcelain"):
-            message = "git status should be skipped by default"
-            raise AssertionError(message)
-        return 0, "", ""
-
-    monkeypatch.setattr(publish_pipeline, "_invoke", skip_git_invoke)
-
-    message = publish.run(root, configuration, workspace)
-
-    assert message.startswith(f"Publish plan for {root}"), (
-        "summary should lead with the publish plan header"
-    )
-
-
-def test_forbid_dirty_flag_enforces_cleanliness(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Explicit forbid-dirty option requires a clean git status."""
-    monkeypatch.setattr(publish_preflight, "_run_preflight_checks", _real_preflight)
-    root = tmp_path / "workspace"
-    root.mkdir()
-    workspace = make_workspace(root, make_crate(root, "alpha"))
-    configuration = make_config()
-
-    def dirty_invoke(
-        command: cabc.Sequence[str],
-        *,
-        cwd: Path | None = None,
-        env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
-    ) -> tuple[int, str, str]:
-        """Return dirty git output; succeed for all other commands."""
-        del cwd, env
-        if command[0] == "git":
-            return 0, " M Cargo.toml\n", ""
-        return 0, "", ""
-
-    monkeypatch.setattr(publish_pipeline, "_invoke", dirty_invoke)
-
-    with pytest.raises(publish.PublishPreflightError) as excinfo:
-        publish.run(
-            root,
-            configuration,
-            workspace,
-            options=publish.PublishOptions(allow_dirty=False),
-        )
-
-    assert "uncommitted changes" in str(excinfo.value), (
-        "forbid-dirty failure should mention uncommitted changes"
-    )
 
 
 @pytest.mark.parametrize(

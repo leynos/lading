@@ -1,0 +1,15 @@
+# serializer version: 1
+# name: test_unrepresentable_paths_fail_closed
+  'Workspace has uncommitted changes whose paths are not valid UTF-8; lading cannot report them faithfully. Rename the paths or use --no-forbid-dirty (PublishOptions(allow_dirty=True)) when the dirty state is deliberate.'
+# ---
+# name: test_verify_clean_working_tree_detects_dirty_state
+  '''
+  Workspace has uncommitted changes; commit or stash them before publishing, or use --no-forbid-dirty (PublishOptions(allow_dirty=True)) when the dirty state is deliberate.
+  Dirty paths (relative to the repository root):
+  -  M Cargo.toml
+  - ?? notes and plans.txt
+  '''
+# ---
+# name: test_verify_clean_working_tree_reports_missing_repo
+  'Failed to verify workspace state; is this a git repository?: fatal: Not a git repository'
+# ---

@@ -56,11 +56,10 @@ def _cargo_subcommands(calls: cabc.Iterable[tuple[str, ...]]) -> set[str]:
 
 @dc.dataclass(frozen=True, slots=True)
 class _Scenario:
-    """One pre-flight run's configuration, override, and dirty-tree policy."""
+    """One pre-flight run's configuration and override."""
 
     configured_skip: bool
     override: SkipPreflightDecision | None = None
-    allow_dirty: bool = False
     runner: CommandRunner | None = None
     clock: cabc.Callable[[], float] | None = None
 
@@ -116,7 +115,6 @@ def _run_preflight(
     )
 
     request = publish_preflight.PreflightRequest(
-        allow_dirty=scenario.allow_dirty,
         configuration=configuration,
         runner=scenario.runner or _recording_runner(calls),
         skip=scenario.override,
@@ -144,21 +142,22 @@ def test_configured_skip_suppresses_the_build_checks(
     )
 
 
-def test_skip_still_verifies_the_tree_and_the_lockfiles(
+def test_skip_still_verifies_the_lockfiles(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The two cheap publication guards survive the skip.
+    """The lockfile guard survives the skip.
 
-    Skipping is about not repeating the caller's build; a dirty tree or a
-    stale ``Cargo.lock`` would still produce a wrong publication.
+    Skipping is about not repeating the caller's build; a stale ``Cargo.lock``
+    would still produce a wrong publication. The working-tree guard is not
+    part of this stage, so pre-flight never probes the tree.
     """
     calls = _run_preflight(tmp_path, monkeypatch, _Scenario(configured_skip=True))
 
-    assert ("git", "status", "--porcelain") in calls, (
-        "the working-tree guard must still run"
-    )
     assert any(command[:2] == ("git", "ls-files") for command in calls), (
         "the lockfile freshness guard must still run"
+    )
+    assert not any(command[:2] == ("git", "status") for command in calls), (
+        "the working-tree guard belongs to the publish stage, not pre-flight"
     )
 
 
@@ -185,18 +184,16 @@ def test_skip_logs_the_source_of_the_decision(
     ), f"expected a skip line naming the flag: {messages}"
 
 
-def test_skip_does_not_claim_an_opt_in_tree_check_ran(
+def test_skip_message_names_only_the_lockfile_check(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The skip line reports the working-tree check only when it runs.
+    """The skip line claims the check this stage actually ran.
 
-    The guard is opt-in through ``--forbid-dirty``, so claiming it ran during a
-    default publish would give the log false assurance.
+    The working-tree guard is a separate publish stage, so the pre-flight must
+    neither claim it ran nor describe it as part of the skip.
     """
     with caplog.at_level(logging.INFO, logger=publish_preflight.LOGGER.name):
-        _run_preflight(
-            tmp_path, monkeypatch, _Scenario(configured_skip=True, allow_dirty=True)
-        )
+        _run_preflight(tmp_path, monkeypatch, _Scenario(configured_skip=True))
 
     skip_messages = [
         record.getMessage()
@@ -204,12 +201,12 @@ def test_skip_does_not_claim_an_opt_in_tree_check_ran(
         if record.getMessage().startswith("Skipping")
     ]
     assert skip_messages, "expected a skip line"
-    assert all("--forbid-dirty" in message for message in skip_messages), (
-        f"skip line should name the opt-in guard: {skip_messages}"
-    )
     assert all(
-        "working-tree and Cargo.lock" not in message for message in skip_messages
-    ), "a default skip must not claim the opt-in working-tree guard ran"
+        "Cargo.lock freshness check still ran" in message for message in skip_messages
+    ), f"skip line should name the lockfile check: {skip_messages}"
+    assert all("working-tree" not in message for message in skip_messages), (
+        f"skip line should not discuss the separate tree guard: {skip_messages}"
+    )
 
 
 def test_skip_records_its_mode_and_source_as_metrics(
@@ -409,7 +406,7 @@ def test_recorded_duration_measures_the_injected_clock(
     )
 
 
-def test_skipped_preflight_still_fails_on_a_dirty_tree(
+def test_skipped_publish_still_fails_on_a_dirty_tree(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Skipping the build checks does not silence the working-tree guard.
@@ -417,6 +414,9 @@ def test_skipped_preflight_still_fails_on_a_dirty_tree(
     The guard is what makes `--forbid-dirty` mean anything, so a skip must not
     turn a dirty workspace into a successful publication.
     """
+    root = tmp_path / "workspace"
+    root.mkdir()
+    workspace = make_workspace(root, make_crate(root, "alpha"))
     calls: list[tuple[str, ...]] = []
 
     def dirty_runner(
@@ -426,17 +426,42 @@ def test_skipped_preflight_still_fails_on_a_dirty_tree(
         env: cabc.Mapping[str, str] | None = None,
         echo_stdout: bool = True,
     ) -> tuple[int, str, str]:
-        """Report a modified file for git status and succeed otherwise."""
+        """Report a modified file for the working-tree guard."""
         del cwd, env, echo_stdout
         recorded = tuple(command)
         calls.append(recorded)
         if recorded[:2] == ("git", "status"):
-            return 0, " M lading/cli.py\n", ""
+            return 0, " M lading/cli.py\0", ""
         return 0, "", ""
 
-    with pytest.raises(publish_preflight.PublishPreflightError, match="uncommitted"):
-        _run_preflight(
-            tmp_path,
-            monkeypatch,
-            _Scenario(configured_skip=True, runner=dirty_runner),
+    def fail_preflight(*_args: object, **_kwargs: object) -> None:
+        """Fail if the skipped pre-flight or publication is reached."""
+        message = "later publish work must not run after a guard failure"
+        raise AssertionError(message)
+
+    monkeypatch.setattr(publish_preflight, "_run_preflight_checks", fail_preflight)
+
+    with pytest.raises(publish.PublishPreflightError, match="uncommitted"):
+        publish.run(
+            root,
+            make_config(),
+            workspace,
+            options=publish.PublishOptions(
+                allow_dirty=False,
+                skip_preflight=SkipPreflightDecision(
+                    skip=True, source=SkipPreflightSource.COMMAND_LINE
+                ),
+                command_runner=dirty_runner,
+            ),
         )
+
+    assert calls == [
+        (
+            "git",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        )
+    ], "the tree guard must fail before the skipped pre-flight and publication"

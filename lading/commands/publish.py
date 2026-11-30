@@ -1,10 +1,12 @@
 """Coordinate the ``lading publish`` workflow.
 
 ``run()`` is the command entry point used by the CLI. It loads configuration
-and the workspace graph, performs preflight checks, creates a publication plan,
-stages that plan, and dispatches package and publish operations. The coordinator
-delegates workspace copies to :mod:`lading.commands.publish_staging` and
-per-crate execution to :mod:`lading.commands.publish_pipeline`; the latter uses
+and the workspace graph, applies the working-tree guard, performs preflight
+checks, creates a publication plan, stages that plan, and dispatches package
+and publish operations. The coordinator delegates workspace copies to
+:mod:`lading.commands.publish_staging`, the tree guard to
+:mod:`lading.commands.publish_worktree`, and per-crate execution to
+:mod:`lading.commands.publish_pipeline`; the latter uses
 :mod:`lading.commands.publish_execution` for its default subprocess runner.
 
 The per-crate outcome summary is emitted from a ``finally`` block, so it
@@ -28,6 +30,7 @@ from lading.commands import (
     publish_preflight,
     publish_staging,
     publish_staging_types,
+    publish_worktree,
 )
 from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_manifest import _apply_strip_patch_strategy
@@ -51,6 +54,12 @@ if typ.TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 
+_DIRTY_LIVE_PUBLISH_WARNING = (
+    "Live publish is allowed from a dirty working tree; Lading skips the "
+    "working-tree check and passes --allow-dirty to cargo. Uploaded crate "
+    "versions may not match any commit or tag."
+)
+
 
 @dc.dataclass(frozen=True, slots=True)
 class PublishOptions:
@@ -59,7 +68,10 @@ class PublishOptions:
     Attributes
     ----------
     allow_dirty : bool
-        Whether preflight checks permit a workspace with uncommitted changes.
+        Whether publication permits a workspace with uncommitted changes.
+        The library default stays :data:`True` for direct callers; the CLI
+        resolves it per mode, forbidding a dirty tree for ``--live`` and
+        allowing one for dry runs.
     live : bool
         Whether to invoke ``cargo publish`` without ``--dry-run``.
     build_directory : Path | None
@@ -190,11 +202,42 @@ def _preflight_request(
 ) -> publish_preflight.PreflightRequest:
     """Bundle the pre-flight inputs this publish run was configured with."""
     return publish_preflight.PreflightRequest(
-        allow_dirty=options.allow_dirty,
         configuration=configuration,
         runner=runner,
         skip=options.skip_preflight,
     )
+
+
+def _check_working_tree(
+    root_path: Path, configuration: LadingConfig, runner: CommandRunner
+) -> None:
+    """Run the worktree guard with the configured pre-flight environment."""
+    publish_worktree._verify_clean_working_tree(
+        root_path,
+        runner=runner,
+        env=publish_preflight._build_preflight_environment(
+            configuration.preflight.env_overrides
+        ),
+    )
+
+
+def _verify_working_tree_policy(
+    root_path: Path,
+    options: PublishOptions,
+    configuration: LadingConfig,
+    runner: CommandRunner,
+) -> None:
+    """Apply the resolved dirty-tree policy before the pre-flight.
+
+    A live publish that explicitly allows a dirty tree is irreversible in a way
+    an operator should see once in the log. The guard runs before the
+    pre-flight and independently of ``--skip-preflight``.
+    """
+    if options.live and options.allow_dirty:
+        LOGGER.warning(_DIRTY_LIVE_PUBLISH_WARNING)
+    if options.allow_dirty:
+        return
+    _check_working_tree(root_path, configuration, runner)
 
 
 def _resolve_summary_json(root_path: Path, summary_json: Path | None) -> Path | None:
@@ -272,6 +315,9 @@ def _prepare_publication(request: _PlanRequest) -> _PlannedRun:
     # combination is a failed run, and the operator asked for a summary.
     _validate_publication_options(request.options)
     configuration = _ensure_configuration(request.configuration, request.root_path)
+    _verify_working_tree_policy(
+        request.root_path, request.options, configuration, request.runner
+    )
     active_workspace = request.workspace
     if request.options.live:
         _run_live_credential_gate(
@@ -288,6 +334,10 @@ def _prepare_publication(request: _PlanRequest) -> _PlannedRun:
     plan = plan_publication(
         active_workspace, configuration, workspace_root=request.root_path
     )
+    if not request.options.allow_dirty:
+        # Pre-flight and workspace discovery both run commands in the live
+        # workspace, so re-check immediately before staging copies it.
+        _check_working_tree(request.root_path, configuration, request.runner)
     return _PlannedRun(
         plan=plan,
         ledger=PublishLedger(live=request.options.live, crates=plan.publishable),
@@ -423,7 +473,8 @@ def run(
         credentials. The check runs before the pre-flight, so no build or
         package work is wasted.
     PublishPreflightError
-        When an option combination is invalid or a pre-flight check fails.
+        When an option combination is invalid, the working tree is dirty and
+        the resolved policy forbids it, or a pre-flight check fails.
     """
     root_path = normalize_workspace_root(workspace_root)
     LOGGER.info("Starting publish workflow for workspace %s", root_path)
