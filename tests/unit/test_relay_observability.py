@@ -223,6 +223,35 @@ def test_fallback_text_flush_broken_pipe_disables_mirroring(
     )
 
 
+def test_buffered_cmd_mox_echo_is_not_limited_by_the_capture_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A zero capture cap silences the return value, not the operator's echo.
+
+    ``CaptureControls`` bounds retained output; it does not bound what the
+    operator is shown. A buffered stub response must still reach the console
+    when echo is enabled, even with ``max_capture_chars=0``.
+    """
+    payload = "ready\n"
+    stdout_sink = _Cp1252Sink()
+    stderr_sink = _Cp1252Sink()
+    monkeypatch.setattr(cmd_mox_runner.sys, "stdout", stdout_sink)
+    monkeypatch.setattr(cmd_mox_runner.sys, "stderr", stderr_sink)
+
+    result = cmd_mox_runner._process_cmd_mox_response(
+        SimpleNamespace(env={}, stdout=payload, stderr="", exit_code=0),
+        streamed=False,
+        controls=CaptureControls(max_capture_chars=0),
+    )
+
+    assert result == (0, "", ""), (
+        "a zero cap must retain nothing in the returned capture"
+    )
+    assert stdout_sink.buffer.getvalue() == payload.encode("utf-8"), (
+        "the operator must still see the echoed payload past the capture cap"
+    )
+
+
 def test_buffered_cmd_mox_output_emits_stream_labelled_events(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,

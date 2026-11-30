@@ -16,6 +16,7 @@ from lading.runtime.command_errors import CommandSpawnError
 from lading.runtime.deadline import (
     TERMINATE_GRACE_SECONDS,
     InvocationOutcome,
+    await_group_exit,
     drain_relay_threads,
     raise_if_undrained,
     terminate_and_reap,
@@ -346,9 +347,33 @@ def _granted_grace(context: SubprocessContext) -> float:
     return min(TERMINATE_GRACE_SECONDS, max(context.timeout / 5, 0.1))
 
 
+@dc.dataclass(frozen=True, slots=True)
+class _WaitOutcome:
+    """How the wait ended, and whether the child still needs reaping.
+
+    Attributes
+    ----------
+    exit_code : int
+        Exit status, or ``-1`` while the child is still unreaped.
+    expired : bool
+        Whether the deadline fired.
+    termination_seconds : float
+        Time spent terminating and reaping the child after the deadline.
+    reaped : bool
+        Whether the child has been reaped. A timed invocation on POSIX leaves
+        it unreaped so its process-group ID stays reserved for the drain-time
+        group signal.
+    """
+
+    exit_code: int
+    expired: bool
+    termination_seconds: float = 0.0
+    reaped: bool = True
+
+
 def _wait_with_deadline(
     process: subprocess.Popen[bytes], context: SubprocessContext
-) -> tuple[int, bool]:
+) -> _WaitOutcome:
     """Wait for ``process``, terminating its group if the deadline expires.
 
     This thread owns termination, so the child and its process group are
@@ -356,28 +381,47 @@ def _wait_with_deadline(
     the child reaped. A timer thread would race this wait for the child's exit
     and could signal a group ID the wait had already released.
 
+    On POSIX a timed invocation is observed with ``WNOWAIT`` rather than
+    reaped, so the group ID stays reserved until the drain has finished and the
+    caller decides whether the group still needs a signal.
+
     Returns
     -------
-    tuple[int, bool]
-        The exit status, and whether the deadline expired.
+    _WaitOutcome
+        The exit status, whether the deadline expired, what termination cost,
+        and whether the child still needs reaping.
     """
-    try:
-        return process.wait(timeout=context.timeout), False
-    except subprocess.TimeoutExpired:
-        terminate_and_reap(
-            process,
-            isolate_group=_isolates_process_group(context),
-            grace=_granted_grace(context),
+    isolates = _isolates_process_group(context)
+    if isolates and context.timeout is not None:
+        deadline = time.monotonic() + context.timeout
+        if await_group_exit(process, deadline):
+            # Exited, deliberately unreaped: the group ID stays reserved.
+            return _WaitOutcome(exit_code=-1, expired=False, reaped=False)
+        started = time.monotonic()
+        terminate_and_reap(process, isolate_group=True, grace=_granted_grace(context))
+        return _WaitOutcome(
+            exit_code=process.returncode if process.returncode is not None else -1,
+            expired=True,
+            termination_seconds=time.monotonic() - started,
         )
-        return process.returncode if process.returncode is not None else -1, True
+    try:
+        return _WaitOutcome(process.wait(timeout=context.timeout), expired=False)
+    except subprocess.TimeoutExpired:
+        started = time.monotonic()
+        terminate_and_reap(
+            process, isolate_group=isolates, grace=_granted_grace(context)
+        )
+        return _WaitOutcome(
+            exit_code=process.returncode if process.returncode is not None else -1,
+            expired=True,
+            termination_seconds=time.monotonic() - started,
+        )
     except BaseException:
         # A timed invocation runs in its own session, so the caller's terminal
         # signal never reached it. Release the child and its group first.
         if context.timeout is not None:
             terminate_and_reap(
-                process,
-                isolate_group=_isolates_process_group(context),
-                grace=_granted_grace(context),
+                process, isolate_group=isolates, grace=_granted_grace(context)
             )
         raise
 
@@ -395,12 +439,11 @@ def _drain_stdin_and_wait(
     # whole invocation even when stdin delivery blocks.
     writer = _start_stdin_writer(process, context)
     drained = True
-    expired = False
-    exit_code = -1
-    cleanup_started = 0.0
+    outcome = _WaitOutcome(exit_code=-1, expired=False)
+    drain_started = 0.0
     try:
-        exit_code, expired = _wait_with_deadline(process, context)
-        cleanup_started = time.monotonic()
+        outcome = _wait_with_deadline(process, context)
+        drain_started = time.monotonic()
     finally:
         # Everything below spends only what is left of the deadline, so a
         # descendant holding a pipe cannot extend a timed call past its bound.
@@ -418,19 +461,28 @@ def _drain_stdin_and_wait(
         if writer is not None and writer.is_alive():
             drained = False
         if not drained:
-            # The child exited, so the wait reaped it; a descendant that still
-            # holds a pipe is cleaned up by killing the group it shared.
+            # A descendant still holds a pipe. On POSIX the leader is still
+            # unreaped, so its group ID is reserved and this signal can only
+            # reach a group this invocation owns.
             _kill_remaining_group(process, context)
+        if not outcome.reaped:
+            # Reap last, after any group signal, so the ID stays reserved.
+            process.wait()
+    exit_code = (
+        process.returncode if process.returncode is not None else outcome.exit_code
+    )
     # Cleanup runs after the deadline by design, so its cost is reported
     # beside the deadline rather than silently added to the caller's wait.
-    cleanup_seconds = (
-        0.0 if cleanup_started == 0.0 else time.monotonic() - cleanup_started
-    )
+    drain_seconds = 0.0 if drain_started == 0.0 else time.monotonic() - drain_started
     raise_if_undrained(
         program,
-        InvocationOutcome(exit_code=exit_code, expired=expired, drained=drained),
+        InvocationOutcome(
+            exit_code=exit_code, expired=outcome.expired, drained=drained
+        ),
         timeout=context.timeout,
-        termination_seconds=0.0 if not expired else cleanup_seconds,
+        termination_seconds=(
+            0.0 if not outcome.expired else outcome.termination_seconds + drain_seconds
+        ),
     )
     return exit_code
 

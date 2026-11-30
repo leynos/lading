@@ -628,3 +628,34 @@ reconciliation:
    guarantee they encoded — that skipping the pre-flight must not silence the
    guard — was re-expressed at the `publish.run` level, where the guard now
    lives.
+
+## Seventeenth round: residual findings CodeRabbit would not close
+
+Seven threads came back with a substantive "still not resolved", and each was
+right about something:
+
+1. `provenance_adapter_support.py` defined `_adapter` twice; the duplicate is
+   gone.
+2. `_SEMVER_PATTERN` used `\d`, which Python matches against Unicode decimal
+   digits, so `1٢.2.3` passed. The pattern now spells `[0-9]`, and the
+   rejection table covers both a non-ASCII core and a non-ASCII pre-release.
+3. `termination_seconds` started after `_wait_with_deadline` returned, which is
+   after `terminate_and_reap` had already run, so it never measured the
+   termination grace. `_wait_with_deadline` now times its own termination and
+   returns a `_WaitOutcome`; the drain adds its own time. A real timed-out
+   child, not a stub, drives the new test.
+4. `_kill_remaining_group` could signal a recycled group ID after
+   `process.wait()` had reaped the leader. A timed POSIX invocation is now
+   observed with `WNOWAIT` and left unreaped; the drain runs, the group signal
+   (if needed) addresses a provably reserved ID, and only then is the child
+   reaped. `deadline.await_group_exit` is that observation, shared with
+   `_observe_exit` rather than written twice.
+5. The buffered cmd-mox capture-cap fix had no regression test on its own path.
+   One now asserts that `max_capture_chars=0` empties the return value while
+   the operator still sees the echoed payload.
+6. The graph-reuse assertions compared with `==` and never exercised the
+   supplied-graph path. They now assert identity, and the supplied-graph test
+   proves planning uses the discovered instance and not the supplied one.
+7. `_pid_is_alive` treated a missing `/proc` as "dead", which would let the
+   descendant tests pass vacuously on a platform without it. It falls back to
+   the signal probe there.

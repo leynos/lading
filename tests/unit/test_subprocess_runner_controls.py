@@ -6,6 +6,7 @@ mirrored before it can be sanitized.
 """
 
 import importlib
+import os
 import shlex
 import shutil
 import sys
@@ -171,6 +172,33 @@ def test_timeout_reports_the_cleanup_that_followed_the_deadline() -> None:
     )
 
 
+def test_a_real_timeout_reports_the_cleanup_it_actually_spent() -> None:
+    """The reported cleanup comes from a real timed-out invocation.
+
+    A stubbed ``termination_seconds`` would not prove the measurement, so this
+    runs a child that ignores ``SIGTERM`` until the escalation kills it and
+    reads the value off the raised error.
+    """
+    script = "(trap '' TERM; sleep 30) & wait"
+
+    with pytest.raises(CommandTimeoutError) as excinfo:
+        subprocess_runner(
+            (_SHELL, "-c", script),
+            controls=CaptureControls(timeout=0.3),
+        )
+
+    measured = excinfo.value.termination_seconds
+    assert measured > 0.0, (
+        "a timed-out invocation must report the time its termination cost"
+    )
+    assert measured < 5.0, (
+        "the reported cleanup must be bounded by the granted grace, not unbounded"
+    )
+    assert "of cleanup" in str(excinfo.value), (
+        "the message must account for the cleanup that followed the deadline"
+    )
+
+
 def test_a_short_deadline_bounds_cleanup_rather_than_multiplying_it() -> None:
     """Termination grace is scaled to the deadline instead of always two seconds."""
     runner_module = importlib.import_module("lading.runtime.subprocess_runner")
@@ -210,19 +238,30 @@ def test_relay_drain_shares_one_budget_across_threads() -> None:
     assert elapsed < 0.4, "the budget must be shared, not granted per thread"
 
 
+_PROC_AVAILABLE = Path("/proc/self/stat").exists()
+
+
 def _pid_is_alive(pid: int) -> bool:
     """Return whether ``pid`` names a process that is still running.
 
     ``os.kill(pid, 0)`` also succeeds for a zombie: a process the timeout
-    killed but whose new parent has not reaped it yet. Reading the state from
-    ``/proc`` distinguishes "stopped running" from "still exists", so the
-    assertion measures termination rather than reaping by a third party.
+    killed but whose new parent has not reaped it yet. Where ``/proc`` is
+    available its state field distinguishes "stopped running" from "still
+    exists", so the assertion measures termination rather than reaping by a
+    third party. Without ``/proc`` the state cannot be read, and the signal
+    probe is the only evidence available.
 
     Returns
     -------
     bool
         Whether the process is running rather than merely present.
     """
+    if not _PROC_AVAILABLE:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
     try:
         stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
     except FileNotFoundError, ProcessLookupError:

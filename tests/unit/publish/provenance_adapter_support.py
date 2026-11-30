@@ -89,16 +89,6 @@ def _adapter(
     return CargoReleaseProvenanceRepository(runner=runner, workspace_root=root, env=env)
 
 
-def _adapter(
-    runner: _ScriptedRunner,
-    root: Path,
-    *,
-    env: cabc.Mapping[str, str] | None = None,
-) -> CargoReleaseProvenanceRepository:
-    """Return an adapter bound to ``runner`` and ``root``."""
-    return CargoReleaseProvenanceRepository(runner=runner, workspace_root=root, env=env)
-
-
 def _remote_command() -> tuple[str, ...]:
     """Return the exact argv the remote probe is expected to issue."""
     tag_ref = f"refs/tags/{TAG}"

@@ -250,11 +250,13 @@ def test_live_publish_loads_the_workspace_once(
     assert after_preflight.count("load-workspace") == 1, (
         "the graph must be loaded once after the pre-flight and reused for planning"
     )
-    assert context.planned_graphs == [context.discovered_graph], (
-        "planning must receive the graph discovery returned, not a stale one"
+    assert len(context.planned_graphs) == 1, "planning must run exactly once"
+    assert context.planned_graphs[0] is context.discovered_graph, (
+        "planning must receive the very graph discovery returned"
     )
-    assert context.crate_check_graphs == [context.discovered_graph], (
-        "the crate check must receive the same freshly discovered graph"
+    assert len(context.crate_check_graphs) == 1, "the crate check must run exactly once"
+    assert context.crate_check_graphs[0] is context.discovered_graph, (
+        "the crate check must receive the same graph instance discovery returned"
     )
 
 
@@ -307,6 +309,15 @@ def test_provenance_discovers_a_graph_despite_a_supplied_one(
     )
     assert context.events.index("load-workspace") > context.events.index("preflight"), (
         "the provenance path must discover the graph after the pre-flight"
+    )
+    assert context.planned_graphs[0] is context.discovered_graph, (
+        "planning must use the discovered graph, not the caller-supplied one"
+    )
+    assert context.planned_graphs[0] is not supplied, (
+        "the caller-supplied graph predates the pre-flight and must be discarded"
+    )
+    assert context.crate_check_graphs[0] is context.discovered_graph, (
+        "the crate check must use the same discovered graph"
     )
 
 

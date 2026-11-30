@@ -50,12 +50,25 @@ def _signal_group(process: subprocess.Popen[bytes], sig: int) -> None:
         os.killpg(process.pid, sig)
 
 
-def _wait_for_group_exit(process: subprocess.Popen[bytes], deadline: float) -> None:
-    """Poll until ``process`` exits or ``deadline`` passes, leaving it unreaped.
+def await_group_exit(process: subprocess.Popen[bytes], deadline: float) -> bool:
+    """Observe ``process`` until it exits or ``deadline`` passes, unreaped.
 
     ``WNOWAIT`` reports the exit without reaping, which keeps the zombie's
-    process-group ID reserved. ``ChildProcessError`` means something else
-    reaped the child first; the observation is over either way.
+    process-group ID reserved for a later group signal. ``ChildProcessError``
+    means something else reaped the child first; the observation is over
+    either way.
+
+    Parameters
+    ----------
+    process : subprocess.Popen[bytes]
+        Child to observe.
+    deadline : float
+        ``time.monotonic()`` value at which observation stops.
+
+    Returns
+    -------
+    bool
+        Whether the child had exited by ``deadline``.
     """
     while time.monotonic() < deadline:
         try:
@@ -65,10 +78,11 @@ def _wait_for_group_exit(process: subprocess.Popen[bytes], deadline: float) -> N
                 os.WEXITED | os.WNOWAIT | os.WNOHANG,
             )
         except ChildProcessError:
-            return
+            return True
         if info is not None:
-            return
+            return True
         time.sleep(_GROUP_POLL_SECONDS)
+    return False
 
 
 def _observe_exit(process: subprocess.Popen[bytes], timeout: float) -> float:
@@ -97,7 +111,7 @@ def _observe_exit(process: subprocess.Popen[bytes], timeout: float) -> float:
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(timeout=timeout)
         return time.monotonic() - started
-    _wait_for_group_exit(process, started + timeout)
+    await_group_exit(process, started + timeout)
     return time.monotonic() - started
 
 
@@ -256,6 +270,7 @@ def raise_if_undrained(
 __all__ = [
     "TERMINATE_GRACE_SECONDS",
     "InvocationOutcome",
+    "await_group_exit",
     "drain_relay_threads",
     "raise_if_undrained",
     "terminate_and_reap",
