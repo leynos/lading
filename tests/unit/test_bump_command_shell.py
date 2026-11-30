@@ -138,6 +138,28 @@ def test_a_quoted_operator_does_not_hide_a_second_positional() -> None:
     assert updated == markdown, "the command must be byte-identical"
 
 
+def test_an_escaped_operator_does_not_hide_a_second_positional() -> None:
+    """An escaped ``>`` is a literal value, so ``beta`` remains a positional."""
+    markdown = _fence("cargo install alpha --version 1.0.0 --root \\> beta\n")
+
+    updated, changed = _rewrite(markdown)
+
+    assert changed is False, "two positionals make the shared flag ambiguous"
+    assert updated == markdown, "the command must be byte-identical"
+
+
+def test_an_escaped_operator_value_is_not_a_crate() -> None:
+    """The escaped ``>`` option value is consumed."""
+    markdown = _fence("cargo install alpha --version 1.0.0 --root \\>\n")
+
+    updated, changed = _rewrite(markdown)
+
+    assert changed is True, "the single positional target still allows the flag"
+    assert updated == _fence("cargo install alpha --version 2.0.0 --root \\>\n"), (
+        updated
+    )
+
+
 def test_a_quoted_operator_value_is_not_a_crate() -> None:
     """The literal ``>`` option value is consumed, and ``beta`` is a positional."""
     markdown = _fence("cargo install alpha --version 1.0.0 --root '>'\n")
