@@ -415,7 +415,7 @@ it runs the pre-flight, so a misconfigured `CARGO_HOME` fails with exit code 1
 before any build, staging, or packaging work instead of after it. The failure
 names every source it checked for the failing crate and the effective
 `CARGO_HOME`; a successful check logs the source and never the token. A
-configured credential provider that lading cannot run without invoking it is
+configured credential provider that lading cannot check without invoking it is
 reported by name and deferred to Cargo, so a publish is not failed merely
 because a provider might supply the token. A relative `CARGO_HOME` cannot be
 proved absent before staging, so it warns, records the result as

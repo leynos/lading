@@ -361,6 +361,24 @@ twice for a change of this shape; the nearest plan
     places the subsystem in the publish command layer.
   - Gate round 19: all six gates green (2302 passed, 29 skipped, 123
     snapshots).
+- Tenth review follow-up (2026-11-30 15:20Z): CodeRabbit reviewed `eff52f6a`
+  and raised one inline finding and the Domain Architecture row:
+  - `_normalized_index` now mirrors Cargo's `CanonicalUrl`: the scheme and
+    host always fold, the path keeps its case except on `github.com`, where
+    Cargo folds the whole URL. Regression tests cover both hosts.
+  - The migration guide says a provider "cannot check without invoking it".
+  - `publish_credential_model` imports the file-derived value types from
+    `publish_cargo_model`, and `publish_credential_sources` imports
+    `FileReadStatus` from there, so neither depends on the discovery layer for
+    a type.
+  - The query docstring now says it is a read-only query that does read files,
+    rather than a pure one.
+  - The rest of the Domain Architecture row (injecting the layer reader,
+    replacing `environ` with a typed value, and replacing `Path` fields with
+    domain identifiers) stays reconciled: it is a wider adapter split than this
+    change's scope, and ADR-0013 places the subsystem in the command layer.
+  - Gate round 20: all six gates green (2304 passed, 29 skipped, 123
+    snapshots).
 - [ ] Delivery: push, draft PR, CodeRabbit convergence, merge.
 
 ## Surprises & discoveries

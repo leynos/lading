@@ -397,3 +397,61 @@ def test_credential_provider_index_name_is_not_excluded(tmp_path: Path) -> None:
     assert single_check(report).outcome is CredentialCheckOutcome.FOUND, (
         "the CREDENTIAL_PROVIDER name must take part in discovery"
     )
+
+
+def test_github_index_path_matching_folds_case(tmp_path: Path) -> None:
+    """Cargo folds a GitHub index path, so the names match regardless of case."""
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registries.private]\n"
+                'index = "https://github.com/Rust-Lang/Crates.io-Index"\n'
+            ),
+            environ={
+                "CARGO_REGISTRIES_CI_INDEX": (
+                    "https://github.com/rust-lang/crates.io-index"
+                ),
+                "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
+            },
+            workspace=make_workspace(
+                tmp_path / "workspace",
+                crate_with_registries(
+                    tmp_path / "workspace", "alpha", registries=("private",)
+                ),
+            ),
+        ),
+    )
+
+    assert single_check(report).outcome is CredentialCheckOutcome.FOUND, (
+        "a GitHub index path must match case-insensitively"
+    )
+
+
+def test_non_github_index_path_matching_keeps_case(tmp_path: Path) -> None:
+    """A non-GitHub path is case-sensitive, so a differing path must not match."""
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registries.private]\n"
+                'index = "sparse+https://registry.example.org/Index/"\n'
+            ),
+            environ={
+                "CARGO_REGISTRIES_CI_INDEX": (
+                    "sparse+https://registry.example.org/index/"
+                ),
+                "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
+            },
+            workspace=make_workspace(
+                tmp_path / "workspace",
+                crate_with_registries(
+                    tmp_path / "workspace", "alpha", registries=("private",)
+                ),
+            ),
+        ),
+    )
+
+    assert single_check(report).outcome is CredentialCheckOutcome.MISSING, (
+        "a non-GitHub path must not match across case"
+    )

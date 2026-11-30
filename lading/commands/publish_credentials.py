@@ -6,11 +6,12 @@ missing, all of that work is wasted and Cargo's failure names no credential
 source. This module resolves the credential source Cargo would use, fails when
 it is provably absent, and reports where Cargo looked.
 
-The resolver is a pure query: it reads the environment and the discovered
-Cargo configuration and credentials files, retains only token presence, and
-returns frozen value objects. Reporting, metrics, and the failure are applied
-by :func:`ensure_publish_credentials`, which the publish command calls only for
-live runs. Dry runs never invoke either function.
+The resolver is a read-only query: it reads the environment and the
+discovered Cargo configuration and credentials files, retains only token
+presence, and returns frozen value objects. It performs no writes, logs
+nothing, and raises nothing for a missing token. Reporting, metrics, and the
+failure are applied by :func:`ensure_publish_credentials`, which the publish
+command calls only for live runs. Dry runs never invoke either function.
 
 Each publishable crate is resolved against the Cargo configuration Cargo would
 read from its own staged directory, because a member-level ``.cargo`` file can

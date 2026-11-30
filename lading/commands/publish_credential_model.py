@@ -20,16 +20,17 @@ Examples
 import collections.abc as cabc
 import dataclasses as dc
 import enum
+import typing as typ
 from pathlib import Path
 
 # Dataclass fields are evaluated when the class is created, so these imports
 # must stay at runtime even though Ruff sees them only in annotations.
-from lading.commands.publish_cargo_config import (  # ruff: ignore[typing-only-first-party-import] - dataclass field
-    CargoConfiguration,
-)
-from lading.commands.publish_cargo_files import (  # ruff: ignore[typing-only-first-party-import] - dataclass field
+from lading.commands.publish_cargo_model import (  # ruff: ignore[typing-only-first-party-import] - dataclass field
     CredentialFile,
 )
+
+if typ.TYPE_CHECKING:
+    from lading.commands.publish_cargo_config import CargoConfiguration
 
 
 class CredentialCheckOutcome(enum.StrEnum):

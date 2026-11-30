@@ -59,7 +59,8 @@ It is split by responsibility so each module stays close to the repository's
 - `publish_cargo_config.py` merges the layers and resolves the default
   registry and provider chain.
 - `publish_credential_model.py` holds the closed enumerations and frozen
-  result types.
+  result types; it imports the file-derived value types from
+  `publish_cargo_model.py` rather than the discovery layer.
 - `publish_credential_checks.py` decides one registry's outcome.
 - `publish_credentials.py` exposes the pure query and applies logging,
   metrics, and the failure.

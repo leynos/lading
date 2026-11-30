@@ -40,7 +40,7 @@ from lading.commands import (
     publish_cargo_tokens,
 )
 from lading.commands import publish_credential_model as model
-from lading.commands.publish_cargo_files import FileReadStatus
+from lading.commands.publish_cargo_model import FileReadStatus
 
 if typ.TYPE_CHECKING:
     from lading.commands.publish_cargo_model import CargoConfigLayer

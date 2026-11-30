@@ -31,6 +31,7 @@ if typ.TYPE_CHECKING:
     from lading.commands.publish_cargo_config import CargoConfiguration
     from lading.commands.publish_cargo_files import ProviderSpec
 
+_GITHUB_HOST = "github.com"
 CRATES_IO_REGISTRY = "crates-io"
 DEFAULT_REGISTRY = CRATES_IO_REGISTRY
 CARGO_PLAINTEXT_PROVIDER = "cargo:token"
@@ -253,12 +254,14 @@ def _environment_index_entries(
 
 
 def _normalized_index(url: str) -> str:
-    """Return ``url`` in a form two spellings of one index can share.
+    """Return ``url`` in the form Cargo compares registry indexes in.
 
-    A URL's scheme and host are case-insensitive, but its path is not: Cargo
-    compares canonicalised URLs, so ``/index`` and ``/Index`` are different
-    registries. Only the scheme and host are folded here, plus the trailing
-    slash that carries no meaning.
+    Cargo canonicalizes a registry URL before comparing it. A URL's scheme and
+    host are case-insensitive, but its path is not, so ``/index`` and
+    ``/Index`` name different registries. Cargo makes one exception: for
+    ``github.com`` it lower-cases the whole URL, because GitHub treats the two
+    spellings alike. This mirrors that, and also drops the trailing slash
+    Cargo pops.
 
     Returns
     -------
@@ -270,7 +273,11 @@ def _normalized_index(url: str) -> str:
         return stripped.rstrip("/")
     scheme, rest = stripped.split("://", 1)
     authority, _, path = rest.partition("/")
-    return f"{scheme.lower()}://{authority.lower()}/{path}".rstrip("/")
+    normalized = f"{scheme.lower()}://{authority.lower()}/{path}".rstrip("/")
+    if authority.lower() == _GITHUB_HOST:
+        # GitHub is case-insensitive, so Cargo folds its paths too.
+        return normalized.lower()
+    return normalized
 
 
 def provider_identifier(provider: ProviderSpec) -> str:
