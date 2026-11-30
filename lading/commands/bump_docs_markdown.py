@@ -38,7 +38,7 @@ _NO_BUMP_MARKER_PATTERN: typ.Final[re.Pattern[str]] = re.compile(
     r"<!--\s*lading:\s*no-bump\s*-->"
 )
 _HTML_COMMENT_BLOCK: typ.Final[re.Pattern[str]] = re.compile(
-    r"\s*<!--.*-->\s*", re.DOTALL
+    r"\s*(?:<!--(?:(?!-->).)*-->\s*)*", re.DOTALL
 )
 _SOURCE_LINE: typ.Final[re.Pattern[str]] = re.compile(
     r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$"

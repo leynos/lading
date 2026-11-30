@@ -135,6 +135,28 @@ def test_a_non_comment_html_block_breaks_the_association() -> None:
     )
 
 
+def test_html_between_two_comments_breaks_the_association() -> None:
+    """HTML between two comments makes the block non-comment content."""
+    text = f"{MARKER}<span>note</span><!-- note -->\n{_toml_fence('0.1.0')}"
+
+    updated, changed = _rewrite(text)
+
+    assert changed is True, "the intervening span is not whitespace"
+    assert updated == (
+        f"{MARKER}<span>note</span><!-- note -->\n{_toml_fence('2.0.0')}"
+    ), "the marker must not protect through intervening HTML"
+
+
+def test_several_comments_on_one_line_still_protect() -> None:
+    """Whitespace-separated complete comments form one protectable block."""
+    protected = f"<!-- tested-example: before --> {MARKER}\n{_toml_fence('0.1.0')}"
+
+    updated, changed = _rewrite(protected)
+
+    assert changed is False, "both comments form one comment-only block"
+    assert updated == protected, "the protected source must be byte-identical"
+
+
 def test_a_multi_line_comment_marker_is_recognised() -> None:
     """A comment whose marker spans several lines still protects the fence."""
     marker = "<!--\nlading: no-bump\n-->"
