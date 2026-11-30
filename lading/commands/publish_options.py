@@ -92,6 +92,10 @@ class PublishOptions:
     scope : SecretScope | None
         Parent diagnostic scope for checked publication. It receives values
         learned by the command before the caller renders the outcome.
+    require_tag : bool | None
+        Optional explicit decision about verifying release provenance before a
+        live publish. When ``None``, the ``publish.provenance.require_tag``
+        setting decides. A dry run never applies the check.
     """
 
     allow_dirty: bool = True
@@ -111,6 +115,7 @@ class PublishOptions:
     cargo_environment: CargoEnvironment | None = None
     published_digest_fetcher: PublishedDigestFetcher | None = None
     scope: SecretScope | None = dc.field(default=None, repr=False)
+    require_tag: bool | None = None
 
 
 def validate_publication_options(

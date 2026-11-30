@@ -28,12 +28,14 @@ def test_users_guide_documents_all_supported_config_keys() -> None:
     supported_keys = set(config_module.BUMP_TOML_KEYS) - {"documentation"}
     supported_keys.update(config_module.BUMP_DOCUMENTATION_TOML_KEYS)
     supported_keys.update(config_module.PUBLISH_TOML_KEYS)
+    supported_keys.update(config_module.PROVENANCE_TOML_KEYS)
     supported_keys.update(config_module.PREFLIGHT_TOML_KEYS)
 
     required_terms = (
         "[bump]",
         "[bump.documentation]",
         "[publish]",
+        "[publish.provenance]",
         "[preflight]",
         *(f"`{key}`" for key in sorted(supported_keys)),
     )

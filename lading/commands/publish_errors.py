@@ -4,7 +4,9 @@
 Pre-flight components raise :class:`PublishPreflightError` when local checks
 cannot prove the workspace is ready to publish. The live and dry-run publish
 pipelines raise :class:`PublishError` when cargo publication work fails after
-those checks have completed.
+those checks have completed. The release-provenance check raises
+:class:`PublishProvenanceError`, a pre-flight failure that a live publish can
+resolve only by tagging and pushing the commit it publishes.
 
 Both classes inherit from :class:`lading.exceptions.LadingError`, carry their
 message through the standard exception ``args`` tuple, and avoid additional
@@ -45,6 +47,30 @@ class PublishPreflightError(LadingError):
     Pre-flight helpers raise this exception before publication begins, for
     example when the working tree is dirty, an auxiliary build command fails,
     or a cargo check/test pre-flight command exits unsuccessfully.
+    """
+
+
+class PublishProvenanceError(PublishPreflightError):
+    """Raise when a live publish cannot prove its release provenance.
+
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`PublishPreflightError`; the first
+        argument is conventionally the human-readable failure message naming
+        the tag, the commit, and the remote that were verified.
+
+    Attributes
+    ----------
+    args
+        The message arguments stored by :class:`PublishPreflightError`.
+
+    Notes
+    -----
+    The check runs before the publish pre-flight, so this failure aborts a live
+    publish before any workspace is staged or any crate is packaged. It
+    subclasses :class:`PublishPreflightError` so the publish command's existing
+    failure path reports it without a dedicated handler.
     """
 
 
@@ -153,6 +179,7 @@ __all__ = [
     "PublishCredentialsError",
     "PublishError",
     "PublishPreflightError",
+    "PublishProvenanceError",
     "PublishedArchiveConflictError",
     "PublishedArchiveUnavailableError",
     "UploadedArchiveMismatchError",

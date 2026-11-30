@@ -11,6 +11,7 @@ import pytest
 if typ.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
 
+from lading.runtime import CaptureControls
 from lading.runtime.relay_events import RelayEvent
 from lading.runtime.stream_relay import TextSink, write_to_relay_sink
 from lading.runtime.subprocess_runner import write_to_sink
@@ -243,6 +244,7 @@ def test_buffered_cmd_mox_output_emits_stream_labelled_events(
             exit_code=0,
         ),
         streamed=False,
+        controls=CaptureControls(),
     )
 
     assert result == (0, stdout_payload, stderr_payload), (

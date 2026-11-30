@@ -731,9 +731,7 @@ The policy depends on `ReleaseAssetStore`, while the composition root binds
 
 ```python
 _ASSETS = GitHubReleaseAssets()
-_PRODUCTION = Dependencies(
-    upload=partial(upload_distributions, assets=_ASSETS)
-)
+_PRODUCTION = Dependencies(upload=partial(upload_distributions, assets=_ASSETS))
 ```
 
 The PyPI index query writes a notice for each retry with its attempt and delay,
@@ -970,13 +968,13 @@ removes real files or directories:
 ```python
 from tests.helpers.hypothesis_settings import filesystem_property_settings
 
+
 @given(data=st.data())
 @filesystem_property_settings(
     max_examples=20,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
-def test_manifest_selection_matches_naive_reference(tmp_path, data):
-    ...
+def test_manifest_selection_matches_naive_reference(tmp_path, data): ...
 ```
 
 The factory always sets `deadline=None`. It passes `max_examples` and
@@ -1651,7 +1649,7 @@ user-supplied workspace root into a canonical `Path`. Import it from
 from lading.utils import normalize_workspace_root
 
 normalize_workspace_root("~/workspace")  # -> absolute, ~ expanded
-normalize_workspace_root(None)           # -> Path.cwd().resolve()
+normalize_workspace_root(None)  # -> Path.cwd().resolve()
 ```
 
 It accepts `Path`, `str`, or `None`. `None` selects the resolved current
@@ -1715,6 +1713,36 @@ two ports separate lockfile VCS and filesystem concerns from the command domain
 rather than short-circuiting on the first stale result (issue #83), so the
 raised error can list each stale lockfile with its repair command and the
 operator repairs the workspace in a single pass.
+
+The release-provenance check (issue #379) follows the same shape.
+`publish_provenance_port.ReleaseProvenanceRepository` is the port naming the
+Git evidence the policy needs — tag-name validity, an exact local ref lookup, a
+commit resolution, a configured-remote check, and a remote tag probe — with
+`GitOperationalError` as its failure type. `CargoReleaseProvenanceRepository` in
+`publish_provenance_repository.py` is the adapter bound to a `CommandRunner`,
+the workspace root, and an `os.environ`-based environment. The policy in
+`publish_provenance.verify_release_provenance` depends only on the port, so the
+decision about what the evidence means never holds a raw runner.
+
+Ref lookups are exact: `for-each-ref` and `ls-remote` both match by prefix or
+tail, so both outputs are filtered by full ref name, and the remote must be a
+configured name because `ls-remote` also accepts a repository path. Records are
+split on `\n` rather than `str.splitlines`, which would also split a ref
+containing U+2028. `publish_provenance_environment` strips inherited
+repository-location variables such as `GIT_DIR`, so an operator's environment
+cannot point the evidence at another repository. `publish_provenance_remote`
+owns the probe's argv and record parsing.
+
+Only the remote probe gets the non-interactive environment, the
+`http.lowSpeedLimit`/`http.lowSpeedTime` stall bound, and the runner's
+whole-invocation deadline, because a local `rev-parse` cannot hang. Its SSH
+batch mode is applied only when neither `GIT_SSH_COMMAND`, `GIT_SSH`, nor the
+repository's `core.sshCommand` is set, so a private remote's identity settings
+survive. The probe also passes `controls=CaptureControls(echo_stderr=False)`,
+so a diagnostic that may carry credentials is not mirrored before it is
+sanitized. Diagnostics are sanitized (stripped of URL userinfo) and bounded in
+lines and characters before they reach a log or an exception, because a remote
+name may be an alias for a credential-bearing URL.
 
 `LockfileDiscoveryError` inherits `LadingError`; its messages include the git
 failure detail.
@@ -2401,8 +2429,8 @@ share the combined values so overlapping secrets are redacted whole. The CLI
 protects credential-file discovery and passes its scope's redactor to stderr,
 command summaries and the Cyclopts formatter. Every runner logs through
 `subprocess_runner.run_logged`, so the `Running external command` line is
-identical with or without redaction; `env_redaction` is the older key-based
-masking for logged environment overrides. `publish_registry` is the injectable
+identical with or without redaction; `process_env` logs only the names of
+environment overrides, never their values. `publish_registry` is the injectable
 `PublishedDigestFetcher` port. `publish_registry_url` validates the archive
 identity and builds the static host URL. `publish_registry_transport` hashes
 one bounded response, checking `Content-Length`. `publish_registry_reads` owns
@@ -2482,6 +2510,7 @@ Cyclopts does not expose it as a CLI option.
 | `live`                             | `--live`                                   | `False` | —                           |
 | `allow_unpublished_workspace_deps` | `--allow-unpublished-workspace-deps`       | `None`  | —                           |
 | `skip_preflight`                   | `--skip-preflight` / `--no-skip-preflight` | `None`  | `LADING_SKIP_PREFLIGHT`     |
+| `require_tag`                      | `--require-tag` / `--no-require-tag`       | `None`  | —                           |
 | `sccache_stats`                    | `--sccache-stats`                          | `False` | `LADING_SCCACHE_STATS`      |
 | `sccache_stats_json`               | `--sccache-stats-json`                     | `None`  | `LADING_SCCACHE_STATS_JSON` |
 | `keep_staging`                     | `--keep-staging`                           | `False` | `LADING_KEEP_STAGING`       |
@@ -2710,7 +2739,9 @@ publishable_name_indexes = {
     _canonical_crate_name(entry.name): index
     for index, entry in enumerate(handling.plan.publishable)
 }
-current_index = publishable_name_indexes.get(_canonical_crate_name(context.failure.crate_name))
+current_index = publishable_name_indexes.get(
+    _canonical_crate_name(context.failure.crate_name)
+)
 missing_index = publishable_name_indexes.get(_canonical_crate_name(missing_name))
 ```
 
@@ -2848,6 +2879,7 @@ Defined metrics:
 | `lockfile.validate`              | `outcome`                     | One increment per `validate_lockfile_freshness` call; `outcome` is `fresh`, `stale`, or `failed`.                                                                                                                                                           |
 | `lockfile.validate.duration`     | (none)                        | Duration observation around each `cargo metadata --locked` probe.                                                                                                                                                                                           |
 | `publish.cargo.duration`         | `subcommand`, `crate`         | One duration observation per `cargo package` or `cargo publish` invocation in the publish pipeline, successful or not (issue #251).                                                                                                                         |
+| `publish.provenance.check`       | `check`, `outcome`            | One increment per started release-provenance check on a live publish (issue [#379](https://github.com/leynos/lading/issues/379)); `check` is `release_version`, `local_tag`, `remote_tag`, `crate_versions`, or `head_stable` (the post-pre-flight guard that `HEAD` still names the verified commit), and `outcome` is `passed`, `failed`, `warning`, or `error`. A disabled check, or one enabled for a dry run, records nothing. |
 | `publish.crate`                  | `crate`, `outcome`            | One increment per planned crate when a publish run ends, including on failure; `outcome` is `published`, `dry_run_ok`, `already_published`, `dry_run_downgraded`, `failed`, or `not_attempted` (issue [#380](https://github.com/leynos/lading/issues/380)). |
 | `publish.sccache.query`          | `outcome`                     | One increment per sccache statistics query while instrumentation is on (`--sccache-stats`, or a `--sccache-stats-json` path, which implies it); `outcome` is `success` or `failure` (issue [#252](https://github.com/leynos/lading/issues/252)).            |
 | `publish.staging`                | `outcome`                     | One increment per `_recorded_stage` attempt; `outcome` is `success`, `rejected` when the exclusions cannot be used, `inspection_failed` when the workspace cannot be read to check them, or `failed` for any other error.                                   |
@@ -2865,6 +2897,43 @@ Duration metrics aggregate a count and total seconds per label set via
 `subprocess_runner` adapter. Command modules type against this protocol so
 tests can inject cmd-mox or recording runners without depending on
 publish-specific infrastructure.
+
+Both runners take `echo_stdout` directly and accept a keyword-only
+`controls: CaptureControls | None` for everything else. `CaptureControls`
+bundles `echo_stderr`, which suppresses stderr mirroring while still capturing
+the text, `timeout`, a deadline for the whole invocation, and
+`max_capture_chars`, a per-stream capture cap that still drains the pipe so a
+chatty child cannot block. The defaults mirror both streams and wait
+indefinitely, so an unset `controls` keeps the historical behaviour. Bundling
+keeps the shared port at five parameters and groups the two properties of an
+invocation whose diagnostics the caller handles itself: it must not be shown
+unsanitized, and it must not hang.
+
+When a deadline expires, the production runner terminates the child, escalates
+to a kill after a short grace period, reaps it, and raises
+`CommandTimeoutError`; the deadline also covers the stdin write and the relay
+threads' drain, which share one remaining budget. A timed invocation starts in
+its own process group on POSIX, so the signal also reaches descendants that
+inherited its pipes: SIGTERM goes to the group, and SIGKILL follows the grace
+period even when the immediate child exited first. The child is observed with
+`waitid(WNOWAIT)` rather than reaped before that final signal, so its group ID
+cannot have been recycled. Because the isolated child no longer receives the
+caller's terminal interrupt, an interrupted wait releases the child and its
+group before the interruption propagates. An untimed invocation keeps the
+default group, so terminal signals reach the child exactly as before. A child
+that exits by itself while a descendant still holds a pipe is reported
+separately as `CommandDrainError`, with the exit status, rather than as a
+deadline expiry. The deadline machinery lives in `lading/runtime/deadline.py`;
+environment normalization and the names-only override log live in
+`lading/runtime/process_env.py`, so the adapter module stays within the
+file-size ceiling. A caller that must sanitize before display passes
+`controls=CaptureControls(echo_stderr=False)`; the captured text is still
+returned. `lading.commands.publish_execution._invoke` forwards the controls.
+The DEBUG record for an invocation lists the _names_ of environment entries
+that differ from the inherited process environment, never their values. The
+cmd-mox runner honours `echo_stderr` and applies `timeout` to a locally
+executed passthrough subprocess; its IPC call is bounded by `CMOX_IPC_TIMEOUT`
+instead.
 
 The production runner decodes subprocess output as UTF-8 and captures the
 decoded text independently from output mirroring. Mirroring first uses the

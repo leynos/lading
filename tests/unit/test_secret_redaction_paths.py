@@ -11,7 +11,7 @@ from lading import cli, cli_environment, cli_redaction
 from lading.commands import publish_execution
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_preflight import _PreflightCommandContext
-from lading.runtime import subprocess_runner
+from lading.runtime import CaptureControls, subprocess_runner
 from lading.runtime.credentials import CredentialFileFailure, read_credential_files
 from lading.runtime.redacting_runner import redacting_runner
 from lading.utils.redaction import REDACTED
@@ -200,7 +200,7 @@ def test_redacting_and_plain_runners_log_the_same_command(
     def logged(runner: cabc.Callable[..., object]) -> list[str]:
         """Return the runtime logger's messages for one run of ``command``."""
         caplog.clear()
-        runner(command, env=env, echo_stdout=False)
+        runner(command, env=env, controls=CaptureControls(echo_stdout=False))
         return [
             record.getMessage()
             for record in caplog.records
@@ -245,7 +245,7 @@ def test_the_logged_working_directory_hides_the_secret(
     script = [sys.executable, "-c", "import os;print(os.getcwd())"]
 
     _code, stdout, _stderr = redacting_runner(SecretScope((_FROM_NAMED,)))(
-        script, cwd=workdir, echo_stdout=False
+        script, cwd=workdir, controls=CaptureControls(echo_stdout=False)
     )
 
     assert _FROM_NAMED not in caplog.text, "the logged cwd must be scrubbed"

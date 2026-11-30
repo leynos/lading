@@ -15,6 +15,8 @@ from .conftest import _real_preflight
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from lading.runtime import CaptureControls
+
 _LEAK = "aux-credential-5e4d3c2b1a09"
 
 
@@ -33,10 +35,10 @@ def _request(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Succeed for git; fail the auxiliary build."""
-        del cwd, env, echo_stdout
+        del cwd, env, controls
         return (1, "", "boom") if command[0] == "make" else (0, "", "")
 
     return publish_preflight.PreflightRequest(

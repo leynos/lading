@@ -18,7 +18,10 @@ Examples
 --------
 >>> from lading.utils.secret_scope import SecretScope
 >>> runner = redacting_runner(SecretScope(("s3cret",)))
->>> runner(["echo", "token s3cret"], echo_stdout=False)  # doctest: +SKIP
+>>> from lading.runtime.runner import CaptureControls
+>>> runner(  # doctest: +SKIP
+...     ["echo", "token s3cret"], controls=CaptureControls(echo_stdout=False)
+... )
 (0, 'token s3cret\\n', '')
 """
 
@@ -35,6 +38,7 @@ from lading.runtime.credentials import (
     read_credential_files,
     warn_about_credential_files,
 )
+from lading.runtime.runner import CaptureControls
 from lading.runtime.subprocess_runner import SubprocessContext, run_logged
 from lading.utils.redaction import registry_token_values
 
@@ -222,15 +226,22 @@ def redacting_runner(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Execute ``command`` through the subprocess adapter."""
+        active_controls = controls or CaptureControls()
         scope.hide(registry_token_values(env or {}, is_windows=homes.is_windows))
         found = read_credential_files(homes.for_command(cwd, env))
         scope.hide(found.tokens)
         warn_about_credential_files(found.failures, secrets=scope.secrets)
         context = SubprocessContext(
-            cwd=cwd, env=env, echo_stdout=echo_stdout, secrets=scope.secrets
+            cwd=cwd,
+            env=env,
+            echo_stdout=active_controls.echo_stdout,
+            echo_stderr=active_controls.echo_stderr,
+            timeout=active_controls.timeout,
+            max_capture_chars=active_controls.max_capture_chars,
+            secrets=scope.secrets,
         )
         return run_logged(command, context)
 

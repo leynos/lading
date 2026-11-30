@@ -18,6 +18,8 @@ from tests.unit.publish.sccache_doubles import WRAPPER, ScriptedRunner, payload
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from lading.runtime import CaptureControls
+
 _LEAK = "sink-credential-77aa88bb99cc"
 _LOGGER = logging.getLogger("lading.test.sink")
 
@@ -51,10 +53,10 @@ def test_sccache_statistics_log_hides_the_secret(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Answer the text query with output that includes the secret."""
-        code, out, err = runner_call(command, cwd=cwd, env=env, echo_stdout=echo_stdout)
+        code, out, err = runner_call(command, cwd=cwd, env=env, controls=controls)
         return code, out.replace("ghac", f"ghac {_LEAK}"), err
 
     session = publish_sccache.SccacheSession(

@@ -25,7 +25,12 @@ from lading.commands.publish_metrics import (
     CARGO_DURATION_METRIC as CARGO_DURATION_METRIC,
 )
 from lading.commands.publish_metrics import PublishMetrics
-from lading.runtime import CommandSpawnError
+from lading.runtime import (
+    CaptureControls,
+    CommandDrainError,
+    CommandSpawnError,
+    CommandTimeoutError,
+)
 from lading.runtime.redacting_runner import redacting_runner
 from lading.runtime.subprocess_runner import (
     subprocess_runner as _default_subprocess_runner,
@@ -43,21 +48,21 @@ def _publish_error(message: str) -> PublishPreflightError:
 
 
 def _map_errors(runner: CommandRunner) -> CommandRunner:
-    """Wrap ``runner`` so argument and spawn failures become publish errors."""
+    """Wrap ``runner`` so spawn, argument and deadline failures are publish errors."""
 
     def invoke(
         command: cabc.Sequence[str],
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Execute ``command`` and return the exit status and decoded streams."""
         try:
-            return runner(command, cwd=cwd, env=env, echo_stdout=echo_stdout)
+            return runner(command, cwd=cwd, env=env, controls=controls)
         except ValueError as exc:
             raise _publish_error(str(exc)) from exc
-        except CommandSpawnError as exc:
+        except (CommandDrainError, CommandSpawnError, CommandTimeoutError) as exc:
             raise _publish_error(str(exc)) from exc
 
     return invoke
@@ -68,11 +73,11 @@ def invoke(
     *,
     cwd: Path | None = None,
     env: cabc.Mapping[str, str] | None = None,
-    echo_stdout: bool = True,
+    controls: CaptureControls | None = None,
 ) -> tuple[int, str, str]:
     """Execute ``command`` and return the exit status and decoded streams."""
     return _map_errors(_default_subprocess_runner)(
-        command, cwd=cwd, env=env, echo_stdout=echo_stdout
+        command, cwd=cwd, env=env, controls=controls
     )
 
 

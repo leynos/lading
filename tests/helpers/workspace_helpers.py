@@ -10,6 +10,8 @@ if typ.TYPE_CHECKING:
     import pytest
     from cmd_mox import CmdMox
 
+    from lading.runtime import CaptureControls
+
 
 def install_cargo_stub(cmd_mox: CmdMox, monkeypatch: pytest.MonkeyPatch) -> None:
     """Activate cmd-mox shims for both in-process and subprocess tests."""
@@ -20,9 +22,10 @@ def install_cargo_stub(cmd_mox: CmdMox, monkeypatch: pytest.MonkeyPatch) -> None
         *,
         cwd: object | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Send a metadata command to cmd-mox and return (exit, stdout, stderr)."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, echo_stdout
         invocation = Invocation(
             command=command[0],

@@ -123,6 +123,19 @@ SCCACHE_STATS_JSON_PARAMETER = Parameter(
 )
 
 SUMMARY_JSON_ENV_VAR = "LADING_SUMMARY_JSON"
+REQUIRE_TAG_PARAMETER = Parameter(
+    name="require-tag",
+    negative="no-require-tag",
+    help=(
+        "Verify release provenance before a live publish: the workspace "
+        "declares the release version, the tag rendered from "
+        "publish.provenance.tag_pattern exists locally at HEAD, and the same "
+        "tag is on the configured remote at that commit. Overrides the "
+        "publish.provenance.require_tag setting in either direction. A dry "
+        "run never applies the check."
+    ),
+)
+
 SUMMARY_JSON_PARAMETER = Parameter(
     name="summary-json",
     env_var=SUMMARY_JSON_ENV_VAR,
@@ -219,6 +232,8 @@ class PublishFlags:
     True
     >>> PublishFlags().forbid_dirty is None
     True
+    >>> PublishFlags().require_tag is None
+    True
     >>> PublishFlags().keep_staging
     False
     >>> PublishFlags().expect_digests is None
@@ -236,6 +251,8 @@ class PublishFlags:
     keep_staging: typ.Annotated[bool, KEEP_STAGING_PARAMETER] = False
     summary_json: typ.Annotated[Path | None, SUMMARY_JSON_PARAMETER] = None
     expect_digests: typ.Annotated[Path | None, EXPECT_DIGESTS_PARAMETER] = None
+    # Appended last so every existing positional caller keeps its field.
+    require_tag: typ.Annotated[bool | None, REQUIRE_TAG_PARAMETER] = None
 
 
 # These aliases remain public for integrations that import CLI annotations.
@@ -266,6 +283,7 @@ __all__ = [
     "FORBID_DIRTY_PARAMETER",
     "LIVE_PARAMETER",
     "REBUILD_LOCKFILES_PARAMETER",
+    "REQUIRE_TAG_PARAMETER",
     "SCCACHE_STATS_ENV_VAR",
     "SCCACHE_STATS_JSON_ENV_VAR",
     "SCCACHE_STATS_JSON_PARAMETER",

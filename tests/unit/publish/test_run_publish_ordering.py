@@ -13,7 +13,7 @@ from lading.commands import publish
 from tests.helpers.hypothesis_settings import filesystem_property_settings
 
 if typ.TYPE_CHECKING:
-    from lading.runtime import CommandRunner
+    from lading.runtime import CaptureControls, CommandRunner
 
 from .conftest import (
     CARGO_PACKAGE,
@@ -36,9 +36,10 @@ def _make_beta_package_index_failure_runner() -> CommandRunner:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail cargo package for crate_beta; succeed otherwise."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del env, echo_stdout
         is_package = tuple(command[:2]) == ("cargo", "package")
         is_beta = cwd is not None and cwd.name == "beta"

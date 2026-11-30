@@ -14,6 +14,8 @@ if typ.TYPE_CHECKING:
 
     from syrupy.assertion import SnapshotAssertion
 
+    from lading.runtime import CaptureControls
+
 import pytest
 
 from lading.commands import publish, publish_pipeline, publish_plan, publish_staging
@@ -56,9 +58,10 @@ def test_missing_dep_in_plan_and_flag_continues(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record each crate invocation, failing beta with the transcript."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del env, command, echo_stdout
         crate_name = "" if cwd is None else cwd.name
         calls.append(crate_name)

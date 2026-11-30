@@ -28,6 +28,9 @@ from lading.config_publish_preflight import (
     PREFLIGHT_TOML_KEYS as PREFLIGHT_TOML_KEYS,
 )
 from lading.config_publish_preflight import (
+    PROVENANCE_TOML_KEYS as PROVENANCE_TOML_KEYS,
+)
+from lading.config_publish_preflight import (
     PUBLISH_TOML_KEYS as PUBLISH_TOML_KEYS,
 )
 from lading.config_publish_preflight import (
@@ -36,6 +39,9 @@ from lading.config_publish_preflight import (
 from lading.config_publish_preflight import (
     PreflightConfig,
     PublishConfig,
+)
+from lading.config_publish_preflight import (
+    ProvenanceConfig as ProvenanceConfig,
 )
 from lading.config_publish_preflight import (
     StripPatchesSetting as StripPatchesSetting,

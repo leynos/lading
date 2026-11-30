@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from lading.commands import publish_sccache_stats as stats
-from lading.runtime import CommandSpawnError, subprocess_runner
+from lading.runtime import CaptureControls, CommandSpawnError, subprocess_runner
 
 if typ.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
@@ -164,9 +164,10 @@ class _RecordingRunner:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the invocation and replay the scripted result."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del env
         self.calls.append((tuple(command), cwd, echo_stdout))
         return self.exit_code, self.stdout, self.stderr
@@ -225,9 +226,10 @@ def test_query_snapshot_wraps_spawn_failures(tmp_path: Path) -> None:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail every command with CommandSpawnError as if sccache were missing."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, env, echo_stdout
         program = "sccache"
         raise CommandSpawnError(program, FileNotFoundError(program))

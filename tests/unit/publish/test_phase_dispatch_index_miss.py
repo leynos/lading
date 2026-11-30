@@ -17,6 +17,8 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
 
+    from lading.runtime import CaptureControls
+
 import pytest
 
 from lading.commands import (
@@ -194,9 +196,10 @@ def test_missing_dep_in_plan_without_flag_raises(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Fail cargo for the beta crate with the supplied diagnostic."""
+        """Fail the dependent crate's cargo call with the hyphenated diagnostic."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del env, command, echo_stdout
         crate_name = "" if cwd is None else cwd.name
         if crate_name == "beta":
@@ -295,9 +298,10 @@ def test_hyphenated_dep_in_plan_matches_with_canonicalisation(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail the dependent crate's cargo call with the hyphenated diagnostic."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, env, echo_stdout
         if cwd is not None and cwd.name == "dependent":
             return (1, "", stderr)

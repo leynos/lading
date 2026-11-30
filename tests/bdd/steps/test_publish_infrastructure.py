@@ -11,6 +11,8 @@ from cmd_mox import Invocation
 
 from lading.testing.cmd_mox_runner import normalize_cmd_mox_command
 
+from .test_publish_provenance_stubs import PROVENANCE_GIT_RESPONSES
+
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
@@ -463,6 +465,12 @@ def _normalize_preflight_responses(
             _CommandResponse(exit_code=0),
         )
     defaults = _default_preflight_responses(config)
+    # The provenance probes answer from the same scripted table, so a BDD
+    # scenario that enables the check needs no per-scenario Git stubs.
+    defaults |= {
+        command: _CommandResponse(exit_code=exit_code, stdout=stdout)
+        for command, (exit_code, stdout) in PROVENANCE_GIT_RESPONSES.items()
+    }
     defaults |= _normalized_overrides(config)
     defaults[publish[0]] = publish[1]
     return defaults

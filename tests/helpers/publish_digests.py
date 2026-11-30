@@ -28,6 +28,8 @@ from lading.workspace import WorkspaceCrate, WorkspaceDependency, WorkspaceGraph
 if typ.TYPE_CHECKING:
     import pytest
 
+    from lading.runtime import CaptureControls
+
 PLAIN_ARCHIVE = b"archive bytes as recorded by the credential-free job"
 OTHER_ARCHIVE = b"archive bytes that someone changed afterwards"
 
@@ -167,10 +169,10 @@ class FakeCargo:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Run the fake cargo command in ``cwd``."""
-        del env, echo_stdout
+        del env, controls
         if cwd is None:
             message = "FakeCargo needs the staged crate directory as cwd"
             raise AssertionError(message)

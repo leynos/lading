@@ -27,6 +27,8 @@ from tests.helpers.publish_digests import PublishRig
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from lading.runtime import CaptureControls
+
 __all__ = [
     "CARGO_PACKAGE",
     "CARGO_PUBLISH",
@@ -349,9 +351,10 @@ class CallTrackingRunner:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the invocation and return a successful result."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del env, echo_stdout
         self._calls.append((tuple(command), cwd))
         return 0, "", ""
@@ -394,9 +397,10 @@ def make_failing_runner(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Execute the command and return a failing result."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, env, echo_stdout
         return 1, stdout, stderr
 

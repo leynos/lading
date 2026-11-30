@@ -5,6 +5,9 @@ import dataclasses as dc
 import logging
 from pathlib import Path
 
+if typ.TYPE_CHECKING:
+    from lading.runtime import CaptureControls
+
 import pytest
 
 from lading import workspace as workspace_module
@@ -28,7 +31,7 @@ def test_dirty_workspace_allowed_by_default(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail the test if git status is invoked; succeed otherwise."""
         del cwd, env
@@ -65,9 +68,10 @@ def test_forbid_dirty_flag_enforces_cleanliness(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Return dirty git output; succeed for all other commands."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
         if command[0] == "git":
             return 0, " M Cargo.toml\0", ""
@@ -96,9 +100,10 @@ def _clean_invoke(
     *,
     cwd: Path | None = None,
     env: cabc.Mapping[str, str] | None = None,
-    echo_stdout: bool = True,
+    controls: CaptureControls | None = None,
 ) -> tuple[int, str, str]:
     """Report a clean tree and successful commands."""
+    echo_stdout = True if controls is None else controls.echo_stdout
     del command, cwd, env, echo_stdout
     return 0, "", ""
 
@@ -188,9 +193,10 @@ def test_working_tree_guard_runs_before_preflight(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record each invocation and report success."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
         calls.append(tuple(command))
         return 0, "", ""
@@ -238,9 +244,10 @@ def test_aux_build_mutation_is_rejected_before_staging(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Return a clean first status and a dirty post-preflight status."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
         recorded = tuple(command)
         calls.append(recorded)
@@ -284,9 +291,10 @@ def test_guard_failure_stops_before_later_publish_work(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the guard probe and report a dirty tree."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
         calls.append(tuple(command))
         return 0, " M Cargo.toml\0", ""

@@ -16,6 +16,7 @@ if typ.TYPE_CHECKING:
     import pytest
 
     from lading import config as config_module
+    from lading.runtime import CaptureControls
     from lading.workspace import WorkspaceGraph
 
 CallRecord = tuple[tuple[str, ...], Path | None, cabc.Mapping[str, str] | None]
@@ -43,7 +44,7 @@ def _setup_preflight_test(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the invocation and return a successful result."""
         calls.append((tuple(command), cwd, env))

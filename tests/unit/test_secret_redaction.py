@@ -13,8 +13,8 @@ from hypothesis import strategies as st
 
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import PublishPreflightError
-from lading.runtime import CommandSpawnError
-from lading.runtime.env_redaction import log_subprocess_environment
+from lading.runtime import CaptureControls, CommandSpawnError
+from lading.runtime.process_env import log_subprocess_environment
 from lading.runtime.redacting_runner import redacting_runner
 from lading.utils.process import append_detail, command_detail, with_detail
 from lading.utils.redaction import (
@@ -124,12 +124,11 @@ def test_captured_metadata_parses_even_when_it_contains_a_secret_value(
 def test_debug_environment_log_hides_a_token_copied_into_another_variable(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Masking by value catches a token in an innocuously named variable."""
+    """Logging names only keeps a token out, whatever its variable is called."""
     caplog.set_level(logging.DEBUG)
 
     log_subprocess_environment(
         {"CARGO_REGISTRY_TOKEN": _LEAK, "MIRROR_URL": f"https://mirror/{_LEAK}/x"},
-        (_LEAK,),
     )
 
     assert "MIRROR_URL" in caplog.text, "the variable itself must still be logged"
@@ -141,7 +140,10 @@ def test_spawn_failure_hides_a_token_in_the_program_and_its_cause() -> None:
     runner = redacting_runner(SecretScope((_LEAK,)))
 
     with pytest.raises(CommandSpawnError) as excinfo:
-        runner([f"/definitely/missing/{_LEAK}/tool"], echo_stdout=False)
+        runner(
+            [f"/definitely/missing/{_LEAK}/tool"],
+            controls=CaptureControls(echo_stdout=False),
+        )
 
     rendered = "".join(traceback.format_exception(excinfo.value))
     assert _LEAK not in str(excinfo.value), "the message must be clean"
@@ -155,7 +157,9 @@ def test_spawn_failure_without_a_secret_keeps_the_original_cause() -> None:
     runner = redacting_runner(SecretScope((_LEAK,)))
 
     with pytest.raises(CommandSpawnError) as excinfo:
-        runner(["/definitely/missing/tool"], echo_stdout=False)
+        runner(
+            ["/definitely/missing/tool"], controls=CaptureControls(echo_stdout=False)
+        )
 
     assert isinstance(excinfo.value.__cause__, FileNotFoundError), (
         "the original operating system error must stay chained"
@@ -180,11 +184,11 @@ def test_failure_message_and_logs_never_contain_the_token(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Stand in for cargo with a child that prints the token and fails."""
         ran.append(command[1])
-        return real(_printing_command(1), cwd=cwd, env=env, echo_stdout=echo_stdout)
+        return real(_printing_command(1), cwd=cwd, env=env, controls=controls)
 
     with pytest.raises(PublishPreflightError) as excinfo:
         rig.run(

@@ -21,17 +21,23 @@ modules. For example:
         raise RuntimeError("cargo could not be started") from exc
 """
 
-from lading.runtime.runner import CommandRunner, coerce_text
-from lading.runtime.subprocess_runner import (
+from lading.exceptions import LadingError
+from lading.runtime.command_errors import (
+    CommandDrainError,
+    CommandError,
     CommandSpawnError,
-    LadingError,
-    SubprocessContext,
-    subprocess_runner,
+    CommandTimeoutError,
 )
+from lading.runtime.runner import CaptureControls, CommandRunner, coerce_text
+from lading.runtime.subprocess_runner import SubprocessContext, subprocess_runner
 
 __all__ = [
+    "CaptureControls",
+    "CommandDrainError",
+    "CommandError",
     "CommandRunner",
     "CommandSpawnError",
+    "CommandTimeoutError",
     "LadingError",
     "SubprocessContext",
     "coerce_text",

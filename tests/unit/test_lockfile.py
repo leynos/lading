@@ -18,6 +18,8 @@ from tests.helpers.hypothesis_settings import filesystem_property_settings
 if typ.TYPE_CHECKING:
     from _pytest.logging import LogCaptureFixture
 
+    from lading.runtime import CaptureControls
+
 # ---------------------------------------------------------------------------
 # Hypothesis strategies for _lockfiles_with_manifests property tests
 # ---------------------------------------------------------------------------
@@ -53,9 +55,9 @@ def test_discover_tracked_lockfiles_returns_empty_result(tmp_path: Path) -> None
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Stub runner returning a successful git result with empty stdout."""
+        """Fail every git call with the parametrised stderr message."""
         assert command == ("git", "ls-files", "**/Cargo.lock", "Cargo.lock"), (
             "discovery must invoke git ls-files on the expected pathspec"
         )
@@ -95,9 +97,9 @@ def test_discover_tracked_lockfiles_filters_missing_manifests(tmp_path: Path) ->
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Answer the ls-files glob query with root, nested and orphan lockfiles."""
+        """Fail every git call with the parametrised stderr message."""
         assert command == ("git", "ls-files", "**/Cargo.lock", "Cargo.lock"), (
             "discovery must query git for both root and glob lockfile paths"
         )
@@ -150,9 +152,9 @@ def test_discover_tracked_lockfiles_ignores_untracked_on_disk(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Report only the git-tracked lockfile, omitting the untracked one."""
+        """Fail every git call with the parametrised stderr message."""
         assert command == ("git", "ls-files", "**/Cargo.lock", "Cargo.lock"), (
             f"discovery must invoke git ls-files; got {command!r}"
         )
@@ -180,9 +182,9 @@ def test_discover_tracked_lockfiles_accepts_manifest_probe(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Report one root and one nested tracked lockfile."""
+        """Fail every git call with the parametrised stderr message."""
         return 0, "Cargo.lock\nnested/Cargo.lock\n", ""
 
     def manifest_exists(manifest_path: Path) -> bool:
@@ -226,9 +228,9 @@ def test_discover_tracked_lockfiles_raises_for_non_git_directory(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Fail every git call as if the workspace were not a repository."""
+        """Fail every git call with the parametrised stderr message."""
         return 128, "", "fatal: not a git repository"
 
     with pytest.raises(
@@ -252,9 +254,9 @@ def test_discover_tracked_lockfiles_raises_on_git_failure(tmp_path: Path) -> Non
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Fail every git call with a generic bad-revision error."""
+        """Fail every git call with the parametrised stderr message."""
         return 128, "", "fatal: bad revision"
 
     with pytest.raises(lockfile.LockfileDiscoveryError, match="bad revision"):
@@ -272,9 +274,10 @@ def _validate_lockfile_freshness_for_result(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Check the cargo metadata invocation and return the fake exit result."""
+        """Fail every git call with the parametrised stderr message."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         assert command == (
             "cargo",
             "metadata",
@@ -410,9 +413,9 @@ def _stub_git_runner(stdout: str) -> cabc.Callable[..., tuple[int, str, str]]:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Return the stubbed stdout for the git ls-files query."""
+        """Fail every git call with the parametrised stderr message."""
         del cwd, env
         assert command[:2] == ("git", "ls-files"), (
             "discovery must drive the git ls-files command"
@@ -533,9 +536,10 @@ def _static_runner(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Ignore the call arguments and return the fixed exit code and output."""
+        """Fail every git call with the parametrised stderr message."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, env, echo_stdout
         return exit_code, stdout, stderr
 
@@ -629,7 +633,7 @@ def test_discovery_failures_record_bounded_outcome(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail every git call with the parametrised stderr message."""
         return 128, "", stderr

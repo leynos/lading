@@ -59,6 +59,9 @@ def publish_options(
         skip_preflight=_skip_preflight_override(
             skip_preflight=flags.skip_preflight, environment=environ
         ),
+        # Forwarded unresolved for the same reason: only the publish command
+        # knows whether a dry run makes the check inapplicable.
+        require_tag=flags.require_tag,
         # Forwarded unresolved: a report path implying the measurement is the
         # publish command's decision, so library callers behave the same.
         sccache_stats=flags.sccache_stats,

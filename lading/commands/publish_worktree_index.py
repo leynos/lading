@@ -21,6 +21,7 @@ from pathlib import Path
 
 from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_worktree_report import _bounded_report
+from lading.runtime import CaptureControls
 from lading.utils.process import append_detail, command_detail
 
 if typ.TYPE_CHECKING:
@@ -66,7 +67,12 @@ class _GuardGit:
 
     def run(self, command: tuple[str, ...], cwd: Path) -> tuple[int, str, str]:
         """Run one command quietly in ``cwd``."""
-        return self.runner(command, cwd=cwd, env=self.env, echo_stdout=False)
+        return self.runner(
+            command,
+            cwd=cwd,
+            env=self.env,
+            controls=CaptureControls(echo_stdout=False),
+        )
 
 
 def _scrubbed_environment(

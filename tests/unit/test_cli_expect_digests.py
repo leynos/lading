@@ -15,6 +15,7 @@ from lading.utils.redaction import REDACTED
 
 if typ.TYPE_CHECKING:
     from lading.commands.publish_digest_config import CargoEnvironment
+    from lading.runtime import CaptureControls
     from lading.workspace import WorkspaceCrate, WorkspaceGraph
 
 
@@ -147,10 +148,10 @@ def _stale_lockfile_runner(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the command; refuse to update the lock when ``--locked``."""
-        del cwd, env, echo_stdout
+        del cwd, env, controls
         commands.append(tuple(command))
         if "--locked" in command:
             return (

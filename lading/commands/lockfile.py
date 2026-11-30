@@ -48,6 +48,7 @@ import typing as typ
 from pathlib import Path
 
 from lading.exceptions import LadingError
+from lading.runtime import CaptureControls
 from lading.utils import metrics
 from lading.utils.process import append_detail, selected_command_output
 
@@ -286,7 +287,7 @@ def validate_lockfile_freshness(
         # The metadata document is megabytes on a single line; mirroring it
         # to the console breaks CI log capture (#251). It is still captured
         # so failure diagnostics can read it.
-        echo_stdout=False,
+        controls=CaptureControls(echo_stdout=False),
     )
     metrics.observe_duration(VALIDATE_DURATION_METRIC, time.perf_counter() - started_at)
     detail = selected_command_output(stdout, stderr)
