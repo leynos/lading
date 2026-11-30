@@ -157,8 +157,11 @@ def render_fence(
         f"{continuation}{line}{ending}" for line in body_text.split("\n")
     )
     # Reconstruction emits one line ending after the last body line. Preserve
-    # any blank lines the original fence carried before its closer.
-    rendered += ending * max(0, _trailing_line_breaks(token.content) - 1)
+    # any blank lines the original fence carried before its closer, keeping
+    # each one inside the same block quote or list container.
+    rendered += f"{continuation}{ending}" * max(
+        0, _trailing_line_breaks(token.content) - 1
+    )
     return opener + rendered + closer
 
 

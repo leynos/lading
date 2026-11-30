@@ -41,13 +41,18 @@ def _rewrite(markdown: str) -> tuple[str, bool]:
     )
 
 
+def _quote_if_redirection(text: str) -> str:
+    """Quote text that the shell would otherwise read as redirection."""
+    return f"'{text}'" if "<" in text or ">" in text else text
+
+
 def _command(crate: str, version: str, *, attached: bool) -> str:
     """Return a generated Cargo command using one version form."""
     prefix = "$ cargo +nightly " if attached else "cargo "
     if attached:
-        return f"{prefix}add {crate}@{version}"
+        return f"{prefix}add {_quote_if_redirection(f'{crate}@{version}')}"
     option = "--vers" if len(version) % 2 == 0 else "--version"
-    return f"{prefix}install {crate} {option} {version}"
+    return f"{prefix}install {crate} {option} {_quote_if_redirection(version)}"
 
 
 _SAFE_COMMANDS = st.builds(
@@ -72,9 +77,7 @@ def test_safe_commands_rewrite_only_the_version(command: str) -> None:
 
     updated, changed = _rewrite(markdown)
 
-    version = next(
-        old for old in _SAFE_REWRITES if f"@{old}" in command or f" {old}" in command
-    )
+    version = next(old for old in _SAFE_REWRITES if old in command)
     expected = _fence(command.replace(version, _SAFE_REWRITES[version], 1))
     assert changed is True, f"the target command must be rewritten: {command!r}"
     assert updated == expected, f"only the version may change: {updated!r}"

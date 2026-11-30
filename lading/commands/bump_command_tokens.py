@@ -13,10 +13,26 @@ import collections.abc as cabc
 import dataclasses as dc
 import typing as typ
 
-__all__ = ["ShellToken", "logical_commands", "tokenize_shell"]
+__all__ = [
+    "REDIRECTION_OPERATORS",
+    "ShellToken",
+    "logical_commands",
+    "tokenize_shell",
+]
 
-_COMMAND_SEPARATORS: typ.Final[frozenset[str]] = frozenset({"&&", "||", ";", "|"})
+_COMMAND_SEPARATORS: typ.Final[frozenset[str]] = frozenset({"&&", "&", "||", ";", "|"})
 _MIN_QUOTED_LENGTH: typ.Final[int] = 2
+REDIRECTION_OPERATORS: typ.Final[tuple[str, ...]] = (
+    "&>>",
+    "&>",
+    ">>",
+    "<<-",
+    "<<",
+    ">&",
+    "<&",
+    ">",
+    "<",
+)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -75,6 +91,11 @@ def tokenize_shell(content: str) -> list[ShellToken]:
             end = _scan_comment(content, index)
             tokens.append(_plain_token(content[index:end], index))
             index = end
+            continue
+        redirection = _redirection_at(content, index)
+        if redirection is not None:
+            tokens.append(_plain_token(redirection, index))
+            index += len(redirection)
             continue
         operator = _operator_at(content, index)
         if operator is not None:
@@ -135,12 +156,20 @@ def _plain_token(text: str, start: int) -> ShellToken:
     )
 
 
+def _redirection_at(content: str, index: int) -> str | None:
+    """Return the shell redirection operator starting at ``index``, if any."""
+    for operator in REDIRECTION_OPERATORS:
+        if content.startswith(operator, index):
+            return operator
+    return None
+
+
 def _operator_at(content: str, index: int) -> str | None:
     """Return the shell control operator starting at ``index``, if any."""
     for operator in ("&&", "||"):
         if content.startswith(operator, index):
             return operator
-    return content[index] if content[index] in ";|" else None
+    return content[index] if content[index] in "&;|" else None
 
 
 def _scan_word(content: str, start: int) -> int:
@@ -167,13 +196,23 @@ def _scan_word(content: str, start: int) -> int:
             quote = character
             index += 1
             continue
-        if character.isspace() or _operator_at(content, index) is not None:
+        if _is_word_boundary(content, index, character):
             break
         next_index = _scan_escaped(content, index)
         if next_index is None:
             return index + 1
         index = next_index
     return index
+
+
+def _is_word_boundary(content: str, index: int, character: str) -> bool:
+    """Return whether ``character`` ends the current shell word."""
+    if character.isspace():
+        return True
+    return (
+        _operator_at(content, index) is not None
+        or _redirection_at(content, index) is not None
+    )
 
 
 def _scan_quoted(content: str, index: int, quote: str) -> tuple[int, str | None]:
@@ -272,13 +311,19 @@ def _consume_line_token(token: ShellToken, state: _LineState) -> bool:
     """Update line state for a token that is not command content."""
     if state.in_comment:
         return True
-    if token.text == "\\":
-        state.continued = True
-        return True
     if token.text.startswith("#"):
         state.in_comment = True
         return True
+    if _ends_with_continuation(token):
+        state.continued = True
+        return True
     return False
+
+
+def _ends_with_continuation(token: ShellToken) -> bool:
+    """Return whether ``token`` ends with an unescaped continuation backslash."""
+    trailing = len(token.text) - len(token.text.rstrip("\\"))
+    return trailing % 2 == 1
 
 
 def _crosses_newline(content: str, start: int, end: int) -> bool:

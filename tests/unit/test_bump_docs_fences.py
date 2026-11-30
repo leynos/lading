@@ -65,6 +65,23 @@ def test_a_changed_fence_preserves_a_trailing_blank_line(
     )
 
 
+def test_a_changed_block_quoted_fence_keeps_quoted_blank_lines(
+    snapshot: SnapshotAssertion,
+) -> None:
+    """A restored blank line keeps the block-quote marker."""
+    text = '> ```toml\n> [dependencies]\n> alpha = "0.1.0"\n> \n> ```\n'
+
+    updated, changed = bump_docs_fences.rewrite_markdown_toml_fences(
+        text, ("alpha",), "1.2.3"
+    )
+
+    assert changed, "the dependency version must be rewritten"
+    assert updated == snapshot, "the rewritten fence drifted from its snapshot"
+    assert updated.endswith("> \n> ```\n"), (
+        "the blank line before the closer must stay inside the block quote"
+    )
+
+
 def test_a_documented_alias_and_a_colliding_key_are_distinguished() -> None:
     """A fence alias is bumped while a key that renames another package is not.
 

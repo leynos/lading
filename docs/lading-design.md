@@ -509,17 +509,21 @@ lading bump <new_version> [--dry-run] [--diff]
   quote pair is editable, and a backslash marks a token unsafe. Comments are
   physical-line scoped, so an apostrophe inside a comment cannot open a quote.
   `lading.commands.bump_command_options` owns the per-subcommand vocabulary of
-  options that take a value.
+  options that take a value, and `lading.commands.bump_command_arguments`
+  classifies positionals and identifies the version flag value.
 - Recognition grammar: an optional `$` prompt, `cargo`, an optional
   `+toolchain` selector, then `add`, `install`, or `binstall`. Logical commands
-  split at the unquoted control operators `&&`, `||`, `;`, and `|`; a trailing
-  backslash continues a command onto the next line; a token beginning with `#`
-  ends its physical line as a comment. Arguments are classified with
-  per-subcommand sets of Cargo options that take a value; other options are
-  flags, `--opt=value` is one token, and `--` ends classified-option parsing.
-  Tokens after `--` are counted as positionals for the single-positional rule
-  but are never edited. Quoted option names are classified by their unquoted
-  value.
+  split at the unquoted control operators `&&`, `&`, `||`, `;`, and `|`; a
+  backslash ending a word continues the command onto the next line; a token
+  beginning with `#` ends its physical line as a comment. Redirection operators
+  are their own tokens, and their operands are not classified as positionals. A
+  fence containing a here-document (`<<` or `<<-`) is skipped entirely because
+  its body is literal data. Arguments are classified with per-subcommand sets
+  of Cargo options that take a value; other options are flags, `--opt=value` is
+  one token, and `--` ends classified-option parsing. Tokens after `--` are
+  counted as positionals for the single-positional rule but are never edited.
+  Option identity uses shell quote removal even for tokens that are unsafe to
+  edit, so `--ro"ot"` is recognized as `--root`.
 - Rewrites are span edits applied from the last span to the first. A positional
   `<crate>@<version>` is rewritten when the crate is an exact, non-excluded
   target. A `--version` or `--vers` value is rewritten only when the command
@@ -528,11 +532,12 @@ lading bump <new_version> [--dry-run] [--diff]
   `bump_toml_dependencies.compose_requirement`, which preserves an operator
   prefix such as `^`, `~`, or `=`. Values with no digit, a comma, whitespace,
   shell expansion syntax, or a redirection after the first digit are skipped so
-  an edit cannot remove text outside the version. A spaced redirection still
-  counts as an argument, which can make a flag rewrite too ambiguous to apply.
-  `--version=<version>`, the standalone `cargo-binstall` executable,
-  environment-variable prefixes, and `sudo` are not recognized. A changed fence
-  keeps the original blank lines before its closing fence.
+  an edit cannot remove text outside the version. An unquoted comparator such as
+  `>=1` is tokenized as redirection and is left unchanged; the comparator must
+  be quoted in the documented command. `--version=<version>`, the standalone
+  `cargo-binstall` executable, environment-variable prefixes, and `sudo` are
+  not recognized. A changed fence keeps the original blank lines before its
+  closing fence, with the container prefix on each restored line.
 - The command pass reports a semantic change flag rather than comparing text,
   and returns the original content object when there is no edit. The
   documentation stage ORs that flag with the TOML flag, so a file is proposed,

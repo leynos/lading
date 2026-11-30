@@ -27,7 +27,7 @@ import collections.abc as cabc
 import dataclasses as dc
 import typing as typ
 
-from lading.commands.bump_command_options import VALUE_OPTIONS
+from lading.commands.bump_command_arguments import Positional, scan_arguments
 from lading.commands.bump_command_tokens import (
     ShellToken,
     logical_commands,
@@ -39,36 +39,8 @@ from lading.commands.bump_toml_dependencies import compose_requirement
 __all__ = ["rewrite_markdown_command_fences"]
 
 _SUBCOMMANDS: typ.Final[frozenset[str]] = frozenset({"add", "binstall", "install"})
-_VERSION_OPTIONS: typ.Final[frozenset[str]] = frozenset({"--vers", "--version"})
 _UNSAFE_VERSION_CHARACTERS: typ.Final[frozenset[str]] = frozenset("${}`")
 _REDIRECTION_CHARACTERS: typ.Final[frozenset[str]] = frozenset("<>")
-
-
-@dc.dataclass(frozen=True, slots=True)
-class _Positional:
-    """A crate specification parsed from a positional argument.
-
-    Attributes
-    ----------
-    crate : str
-        The crate name, or the raw token text when it cannot be parsed.
-    version : str | None
-        The attached ``@version`` text, or ``None`` when the token has no
-        attached version or is not editable.
-    version_start : int
-        Offset of the attached version, when one was parsed.
-    version_end : int
-        Offset just past the attached version, when one was parsed.
-    is_eligible : bool
-        Whether the positional precedes ``--`` and may be edited. Positionals
-        after the terminator still count towards the single-positional rule.
-    """
-
-    crate: str
-    version: str | None = None
-    version_start: int = 0
-    version_end: int = 0
-    is_eligible: bool = True
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -154,9 +126,14 @@ def _rewrite_command_fence(
     target_version: str,
 ) -> tuple[str, bool]:
     """Return one fence body with eligible command versions rewritten."""
+    tokens = tokenize_shell(content)
+    if any(token.text in {"<<", "<<-"} for token in tokens):
+        # A here-document body is literal input to the command before it, not
+        # shell commands. Skip the whole fence rather than guess its boundary.
+        return content, False
     edits = [
         edit
-        for command in logical_commands(content, tokenize_shell(content))
+        for command in logical_commands(content, tokens)
         for edit in _command_edits(command, dependency_targets, target_version)
     ]
     if not edits:
@@ -174,7 +151,7 @@ def _command_edits(
     if recognised is None:
         return []
     subcommand, argument_start = recognised
-    positionals, version_token = _scan_arguments(tokens[argument_start:], subcommand)
+    positionals, version_token = scan_arguments(tokens[argument_start:], subcommand)
     edits = _attached_edits(positionals, dependency_targets, target_version)
     flag_edit = _flag_edit(
         positionals, version_token, dependency_targets, target_version
@@ -185,7 +162,7 @@ def _command_edits(
 
 
 def _flag_edit(
-    positionals: cabc.Sequence[_Positional],
+    positionals: cabc.Sequence[Positional],
     version_token: ShellToken | None,
     dependency_targets: cabc.Collection[str],
     target_version: str,
@@ -237,81 +214,8 @@ def _is_word(tokens: cabc.Sequence[ShellToken], index: int, word: str) -> bool:
     return _is_editable_at(tokens, index) and tokens[index].value == word
 
 
-def _scan_arguments(
-    tokens: cabc.Sequence[ShellToken], subcommand: str
-) -> tuple[list[_Positional], ShellToken | None]:
-    """Classify arguments, returning positionals and the last version value."""
-    options = VALUE_OPTIONS[subcommand]
-    positionals: list[_Positional] = []
-    version_token: ShellToken | None = None
-    after_terminator = False
-    index = 0
-    while index < len(tokens):
-        token = tokens[index]
-        text = _argument_text(token)
-        if after_terminator:
-            positionals.append(_parse_positional(token, is_eligible=False))
-            index += 1
-            continue
-        if text == "--":
-            after_terminator = True
-            index += 1
-            continue
-        if text in _VERSION_OPTIONS:
-            version_token, index = _version_option(tokens, index)
-            continue
-        step = _option_step(text, options)
-        if step is not None:
-            index += step
-            continue
-        positionals.append(_parse_positional(token))
-        index += 1
-    return positionals, version_token
-
-
-def _argument_text(token: ShellToken) -> str:
-    """Return the text used to classify an argument token."""
-    return token.value if token.is_editable else token.text
-
-
-def _version_option(
-    tokens: cabc.Sequence[ShellToken], index: int
-) -> tuple[ShellToken | None, int]:
-    """Return a version value after ``index`` and the next argument index."""
-    value = tokens[index + 1] if index + 1 < len(tokens) else None
-    return value, index + 2
-
-
-def _option_step(text: str, options: frozenset[str]) -> int | None:
-    """Return how many tokens an option consumes, or ``None`` for a positional."""
-    if text.startswith("--") and "=" in text:
-        return 1
-    if text in options:
-        return 2
-    if text.startswith("-") and text != "-":
-        return 1
-    return None
-
-
-def _parse_positional(token: ShellToken, *, is_eligible: bool = True) -> _Positional:
-    """Return the crate name and attached version of a positional token."""
-    if not token.is_editable:
-        return _Positional(crate=token.text, is_eligible=is_eligible)
-    crate, separator, version = token.value.partition("@")
-    if not separator:
-        return _Positional(crate=token.value, is_eligible=is_eligible)
-    version_start = token.value_start + len(crate) + 1
-    return _Positional(
-        crate=crate,
-        version=version,
-        version_start=version_start,
-        version_end=version_start + len(version),
-        is_eligible=is_eligible,
-    )
-
-
 def _attached_edits(
-    positionals: cabc.Sequence[_Positional],
+    positionals: cabc.Sequence[Positional],
     dependency_targets: cabc.Collection[str],
     target_version: str,
 ) -> list[_Edit]:

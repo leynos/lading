@@ -132,6 +132,10 @@ exists for this area.
 - [x] (2026-11-30 06:20Z) Assessment repairs: preserve trailing blank lines in
   changed fences, count positionals after `--`, reject attached redirections,
   split `DocumentationConfig` and the config tests, and add property tests.
+- [x] (2026-11-30 07:00Z) CLI review repairs: binstall `--features`/`--rev`,
+  here-document and redirection-operand exclusion, single `&`, attached
+  continuations, mixed-quote option identity, block-quoted blank lines, and
+  quoted comparator generation.
 - [ ] Final gates, reassessment, ready transition, and merge.
 
 ## Surprises & discoveries
@@ -167,6 +171,13 @@ exists for this area.
   edited, versions with a redirection after the first digit are skipped,
   `DocumentationConfig` moved to `config_documentation.py`, and the
   command-language tests moved to `test_config_documentation.py`.
+- Observation: the CLI review then found nine more shell-parsing edges.
+  Evidence: here-document bodies, redirection operands, a single `&`, a
+  backslash attached to a word, a mixed-quote option name, block-quoted blank
+  lines, missing binstall `--features`/`--rev`, and an unquoted comparator in
+  the property generator. Impact: all nine are now covered by fixes and
+  regression tests; the user guide documents the conservative here-document and
+  unquoted-comparator rules.
 - Observation: the unit-test conftest stubs lockfile planning by module name.
   Evidence: an initial `bump.run` test attempted real `cargo metadata` against
   fixture manifests without targets and failed. Impact:
@@ -237,6 +248,15 @@ exists for this area.
   lines. Both moves keep the production module under the limit and stop the
   pre-existing oversized test module from growing further. Date/Author:
   2026-11-30, assessment response.
+- D11. Decision: treat redirections, here-documents, background operators, and
+  attached continuations as shell structure, and quote comparators in the
+  generated property commands. Rationale: the CLI review showed that treating
+  those forms as ordinary words can rewrite a redirection filename, a Git
+  revision, a here-document body, or a background marker. Redirection operands
+  are now excluded from positionals, a here-document skips the fence, `&` is a
+  separator, an odd trailing backslash continues the line, mixed-quote option
+  names are decoded for classification only, and an unquoted comparator is
+  documented as shell redirection. Date/Author: 2026-11-30, CLI review response.
 
 ## Outcomes & retrospective
 
@@ -281,7 +301,8 @@ handles absent keys, `None`, bare strings, and sequences. The new validator
 rejects blank entries, whitespace, and `toml`, then lower-cases and
 de-duplicates the rest.
 
-Tests live in `tests/unit/test_config.py`, `tests/unit/test_bump_commands.py`,
+Tests live in `tests/unit/test_config_documentation.py`,
+`tests/unit/test_bump_commands.py`,
 `tests/unit/test_bump_command_documentation.py`, and the BDD scenario in
 `tests/bdd/features/cli.feature` with fixtures in
 `tests/bdd/steps/documentation_command_fixtures.py`. Shared workspace helpers
@@ -306,8 +327,8 @@ implementation notes), and `docs/roadmap.md` (Step 2.2).
 Trace links:
 
 ```plaintext
-ISSUE-371-REQ-config   -> EP-M1 -> tests/unit/test_config.py::test_documentation_config_coerces_command_languages
-ISSUE-371-REQ-config   -> EP-M1 -> tests/unit/test_config.py::test_documentation_config_rejects_invalid_command_languages
+ISSUE-371-REQ-config   -> EP-M1 -> tests/unit/test_config_documentation.py::test_documentation_config_coerces_a_bare_command_language
+ISSUE-371-REQ-config   -> EP-M1 -> tests/unit/test_config_documentation.py::test_documentation_config_rejects_invalid_command_languages
 ISSUE-371-REQ-grammar  -> EP-M2 -> tests/unit/test_bump_commands.py::test_rewrite_recognised_command_forms
 ISSUE-371-REQ-safety   -> EP-M2 -> tests/unit/test_bump_commands.py::test_unrecognized_or_unsafe_commands_are_unchanged
 ISSUE-371-REQ-lossless -> EP-M2 -> tests/unit/test_bump_commands.py::test_only_the_version_substring_changes
@@ -380,9 +401,11 @@ selector.
   independent table, and the unsafe property rejects every generated unsafe
   value. Non-vacuity: the positive table exercises every subcommand, both
   version forms, quoting, operators, prompts, toolchains, continuations,
-  comments, terminator positionals, and spaced redirections; the negative table
-  exercises every excluded form; the property strategies generate both attached
-  and flag forms for target and non-target crates.
+  comments, here-documents, redirection operands, background operators, and
+  mixed-quote options; the negative table exercises every excluded form; the
+  property strategies generate both attached and flag forms for target and
+  non-target crates, quoting comparator versions that the shell would otherwise
+  treat as redirection.
 - Obligation: `INV-semantic-flag` and the reporting contract.
   Method: `bump.run` integration tests with syrupy snapshots for the summary
   and the rewritten file. Rationale: reporting is produced by the plan, not by
@@ -444,10 +467,11 @@ Add `"command_languages"` to `BUMP_DOCUMENTATION_TOML_KEYS`, the field to
 `DocumentationConfig`, and `command_languages` to
 `lading/config_validation.py`. Coerce with the shared `string_tuple` helper,
 reject blank/whitespace/`toml` entries with an indexed path, lower-case and
-de-duplicate. Extend `tests/unit/test_config.py` with loading, default,
-bare-string, normalization, deduplication, and error cases, plus a syrupy
-snapshot of representative messages. Document the key in `docs/users-guide.md`
-so `tests/unit/test_users_guide.py` stays green.
+de-duplicate. Add `tests/unit/test_config_documentation.py` with loading,
+default, bare-string, normalization, deduplication, and error cases, plus a
+syrupy snapshot of representative messages; `tests/unit/test_config.py` was
+already over the 400-line limit and must not grow. Document the key in
+`docs/users-guide.md` so `tests/unit/test_users_guide.py` stays green.
 
 ### `EP-M2` tokenizer, rewriter, and integration
 
@@ -496,8 +520,8 @@ CodeRabbit confirmation.
 Working directory: repository root.
 
 ```plaintext
-Red:   uv run pytest tests/unit/test_config.py -k command_languages
-Green: uv run pytest tests/unit/test_config.py
+Red:   uv run pytest tests/unit/test_config_documentation.py
+Green: uv run pytest tests/unit/test_config_documentation.py
 Red:   uv run pytest tests/unit/test_bump_commands.py
 Green: uv run pytest tests/unit/test_bump_commands.py tests/unit/test_bump_command_documentation.py
 Green: uv run pytest tests/bdd/steps/test_common_steps.py -k console
@@ -566,7 +590,11 @@ failed milestone can be reverted without disturbing the others.
 - `lading.config_documentation.BUMP_DOCUMENTATION_TOML_KEYS`
 - `lading.commands.bump_commands.rewrite_markdown_command_fences(
   markdown_text, dependency_targets, target_version, languages) -> tuple[str, bool]`
+- `lading.commands.bump_command_arguments.Positional`
+- `lading.commands.bump_command_arguments.scan_arguments(tokens, subcommand)
+  -> tuple[list[Positional], ShellToken | None]`
 - `lading.commands.bump_command_tokens.ShellToken`
+- `lading.commands.bump_command_tokens.REDIRECTION_OPERATORS`
 - `lading.commands.bump_command_tokens.tokenize_shell(content) -> list[ShellToken]`
 - `lading.commands.bump_command_tokens.logical_commands(content, tokens) -> list[list[ShellToken]]`
 - `lading.commands.bump_command_options.VALUE_OPTIONS: dict[str, frozenset[str]]`

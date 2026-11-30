@@ -1,0 +1,153 @@
+"""Classify Cargo command arguments for the documentation rewriter.
+
+This module owns the positional and option classification of one recognized
+Cargo command. It records each positional crate specification and the last
+``--version``/``--vers`` value, while excluding values consumed by options and
+by shell redirections. Command recognition and span editing live in
+:mod:`lading.commands.bump_commands`.
+"""
+
+import collections.abc as cabc
+import dataclasses as dc
+import typing as typ
+
+from lading.commands.bump_command_options import VALUE_OPTIONS
+from lading.commands.bump_command_tokens import (
+    REDIRECTION_OPERATORS,
+    ShellToken,
+)
+
+__all__ = ["Positional", "scan_arguments"]
+
+_VERSION_OPTIONS: typ.Final[frozenset[str]] = frozenset({"--vers", "--version"})
+
+
+@dc.dataclass(frozen=True, slots=True)
+class Positional:
+    """A crate specification parsed from a positional argument.
+
+    Attributes
+    ----------
+    crate : str
+        The crate name, or the raw token text when it cannot be parsed.
+    version : str | None
+        The attached ``@version`` text, or ``None`` when the token has no
+        attached version or is not editable.
+    version_start : int
+        Offset of the attached version, when one was parsed.
+    version_end : int
+        Offset just past the attached version, when one was parsed.
+    is_eligible : bool
+        Whether the positional precedes ``--`` and may be edited. Positionals
+        after the terminator still count towards the single-positional rule.
+    """
+
+    crate: str
+    version: str | None = None
+    version_start: int = 0
+    version_end: int = 0
+    is_eligible: bool = True
+
+
+def scan_arguments(
+    tokens: cabc.Sequence[ShellToken], subcommand: str
+) -> tuple[list[Positional], ShellToken | None]:
+    """Classify arguments, returning positionals and the last version value.
+
+    Parameters
+    ----------
+    tokens : cabc.Sequence[ShellToken]
+        Tokens after the recognized subcommand.
+    subcommand : str
+        The recognized Cargo subcommand, selecting the option vocabulary.
+
+    Returns
+    -------
+    tuple[list[Positional], ShellToken | None]
+        The positional crate specifications, including ineligible ones after
+        ``--``, and the last ``--version``/``--vers`` value token when present.
+    """
+    options = VALUE_OPTIONS[subcommand]
+    positionals: list[Positional] = []
+    version_token: ShellToken | None = None
+    after_terminator = False
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        text = _argument_text(token)
+        if text in REDIRECTION_OPERATORS:
+            index += 2
+            continue
+        if after_terminator:
+            positionals.append(_parse_positional(token, is_eligible=False))
+            index += 1
+            continue
+        if text == "--":
+            after_terminator = True
+            index += 1
+            continue
+        if text in _VERSION_OPTIONS:
+            version_token, index = _version_option(tokens, index)
+            continue
+        step = _option_step(text, options)
+        if step is not None:
+            index += step
+            continue
+        positionals.append(_parse_positional(token))
+        index += 1
+    return positionals, version_token
+
+
+def _argument_text(token: ShellToken) -> str:
+    """Return the text used to classify an argument token.
+
+    Shell quote removal applies to option identity even when the token is not
+    safe to edit. A token containing a backslash stays opaque rather than
+    guessing at the removal.
+
+    Returns
+    -------
+    str
+        The text used to decide whether the token is an option or positional.
+    """
+    if token.is_editable:
+        return token.value
+    if "\\" in token.text:
+        return token.text
+    return token.text.replace("'", "").replace('"', "")
+
+
+def _version_option(
+    tokens: cabc.Sequence[ShellToken], index: int
+) -> tuple[ShellToken | None, int]:
+    """Return a version value after ``index`` and the next argument index."""
+    value = tokens[index + 1] if index + 1 < len(tokens) else None
+    return value, index + 2
+
+
+def _option_step(text: str, options: frozenset[str]) -> int | None:
+    """Return how many tokens an option consumes, or ``None`` for a positional."""
+    if text.startswith("--") and "=" in text:
+        return 1
+    if text in options:
+        return 2
+    if text.startswith("-") and text != "-":
+        return 1
+    return None
+
+
+def _parse_positional(token: ShellToken, *, is_eligible: bool = True) -> Positional:
+    """Return the crate name and attached version of a positional token."""
+    if not token.is_editable:
+        return Positional(crate=token.text, is_eligible=is_eligible)
+    crate, separator, version = token.value.partition("@")
+    if not separator:
+        return Positional(crate=token.value, is_eligible=is_eligible)
+    version_start = token.value_start + len(crate) + 1
+    return Positional(
+        crate=crate,
+        version=version,
+        version_start=version_start,
+        version_end=version_start + len(version),
+        is_eligible=is_eligible,
+    )

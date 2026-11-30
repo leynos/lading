@@ -97,6 +97,21 @@ def _rewrite(
             id="spaced-redirection",
         ),
         pytest.param(
+            'cargo install beta --ro"ot" /tmp alpha@1.0.0\n',
+            'cargo install beta --ro"ot" /tmp alpha@2.0.0\n',
+            id="mixed-quote-option",
+        ),
+        pytest.param(
+            "cargo add alpha@1.0.0&\n",
+            "cargo add alpha@2.0.0&\n",
+            id="background-operator",
+        ),
+        pytest.param(
+            "cargo add alpha@1.0.0>install.log\n",
+            "cargo add alpha@2.0.0>install.log\n",
+            id="attached-redirection",
+        ),
+        pytest.param(
             "cargo install alpha --version 1.0.0 --\n",
             "cargo install alpha --version 2.0.0 --\n",
             id="terminator-with-one-positional",
@@ -156,10 +171,6 @@ def test_rewrite_recognised_command_forms(body: str, expected: str) -> None:
             id="attached-shell-expansion",
         ),
         pytest.param(
-            "cargo add alpha@1.0.0>install.log\n",
-            id="attached-redirection",
-        ),
-        pytest.param(
             "cargo add 'alpha@1.0.0<install.log'\n",
             id="quoted-redirection",
         ),
@@ -168,8 +179,12 @@ def test_rewrite_recognised_command_forms(body: str, expected: str) -> None:
             id="shared-flag-with-two-positionals",
         ),
         pytest.param(
-            "cargo install alpha --version 1.0.0 > install.log\n",
-            id="spaced-redirection-makes-flag-ambiguous",
+            "cargo install alpha --version >=1\n",
+            id="unquoted-comparator-is-redirection",
+        ),
+        pytest.param(
+            "cargo add alpha@>=1\n",
+            id="unquoted-attached-comparator-is-redirection",
         ),
     ],
 )
@@ -276,6 +291,74 @@ def test_a_trailing_blank_line_survives_a_command_rewrite(
     assert changed is True, "the command must be rewritten"
     assert updated == snapshot, "the rewritten fence drifted from its snapshot"
     assert updated.endswith("\n\n```\n"), "the blank line before the closer is gone"
+
+
+def test_a_here_document_fence_is_left_unchanged() -> None:
+    """A here-document body is literal data, not shell commands."""
+    markdown = "```console\ncat <<'EXPECTED'\ncargo add alpha@1.0.0\nEXPECTED\n```\n"
+
+    updated, changed = _rewrite(markdown)
+
+    assert changed is False, "a here-document body must not be rewritten"
+    assert updated == markdown, "the literal body must be byte-identical"
+
+
+def test_a_redirection_target_is_not_a_crate_specification() -> None:
+    """The operand of ``>`` is a filename, not a package to install."""
+    markdown = _fence("cargo install beta > alpha@1.0.0\n")
+
+    updated, changed = _rewrite(markdown)
+
+    assert changed is False, "a redirection target must not be rewritten"
+    assert updated == markdown, "the redirection must be byte-identical"
+
+
+def test_a_mixed_quote_option_value_is_not_a_crate_specification() -> None:
+    """Quote removal makes ``--ro"ot"`` the value-taking ``--root`` option."""
+    markdown = _fence('cargo install beta --ro"ot" alpha@1.0.0\n')
+
+    updated, changed = _rewrite(markdown)
+
+    assert changed is False, "the directory operand must not be rewritten"
+    assert updated == markdown, "the command must be byte-identical"
+
+
+def test_an_attached_continuation_keeps_the_next_line_in_the_command() -> None:
+    """A backslash attached to a word still continues the shell line."""
+    body = "echo prefix\\\ncargo add alpha@1.0.0\n"
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is False, "the joined command does not start with cargo"
+    assert updated == _fence(body), "the text must be byte-identical"
+
+
+def test_an_escaped_backslash_does_not_continue_the_line() -> None:
+    """An even number of trailing backslashes ends the shell line."""
+    body = "echo prefix\\\\\ncargo add alpha@1.0.0\n"
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is True, "the next line is a separate cargo command"
+    assert updated == _fence("echo prefix\\\\\ncargo add alpha@2.0.0\n"), updated
+
+
+def test_binstall_value_options_are_not_crate_specifications(
+    snapshot: SnapshotAssertion,
+) -> None:
+    """``--features`` and ``--rev`` consume their values before classification."""
+    body = (
+        "cargo binstall alpha --version 1.0.0 --features default\n"
+        "cargo binstall beta --git URL --rev alpha@1.0.0\n"
+    )
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is True, "the first command must be rewritten"
+    assert updated == snapshot, "the rewritten commands drifted from their snapshot"
+    assert "cargo binstall beta --git URL --rev alpha@1.0.0" in updated, (
+        "the git revision must not be treated as a crate"
+    )
 
 
 def test_an_apostrophe_in_a_comment_does_not_swallow_the_next_command() -> None:
