@@ -650,6 +650,9 @@ reason = "Keep the manifest resolver and PEP 723 formatter presence probes separ
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/publish_stage_exclude.py", "lading/utils/confinement/glob_expansion.py"]
 reason = "Both are two-line early returns at unrelated boundaries: _validate_stage_exclude skips validation when no patterns are configured, while _consider_current_directory skips a root directory when the prefix is empty. Extracting the guard would couple the staging exclusion adapter to the bump glob walker, so the parallel stays visible here."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump_prepare_manifest_rewrites.py", "lading/commands/publish_result.py", "lading/commands/publish.py"]
+reason = "Each module declares its own typing-only import block for unrelated bump and publish boundaries; extracting it would couple those boundaries without removing real logic."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"

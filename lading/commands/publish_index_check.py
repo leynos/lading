@@ -10,14 +10,14 @@ import dataclasses as dc
 import logging
 import typing as typ
 
+from lading.commands.publish_failure_message import format_cargo_failure_message
 from lading.commands.publish_outcomes import registry_label
 from lading.utils import metrics
-from lading.utils.process import with_detail
 
 if typ.TYPE_CHECKING:
     from lading.commands.cargo_output_adapter import CargoIndexLookupFailure
-    from lading.commands.publish_pipeline import _PublishExecutionOptions
     from lading.commands.publish_plan import PublishPlan
+    from lading.commands.publish_result import PublishExecutionOptions
 
 # Counter incremented each time an index-lookup failure is downgraded to a
 # warning because the missing dependency is in the publish plan (issue #68).
@@ -40,7 +40,7 @@ class _IndexMissingVersionHandling:
     """Dependencies needed to classify and report an index-lookup failure."""
 
     plan: PublishPlan
-    options: _PublishExecutionOptions
+    options: PublishExecutionOptions
     logger: logging.Logger
     crate_display: str | None = None
 
@@ -58,22 +58,6 @@ class _MissingDependencyWording:
     reason: str
     guidance: str
     detail: str
-
-
-def _format_cargo_failure_message(
-    command: str,
-    crate_name: str,
-    exit_code: int,
-    output: tuple[str, str],
-) -> str:
-    """Format a human-readable error string for a failed cargo invocation."""
-    stdout, stderr = output
-    return with_detail(
-        f"cargo {command} failed for crate {crate_name} "
-        f"({registry_label(None)}) with exit code {exit_code}",
-        stdout,
-        stderr,
-    )
 
 
 def _warn_crate_failure(
@@ -336,7 +320,7 @@ def _handle_index_missing_version(
     override.
     """
     crate_display = handling.crate_display or failure.crate_name
-    failure_message = _format_cargo_failure_message(
+    failure_message = format_cargo_failure_message(
         failure.subcommand,
         crate_display,
         failure.exit_code,

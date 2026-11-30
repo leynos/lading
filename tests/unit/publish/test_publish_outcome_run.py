@@ -193,7 +193,7 @@ def test_dry_run_success_names_the_dry_run_outcome(
         "Dry-run OK (3): alpha@0.1.0, beta@0.1.0, gamma@0.1.0",
     ], "a successful dry run must report dry_run_ok"
     assert any(
-        message == "Dry-run publish succeeded for crate alpha@0.1.0 (1/3) in 0.0s; "
-        "registry unknown"
+        message.startswith("Dry-run publish succeeded for crate alpha@0.1.0 (1/3) in ")
+        and message.endswith("; registry unknown")
         for message in caplog.messages
     ), "dry-run success must not imply a registry it never observed"

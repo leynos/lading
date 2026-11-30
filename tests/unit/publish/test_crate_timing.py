@@ -13,7 +13,7 @@ import typing as typ
 
 import pytest
 
-from lading.commands import publish_execution, publish_pipeline
+from lading.commands import publish_execution, publish_pipeline, publish_result
 from lading.commands.publish_errors import PublishError, PublishPreflightError
 from lading.commands.publish_outcomes import crate_label
 from lading.utils import metrics
@@ -120,6 +120,7 @@ def test_success_logs_elapsed_seconds_and_records_duration(
 ) -> None:
     """The success line carries the elapsed time and one duration is recorded."""
     caplog.set_level(logging.INFO, logger=publish_pipeline.LOGGER.name)
+    caplog.set_level(logging.INFO, logger=publish_result.LOGGER.name)
     state, alpha = _alpha_state(publish_plan_and_prep, live=case.live)
 
     case.action(alpha, state, runner=CallTrackingRunner())
@@ -237,6 +238,7 @@ def test_publish_progress_lines_carry_position_and_elapsed_time(
 ) -> None:
     """Every crate's publish start and success lines carry n/total and seconds."""
     caplog.set_level(logging.INFO, logger=publish_pipeline.LOGGER.name)
+    caplog.set_level(logging.INFO, logger=publish_result.LOGGER.name)
     plan, preparation, _staging_root = publish_plan_and_prep
     state = publish_pipeline._PublicationPipelineState(
         plan,

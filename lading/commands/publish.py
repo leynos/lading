@@ -28,7 +28,7 @@ from lading.commands import (
 )
 from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_manifest import _apply_strip_patch_strategy
-from lading.commands.publish_outcome_report import PublishOutcomeFinalizer
+from lading.commands.publish_outcome_finalizer import PublishOutcomeFinalizer
 from lading.commands.publish_outcomes import PublishLedger
 from lading.commands.publish_plan import (
     PublishPlan,
@@ -170,17 +170,6 @@ def _resolve_summary_json(root_path: Path, summary_json: Path | None) -> Path | 
     return root_path / summary_json
 
 
-def _emit_outcome_report(finalizer: PublishOutcomeFinalizer) -> None:
-    """Emit the outcome report without masking the run's own result."""
-    try:
-        finalizer.emit()
-    except Exception:
-        LOGGER.warning(
-            "Could not report publish outcomes; the publish result stands",
-            exc_info=True,
-        )
-
-
 @dc.dataclass(frozen=True, slots=True)
 class _PlanRequest:
     """Inputs for validating and planning one publication run."""
@@ -295,15 +284,13 @@ def _finalize_publication(report: _FinalReport) -> None:
             "Could not record publish outcome details; the publish result stands",
             exc_info=True,
         )
-    _emit_outcome_report(
-        PublishOutcomeFinalizer(
-            plan=report.plan,
-            ledger=report.ledger,
-            live=report.live,
-            summary_json=report.summary_json,
-            error=report.error,
-        )
-    )
+    PublishOutcomeFinalizer(
+        plan=report.plan,
+        ledger=report.ledger,
+        live=report.live,
+        summary_json=report.summary_json,
+        error=report.error,
+    ).emit()
 
 
 def run(

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import publish_outcome_report
-from lading.commands.publish_outcome_report import PublishOutcomeFinalizer
+from lading.commands import publish_outcome_finalizer, publish_outcome_report
+from lading.commands.publish_outcome_finalizer import PublishOutcomeFinalizer
 from lading.utils import metrics
 
 from .publish_outcome_report_helpers import summary_case
@@ -161,11 +161,10 @@ def test_json_report_before_planning(tmp_path: Path) -> None:
 
 def test_json_write_failure_only_warns(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """An unwritable report must not fail or mask the publish result."""
-    caplog.set_level(logging.WARNING, logger=publish_outcome_report.LOGGER.name)
+    caplog.set_level(logging.WARNING, logger=publish_outcome_finalizer.LOGGER.name)
     plan, ledger = summary_case()
 
     def _refuse(*_args: object, **_kwargs: object) -> None:
@@ -173,13 +172,12 @@ def test_json_write_failure_only_warns(
         message = "permission denied"
         raise OSError(message)
 
-    monkeypatch.setattr(publish_outcome_report, "write_atomically", _refuse)
-
     PublishOutcomeFinalizer(
         plan=plan,
         ledger=ledger,
         live=False,
         summary_json=tmp_path / "report.json",
+        report_writer=_refuse,
     ).emit()
 
     assert any(

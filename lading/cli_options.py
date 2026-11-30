@@ -181,8 +181,8 @@ class PublishFlags:
     skip_preflight: typ.Annotated[bool | None, SKIP_PREFLIGHT_PARAMETER] = None
     sccache_stats: typ.Annotated[bool, SCCACHE_STATS_PARAMETER] = False
     sccache_stats_json: typ.Annotated[Path | None, SCCACHE_STATS_JSON_PARAMETER] = None
-    summary_json: typ.Annotated[Path | None, SUMMARY_JSON_PARAMETER] = None
     keep_staging: typ.Annotated[bool, KEEP_STAGING_PARAMETER] = False
+    summary_json: typ.Annotated[Path | None, SUMMARY_JSON_PARAMETER] = None
 
 
 # These aliases remain public for integrations that import CLI annotations.

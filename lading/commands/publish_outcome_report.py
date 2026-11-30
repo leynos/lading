@@ -1,11 +1,15 @@
 """Report one publish run's per-crate outcomes.
 
-The :class:`~lading.commands.publish_outcomes.PublishLedger` holds the
-evidence; this module turns it into the operator-facing end-of-run summary, the
-``publish.crate`` counter series, and an optional JSON report for release
-automation. Reporting observes the run: it never changes a Cargo invocation and
-its own failures are logged and suppressed so they cannot mask the publish
-outcome.
+The module separates a pure report query from pure renderers and one command:
+
+* :func:`build_report` turns the plan, ledger, mode and error into a
+  :class:`PublishOutcomeReport` without logging, metrics, or I/O.
+* :func:`format_summary_lines` and :func:`render_json_payload` render that
+  value as log lines and a JSON-ready mapping.
+* :class:`PublishOutcomeFinalizer` is the only command. Its ``emit`` method
+  logs the summary, records the ``publish.crate`` counters, and writes the
+  optional JSON report. Counter and writer sinks are injectable with the
+  process metric registry and atomic writer as defaults.
 
 The run finalizer is owned by :func:`lading.commands.publish.run`. It runs in a
 ``finally`` block after staging cleanup, so a failed run still gets a summary.
@@ -16,26 +20,18 @@ failure happens before ``run`` is entered.
 import collections
 import collections.abc as cabc
 import dataclasses as dc
-import json
-import logging
 import typing as typ
-from pathlib import Path
 
 from lading.commands.publish_outcomes import (
     CrateOutcome,
-    PublishLedger,
     crate_label,
     registry_label,
 )
-from lading.commands.publish_sccache_report import write_atomically
-from lading.utils import metrics
 
 if typ.TYPE_CHECKING:  # pragma: no cover - typing helper
-    from lading.commands.publish_outcomes import CrateRecord
+    from lading.commands.publish_outcomes import CrateRecord, PublishLedger
     from lading.commands.publish_plan import PublishPlan
     from lading.workspace import WorkspaceCrate
-
-LOGGER = logging.getLogger(__name__)
 
 # One increment per planned crate, labelled by crate name and final outcome.
 PUBLISH_CRATE_METRIC = "publish.crate"
@@ -59,9 +55,55 @@ _OUTCOME_HEADINGS: dict[CrateOutcome, str] = {
 }
 
 
+class CrateOutcomeEntry(typ.NamedTuple):
+    """One crate record paired with its derived outcome."""
+
+    record: CrateRecord
+    outcome: CrateOutcome
+
+
+@dc.dataclass(frozen=True, slots=True)
+class PublishOutcomeReport:
+    """Pure report value for one publish run.
+
+    Attributes
+    ----------
+    mode : str
+        ``live`` or ``dry-run``.
+    status : str
+        ``succeeded`` or ``failed``.
+    plan_available : bool
+        Whether planning produced a ledger to report on.
+    error : str | None
+        The failing error's text, or :data:`None` on success.
+    entries : tuple[CrateOutcomeEntry, ...]
+        One entry per planned crate, in plan order.
+    counts : dict[CrateOutcome, int]
+        The count for every outcome category, including zero categories.
+    skipped_manifest : tuple[WorkspaceCrate, ...]
+        Crates skipped because their manifest sets ``publish = false``.
+    skipped_configuration : tuple[WorkspaceCrate, ...]
+        Crates excluded by ``publish.exclude``.
+    """
+
+    mode: str
+    status: str
+    plan_available: bool
+    error: str | None
+    entries: tuple[CrateOutcomeEntry, ...]
+    counts: dict[CrateOutcome, int]
+    skipped_manifest: tuple[WorkspaceCrate, ...]
+    skipped_configuration: tuple[WorkspaceCrate, ...]
+
+
 def _mode(*, live: bool) -> str:
     """Return the report's mode label."""
     return "live" if live else "dry-run"
+
+
+def _status(error: BaseException | None) -> str:
+    """Return ``succeeded`` or ``failed`` for ``error``."""
+    return "succeeded" if error is None else "failed"
 
 
 def _outcome_counts(
@@ -73,45 +115,14 @@ def _outcome_counts(
     return counts
 
 
-def _format_counts(counts: cabc.Mapping[CrateOutcome, int]) -> str:
-    """Render the header's stable ``outcome=count`` sequence."""
-    return " ".join(f"{outcome.value}={counts[outcome]}" for outcome in _OUTCOME_ORDER)
-
-
-def _crate_entries(ledger: PublishLedger, outcome: CrateOutcome) -> list[str]:
-    """Render every record that reached ``outcome``."""
-    outcomes = ledger.final_outcomes()
-    return [
-        _format_crate_entry(record, outcome)
-        for record, record_outcome in zip(ledger.records, outcomes, strict=True)
-        if record_outcome is outcome
-    ]
-
-
-def _format_crate_entry(record: CrateRecord, outcome: CrateOutcome) -> str:
-    """Render one crate in a summary group."""
-    label = crate_label(record.crate)
-    if outcome is not CrateOutcome.FAILED:
-        return label
-    detail = f": {record.detail}" if record.detail is not None else ""
-    return f"{label} ({registry_label(record.registry)}){detail}"
-
-
-def _skipped_labels(crates: cabc.Iterable[WorkspaceCrate]) -> list[str]:
-    """Render plan-time skipped crates as ``name@version`` labels."""
-    return [crate_label(crate) for crate in crates]
-
-
-def _skipped_payload(
-    crates: cabc.Iterable[WorkspaceCrate],
-) -> list[dict[str, str]]:
-    """Render plan-time skipped crates as report entries."""
-    return [{"crate": crate.name, "version": crate.version} for crate in crates]
-
-
-@dc.dataclass(slots=True)
-class PublishOutcomeFinalizer:
-    """Emit a run summary, counter series, and optional JSON report once.
+def build_report(
+    *,
+    plan: PublishPlan | None,
+    ledger: PublishLedger | None,
+    live: bool,
+    error: BaseException | None,
+) -> PublishOutcomeReport:
+    """Build the pure report value for one publish run.
 
     Parameters
     ----------
@@ -124,186 +135,166 @@ class PublishOutcomeFinalizer:
     live : bool
         Whether the run publishes for real rather than dry-running. Used when
         no ledger exists to carry the mode.
-    summary_json : Path | None
-        Optional JSON report destination, already resolved against the
-        workspace root.
     error : BaseException | None
         The exception that ended the run, or :data:`None` on success.
 
-    Examples
-    --------
-    >>> finalizer = PublishOutcomeFinalizer(
-    ...     plan=None, ledger=None, live=False, error=RuntimeError("preflight")
-    ... )
-    >>> finalizer.status
-    'failed'
+    Returns
+    -------
+    PublishOutcomeReport
+        A report value that reflects the ledger exactly once. The query
+        performs no logging, metrics, or I/O and does not mutate its inputs.
     """
-
-    plan: PublishPlan | None
-    ledger: PublishLedger | None
-    live: bool
-    summary_json: Path | None = None
-    error: BaseException | None = None
-    _emitted: bool = dc.field(default=False, init=False)
-
-    @property
-    def status(self) -> str:
-        """The run status: ``succeeded`` on success, otherwise ``failed``."""
-        return "succeeded" if self.error is None else "failed"
-
-    @property
-    def live_mode(self) -> bool:
-        """Whether the run publishes for real rather than dry-running."""
-        return self.live if self.ledger is None else self.ledger.live
-
-    def emit(self) -> None:
-        """Log the summary, record counters, and write the report once.
-
-        Never raises: a reporting failure is logged as a warning and
-        suppressed so it cannot replace an in-flight publish exception or fail
-        a successful run.
-        """
-        if self._emitted:
-            return
-        self._emitted = True
-        try:
-            self._emit_summary()
-            if self.summary_json is not None:
-                self._write_report()
-        except Exception:
-            LOGGER.warning(
-                "Could not summarize publish outcomes; the publish result stands",
-                exc_info=True,
-            )
-
-    def _emit_summary(self) -> None:
-        """Log the human-readable summary at the run's outcome level."""
-        level = logging.INFO if self.error is None else logging.ERROR
-        mode = _mode(live=self.live_mode)
-        if self.plan is None or self.ledger is None:
-            self._log_plan_unavailable(level)
-            return
-        if not self.plan.publishable:
-            LOGGER.log(
-                level,
-                "Publish outcome summary (%s): no publishable crates",
-                mode,
-            )
-            self._log_skips()
-            return
-        outcomes = self.ledger.final_outcomes()
-        counts = _outcome_counts(outcomes)
-        LOGGER.log(
-            level,
-            "Publish outcome summary (%s): status=%s %s",
-            mode,
-            self.status,
-            _format_counts(counts),
+    live_mode = live if ledger is None else ledger.live
+    if plan is None or ledger is None:
+        return PublishOutcomeReport(
+            mode=_mode(live=live_mode),
+            status=_status(error),
+            plan_available=False,
+            error=None if error is None else str(error),
+            entries=(),
+            counts=dict.fromkeys(_OUTCOME_ORDER, 0),
+            skipped_manifest=(),
+            skipped_configuration=(),
         )
-        for outcome in _OUTCOME_ORDER:
-            entries = _crate_entries(self.ledger, outcome)
-            if entries:
-                LOGGER.log(
-                    level,
-                    "%s (%d): %s",
-                    _OUTCOME_HEADINGS[outcome],
-                    len(entries),
-                    ", ".join(entries),
-                )
-        self._log_skips()
-        self._increment_counters(outcomes)
+    outcomes = ledger.final_outcomes()
+    entries = tuple(map(CrateOutcomeEntry, ledger.records, outcomes, strict=True))
+    return PublishOutcomeReport(
+        mode=_mode(live=live_mode),
+        status=_status(error),
+        plan_available=True,
+        error=None if error is None else str(error),
+        entries=entries,
+        counts=_outcome_counts(outcomes),
+        skipped_manifest=plan.skipped_manifest,
+        skipped_configuration=plan.skipped_configuration,
+    )
 
-    def _log_plan_unavailable(self, level: int) -> None:
-        """Explain that no plan was reached, preserving the failing error."""
-        if self.error is None:
-            LOGGER.log(level, PLAN_UNAVAILABLE_MESSAGE)
-            return
-        LOGGER.log(level, "%s: %s", PLAN_UNAVAILABLE_MESSAGE, self.error)
 
-    def _log_skips(self) -> None:
-        """Report plan-time skips separately from per-crate outcomes."""
-        plan = self.plan
-        if plan is None:
-            return
-        for heading, crates in (
-            ("Skipped (publish = false)", plan.skipped_manifest),
-            ("Skipped via publish.exclude", plan.skipped_configuration),
-        ):
-            labels = _skipped_labels(crates)
-            if labels:
-                LOGGER.info("%s (%d): %s", heading, len(labels), ", ".join(labels))
+def _format_counts(counts: cabc.Mapping[CrateOutcome, int]) -> str:
+    """Render the header's stable ``outcome=count`` sequence."""
+    return " ".join(f"{outcome.value}={counts[outcome]}" for outcome in _OUTCOME_ORDER)
 
-    def _increment_counters(self, outcomes: cabc.Sequence[CrateOutcome]) -> None:
-        """Record one ``publish.crate`` series value per planned crate."""
-        ledger = self.ledger
-        if ledger is None:
-            return
-        for record, outcome in zip(ledger.records, outcomes, strict=True):
-            metrics.increment_counter(
-                PUBLISH_CRATE_METRIC,
-                crate=record.crate.name,
-                outcome=outcome.value,
-            )
 
-    def _report_payload(self) -> dict[str, object]:
-        """Build the JSON-ready report for this run."""
-        plan = self.plan
-        ledger = self.ledger
-        payload: dict[str, object] = {
-            "schema_version": SCHEMA_VERSION,
-            "mode": _mode(live=self.live_mode),
-            "status": self.status,
-            "plan_available": plan is not None and ledger is not None,
-            "error": None if self.error is None else str(self.error),
-            "crates": [],
-            "totals": dict.fromkeys((outcome.value for outcome in _OUTCOME_ORDER), 0),
-            "skipped_manifest": [],
-            "skipped_configuration": [],
-        }
-        if plan is None or ledger is None:
-            return payload
-        outcomes = ledger.final_outcomes()
-        counts = _outcome_counts(outcomes)
-        payload["crates"] = list(
-            map(self._crate_payload, ledger.records, outcomes, strict=True)
-        )
-        payload["totals"] = {
-            outcome.value: counts[outcome] for outcome in _OUTCOME_ORDER
-        }
-        payload["skipped_manifest"] = _skipped_payload(plan.skipped_manifest)
-        payload["skipped_configuration"] = _skipped_payload(plan.skipped_configuration)
-        return payload
+def _format_entry(entry: CrateOutcomeEntry) -> str:
+    """Render one crate in a summary group."""
+    label = crate_label(entry.record.crate)
+    if entry.outcome is not CrateOutcome.FAILED:
+        return label
+    detail = f": {entry.record.detail}" if entry.record.detail is not None else ""
+    return f"{label} ({registry_label(entry.record.registry)}){detail}"
 
-    @staticmethod
-    def _crate_payload(record: CrateRecord, outcome: CrateOutcome) -> dict[str, object]:
-        """Render one planned crate's report entry."""
-        return {
-            "crate": record.crate.name,
-            "version": record.crate.version,
-            "outcome": outcome.value,
-            "registry": record.registry,
-            "package": record.package.value,
-            "publish": record.publish.value,
-            "detail": record.detail,
-        }
 
-    def _write_report(self) -> None:
-        """Write the JSON report atomically, warning on an I/O failure."""
-        path = self.summary_json
-        if path is None:  # pragma: no cover - guarded by emit
-            return
-        content = json.dumps(self._report_payload(), indent=2, sort_keys=True) + "\n"
-        try:
-            write_atomically(path, content)
-        except OSError as exc:
-            LOGGER.warning("Could not write publish summary to %s: %s", path, exc)
-            return
-        LOGGER.info("Publish summary written to %s", path)
+def _skip_lines(report: PublishOutcomeReport) -> list[str]:
+    """Render plan-time skips separately from per-crate outcomes."""
+    lines: list[str] = []
+    for heading, crates in (
+        ("Skipped (publish = false)", report.skipped_manifest),
+        ("Skipped via publish.exclude", report.skipped_configuration),
+    ):
+        labels = [crate_label(crate) for crate in crates]
+        if labels:
+            lines.append(f"{heading} ({len(labels)}): {', '.join(labels)}")
+    return lines
+
+
+def _plan_unavailable_lines(report: PublishOutcomeReport) -> list[str]:
+    """Render the plan-unavailable message."""
+    if report.error is None:
+        return [PLAN_UNAVAILABLE_MESSAGE]
+    return [f"{PLAN_UNAVAILABLE_MESSAGE}: {report.error}"]
+
+
+def _group_lines(report: PublishOutcomeReport) -> list[str]:
+    """Render the summary header and each non-empty outcome group."""
+    if not report.entries:
+        return [f"Publish outcome summary ({report.mode}): no publishable crates"]
+    header = (
+        f"Publish outcome summary ({report.mode}): status={report.status} "
+        f"{_format_counts(report.counts)}"
+    )
+    lines = [header]
+    for outcome in _OUTCOME_ORDER:
+        entries = [entry for entry in report.entries if entry.outcome is outcome]
+        if entries:
+            rendered = ", ".join(_format_entry(entry) for entry in entries)
+            lines.append(f"{_OUTCOME_HEADINGS[outcome]} ({len(entries)}): {rendered}")
+    return lines
+
+
+def format_summary_lines(report: PublishOutcomeReport) -> list[str]:
+    """Render the human-readable summary lines for ``report``.
+
+    Parameters
+    ----------
+    report : PublishOutcomeReport
+        The pure report value to render.
+
+    Returns
+    -------
+    list[str]
+        The header, one line per non-empty outcome group, and any plan-time
+        skip lines. A run without a plan renders the plan-unavailable message.
+    """
+    if not report.plan_available:
+        return _plan_unavailable_lines(report)
+    return [*_group_lines(report), *_skip_lines(report)]
+
+
+def _skipped_payload(
+    crates: cabc.Iterable[WorkspaceCrate],
+) -> list[dict[str, str]]:
+    """Render plan-time skipped crates as report entries."""
+    return [{"crate": crate.name, "version": crate.version} for crate in crates]
+
+
+def _entry_payload(entry: CrateOutcomeEntry) -> dict[str, object]:
+    """Render one planned crate's report entry."""
+    record = entry.record
+    return {
+        "crate": record.crate.name,
+        "version": record.crate.version,
+        "outcome": entry.outcome.value,
+        "registry": record.registry,
+        "package": record.package.value,
+        "publish": record.publish.value,
+        "detail": record.detail,
+    }
+
+
+def render_json_payload(report: PublishOutcomeReport) -> dict[str, object]:
+    """Render ``report`` as a JSON-ready mapping.
+
+    Parameters
+    ----------
+    report : PublishOutcomeReport
+        The pure report value to render.
+
+    Returns
+    -------
+    dict[str, object]
+        The versioned report schema, including an empty crate list when no
+        plan was available.
+    """
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "mode": report.mode,
+        "status": report.status,
+        "plan_available": report.plan_available,
+        "error": report.error,
+        "crates": [_entry_payload(entry) for entry in report.entries],
+        "totals": {outcome.value: report.counts[outcome] for outcome in _OUTCOME_ORDER},
+        "skipped_manifest": _skipped_payload(report.skipped_manifest),
+        "skipped_configuration": _skipped_payload(report.skipped_configuration),
+    }
 
 
 __all__ = [
     "PLAN_UNAVAILABLE_MESSAGE",
     "PUBLISH_CRATE_METRIC",
     "SCHEMA_VERSION",
-    "PublishOutcomeFinalizer",
+    "CrateOutcomeEntry",
+    "PublishOutcomeReport",
+    "build_report",
+    "format_summary_lines",
+    "render_json_payload",
 ]

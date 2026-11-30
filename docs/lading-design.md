@@ -836,7 +836,7 @@ phase dominates, then publish `already_published`, then any tolerated
 `downgraded` phase, then publish success (`published` in live mode,
 `dry_run_ok` in dry-run mode), then `not_attempted`. This keeps a dry-run crate
 that packaged before an earlier failure out of both the success and failure
-counts. `publish_outcome_report.PublishOutcomeFinalizer` logs the summary,
+counts. `publish_outcome_finalizer.PublishOutcomeFinalizer` logs the summary,
 increments `publish.crate` once per planned crate, and optionally writes the
 JSON report. It guards against repeated finalization and suppresses its own
 failures, so reporting cannot mask the publish result.

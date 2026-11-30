@@ -13,14 +13,13 @@ import time
 import typing as typ
 
 from lading.commands.cargo_output_adapter import (
-    CargoAlreadyPublishedFailure,
-    CargoIndexLookupFailure,
     CargoSubprocessResult,
-    parse_already_published_failure,
     parse_index_lookup_failure,
 )
-from lading.commands.cargo_registry_output import extract_published_registry
-from lading.commands.publish_errors import PublishError, PublishPreflightError
+from lading.commands.publish_errors import (
+    PublishError as PublishError,
+)
+from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_execution import (
     _CargoInvocation,
     _run_timed_cargo,
@@ -28,13 +27,7 @@ from lading.commands.publish_execution import (
 from lading.commands.publish_execution import (
     _invoke as _invoke,
 )
-from lading.commands.publish_index_check import (
-    _format_cargo_failure_message,
-    _IndexMissingVersionHandling,
-)
-from lading.commands.publish_index_check import (
-    _handle_index_missing_version as _raw_handle_index_missing_version,
-)
+from lading.commands.publish_failure_message import format_cargo_failure_message
 from lading.commands.publish_manifest import PublishPreparationError
 from lading.commands.publish_outcomes import (
     PhaseName,
@@ -43,12 +36,25 @@ from lading.commands.publish_outcomes import (
     crate_label,
     registry_label,
 )
+from lading.commands.publish_result import (
+    PhaseCompletion as _PhaseCompletion,
+)
+from lading.commands.publish_result import (
+    PublishExecutionOptions as _PublishExecutionOptions,
+)
+from lading.commands.publish_result import (
+    PublishResultRequest,
+)
+from lading.commands.publish_result import (
+    handle_index_missing_version as _handle_index_missing_version,
+)
+from lading.commands.publish_result import (
+    handle_publish_result as _handle_publish_result_impl,
+)
 from lading.commands.publish_sccache import SccacheSession, create_session
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
 
 if typ.TYPE_CHECKING:
-    from pathlib import Path
-
     from lading.commands.publish_execution import _TimedCargoResult
     from lading.commands.publish_plan import PublishPlan
     from lading.commands.publish_staging_types import PublishPreparation
@@ -56,17 +62,6 @@ if typ.TYPE_CHECKING:
     from lading.workspace import WorkspaceCrate
 
 LOGGER = logging.getLogger(__name__)
-
-
-@dc.dataclass(frozen=True, slots=True)
-class _PublishExecutionOptions:
-    """Runtime flags that affect cargo package/publish invocations."""
-
-    live: bool
-    allow_dirty: bool
-    allow_unpublished_workspace_deps: bool = False
-    sccache_stats: bool = False
-    sccache_stats_json: Path | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -98,36 +93,6 @@ class _PublicationPipelineState:
     def position(self, crate: WorkspaceCrate) -> str:
         """Return the crate's ``n/total`` position in publish order."""
         return f"{self.plan.publishable.index(crate) + 1}/{len(self.plan.publishable)}"
-
-
-class _PhaseCompletion(typ.NamedTuple):
-    """The result of one cargo phase, with any registry Cargo reported."""
-
-    result: PhaseResult
-    registry: str | None = None
-
-
-def _handle_index_missing_version(
-    failure: CargoIndexLookupFailure,
-    *,
-    plan: PublishPlan,
-    options: _PublishExecutionOptions,
-    crate_display: str | None = None,
-) -> None:
-    """Delegate using the phase-appropriate error class."""
-    error_cls = (
-        PublishError if failure.subcommand == "publish" else PublishPreflightError
-    )
-    _raw_handle_index_missing_version(
-        failure,
-        handling=_IndexMissingVersionHandling(
-            plan=plan,
-            options=options,
-            logger=LOGGER,
-            crate_display=crate_display,
-        ),
-        error_cls=error_cls,
-    )
 
 
 class _CrateAction(typ.Protocol):
@@ -219,7 +184,7 @@ def _package_crate(
             crate_display=label,
         )
         return _PhaseCompletion(PhaseResult.DOWNGRADED)
-    message = _format_cargo_failure_message(
+    message = format_cargo_failure_message(
         "package", label, result.exit_code, result.streams
     )
     LOGGER.error(message)
@@ -271,108 +236,22 @@ def _publish_crate(
     return _handle_publish_result(crate, result, state=state)
 
 
-def _live_registry(
-    crate: WorkspaceCrate, result: _TimedCargoResult, *, live: bool
-) -> str | None:
-    """Return the registry evidence for a successful live publish."""
-    if not live:
-        return None
-    return extract_published_registry(
-        crate_name=crate.name,
-        crate_version=crate.version,
-        result=CargoSubprocessResult(
-            exit_code=result.exit_code,
-            stdout=result.stdout,
-            stderr=result.stderr,
-        ),
-    )
-
-
-def _log_publish_success(
-    crate: WorkspaceCrate,
-    result: _TimedCargoResult,
-    *,
-    state: _PublicationPipelineState,
-    registry: str | None,
-) -> None:
-    """Log the mode-appropriate publish success line."""
-    label = crate_label(crate)
-    if state.options.live:
-        LOGGER.info(
-            "Successfully published crate %s to %s (%s) in %.1fs",
-            label,
-            registry_label(registry),
-            state.position(crate),
-            result.elapsed_seconds,
-        )
-        return
-    LOGGER.info(
-        "Dry-run publish succeeded for crate %s (%s) in %.1fs; %s",
-        label,
-        state.position(crate),
-        result.elapsed_seconds,
-        registry_label(None),
-    )
-
-
-def _handle_publish_failure(
-    crate: WorkspaceCrate,
-    result: _TimedCargoResult,
-    *,
-    state: _PublicationPipelineState,
-) -> _PhaseCompletion:
-    """Classify a non-zero ``cargo publish`` result."""
-    cargo_result = CargoSubprocessResult(
-        exit_code=result.exit_code,
-        stdout=result.stdout,
-        stderr=result.stderr,
-    )
-    already_published_failure: CargoAlreadyPublishedFailure | None = (
-        parse_already_published_failure(cargo_result)
-    )
-    if already_published_failure is not None:
-        LOGGER.warning(
-            "Crate %s is already published at %s; skipping",
-            crate_label(crate),
-            registry_label(None),
-        )
-        return _PhaseCompletion(PhaseResult.ALREADY_PUBLISHED)
-    lookup_failure = parse_index_lookup_failure(
-        crate_name=crate.name,
-        subcommand="publish",
-        result=cargo_result,
-    )
-    if lookup_failure is not None:
-        # cargo publish --dry-run packages internally and hits the same
-        # crates.io index lookup as cargo package, so honour the override
-        # consistently across both phases.
-        _handle_index_missing_version(
-            lookup_failure,
-            plan=state.plan,
-            options=state.options,
-            crate_display=crate_label(crate),
-        )
-        return _PhaseCompletion(PhaseResult.DOWNGRADED)
-
-    message = _format_cargo_failure_message(
-        "publish", crate_label(crate), result.exit_code, result.streams
-    )
-    LOGGER.error(message)
-    raise PublishError(message)
-
-
 def _handle_publish_result(
     crate: WorkspaceCrate,
     result: _TimedCargoResult,
     *,
     state: _PublicationPipelineState,
 ) -> _PhaseCompletion:
-    """Handle a completed ``cargo publish`` invocation."""
-    if result.exit_code != 0:
-        return _handle_publish_failure(crate, result, state=state)
-    registry = _live_registry(crate, result, live=state.options.live)
-    _log_publish_success(crate, result, state=state, registry=registry)
-    return _PhaseCompletion(PhaseResult.SUCCEEDED, registry)
+    """Delegate publish-result classification for one completed invocation."""
+    return _handle_publish_result_impl(
+        PublishResultRequest(
+            crate=crate,
+            result=result,
+            options=state.options,
+            position=state.position(crate),
+            plan=state.plan,
+        )
+    )
 
 
 def _execute_live_publication_pipeline(

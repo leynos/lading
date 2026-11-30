@@ -1,0 +1,192 @@
+"""Classify one completed ``cargo publish`` invocation.
+
+The publish pipeline owns sequencing and subprocess execution; this module owns
+what a completed invocation means. It logs the mode-appropriate success line,
+classifies already-published and index-miss outcomes, extracts display-only
+registry evidence from a live success, and raises the existing publish errors
+for fatal failures.
+"""
+
+import dataclasses as dc
+import logging
+import typing as typ
+
+from lading.commands.cargo_output_adapter import (
+    CargoAlreadyPublishedFailure,
+    CargoIndexLookupFailure,
+    CargoSubprocessResult,
+    parse_already_published_failure,
+    parse_index_lookup_failure,
+)
+from lading.commands.cargo_registry_output import extract_published_registry
+from lading.commands.publish_errors import PublishError, PublishPreflightError
+from lading.commands.publish_failure_message import format_cargo_failure_message
+from lading.commands.publish_index_check import (
+    _handle_index_missing_version as _raw_handle_index_missing_version,
+)
+from lading.commands.publish_index_check import _IndexMissingVersionHandling
+from lading.commands.publish_outcomes import (
+    PhaseResult,
+    crate_label,
+    registry_label,
+)
+
+if typ.TYPE_CHECKING:  # pragma: no cover - typing helper
+    from pathlib import Path
+
+    from lading.commands.publish_execution import _TimedCargoResult
+    from lading.commands.publish_plan import PublishPlan
+    from lading.workspace import WorkspaceCrate
+
+LOGGER = logging.getLogger(__name__)
+
+
+@dc.dataclass(frozen=True, slots=True)
+class PublishExecutionOptions:
+    """Runtime flags that affect cargo package/publish invocations."""
+
+    live: bool
+    allow_dirty: bool
+    allow_unpublished_workspace_deps: bool = False
+    sccache_stats: bool = False
+    sccache_stats_json: Path | None = None
+
+
+class PhaseCompletion(typ.NamedTuple):
+    """The result of one cargo phase, with any registry Cargo reported."""
+
+    result: PhaseResult
+    registry: str | None = None
+
+
+@dc.dataclass(frozen=True, slots=True)
+class PublishResultRequest:
+    """One completed ``cargo publish`` invocation and its context."""
+
+    crate: WorkspaceCrate
+    result: _TimedCargoResult
+    options: PublishExecutionOptions
+    position: str
+    plan: PublishPlan
+
+
+def handle_index_missing_version(
+    failure: CargoIndexLookupFailure,
+    *,
+    plan: PublishPlan,
+    options: PublishExecutionOptions,
+    crate_display: str | None = None,
+) -> None:
+    """Delegate using the phase-appropriate error class."""
+    error_cls = (
+        PublishError if failure.subcommand == "publish" else PublishPreflightError
+    )
+    _raw_handle_index_missing_version(
+        failure,
+        handling=_IndexMissingVersionHandling(
+            plan=plan,
+            options=options,
+            logger=LOGGER,
+            crate_display=crate_display,
+        ),
+        error_cls=error_cls,
+    )
+
+
+def _live_registry(request: PublishResultRequest) -> str | None:
+    """Return the registry evidence for a successful live publish."""
+    if not request.options.live:
+        return None
+    result = request.result
+    crate = request.crate
+    return extract_published_registry(
+        crate_name=crate.name,
+        crate_version=crate.version,
+        result=CargoSubprocessResult(
+            exit_code=result.exit_code,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        ),
+    )
+
+
+def _log_publish_success(request: PublishResultRequest, registry: str | None) -> None:
+    """Log the mode-appropriate publish success line."""
+    label = crate_label(request.crate)
+    if request.options.live:
+        LOGGER.info(
+            "Successfully published crate %s to %s (%s) in %.1fs",
+            label,
+            registry_label(registry),
+            request.position,
+            request.result.elapsed_seconds,
+        )
+        return
+    LOGGER.info(
+        "Dry-run publish succeeded for crate %s (%s) in %.1fs; %s",
+        label,
+        request.position,
+        request.result.elapsed_seconds,
+        registry_label(None),
+    )
+
+
+def _handle_publish_failure(request: PublishResultRequest) -> PhaseCompletion:
+    """Classify a non-zero ``cargo publish`` result."""
+    crate = request.crate
+    result = request.result
+    cargo_result = CargoSubprocessResult(
+        exit_code=result.exit_code,
+        stdout=result.stdout,
+        stderr=result.stderr,
+    )
+    already_published_failure: CargoAlreadyPublishedFailure | None = (
+        parse_already_published_failure(cargo_result)
+    )
+    if already_published_failure is not None:
+        LOGGER.warning(
+            "Crate %s is already published at %s; skipping",
+            crate_label(crate),
+            registry_label(None),
+        )
+        return PhaseCompletion(PhaseResult.ALREADY_PUBLISHED)
+    lookup_failure = parse_index_lookup_failure(
+        crate_name=crate.name,
+        subcommand="publish",
+        result=cargo_result,
+    )
+    if lookup_failure is not None:
+        # cargo publish --dry-run packages internally and hits the same
+        # crates.io index lookup as cargo package, so honour the override
+        # consistently across both phases.
+        handle_index_missing_version(
+            lookup_failure,
+            plan=request.plan,
+            options=request.options,
+            crate_display=crate_label(crate),
+        )
+        return PhaseCompletion(PhaseResult.DOWNGRADED)
+
+    message = format_cargo_failure_message(
+        "publish", crate_label(crate), result.exit_code, result.streams
+    )
+    LOGGER.error(message)
+    raise PublishError(message)
+
+
+def handle_publish_result(request: PublishResultRequest) -> PhaseCompletion:
+    """Handle a completed ``cargo publish`` invocation."""
+    if request.result.exit_code != 0:
+        return _handle_publish_failure(request)
+    registry = _live_registry(request)
+    _log_publish_success(request, registry)
+    return PhaseCompletion(PhaseResult.SUCCEEDED, registry)
+
+
+__all__ = [
+    "PhaseCompletion",
+    "PublishExecutionOptions",
+    "PublishResultRequest",
+    "handle_index_missing_version",
+    "handle_publish_result",
+]

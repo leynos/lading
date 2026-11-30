@@ -2417,19 +2417,31 @@ elapsed seconds on the success line.
 planned crate, each holding package and publish `PhaseResult` values, an
 optional observed registry, and a failure detail. The pipeline calls
 `begin_phase` before a helper and `complete_phase` with the helper's explicit
-`_PhaseCompletion`; it does not record outcomes by catching exceptions.
+`PhaseCompletion`; it does not record outcomes by catching exceptions.
+
+`publish_result` owns the classification of a completed `cargo publish`
+invocation: success, already published, tolerated downgrade, or fatal failure.
+It extracts display-only registry evidence and raises the existing publish
+errors; `publish_failure_message` renders the shared per-crate failure line.
 `publish.run` owns the single `ledger.abort(error)` call and the single
 `PublishOutcomeFinalizer`, which runs from a `finally` block after staging
-cleanup. The finalizer logs the summary, increments `publish.crate` once per
-planned crate, and optionally writes the `--summary-json` report. It guards
-against repeated finalization and suppresses its own failures so reporting
-cannot mask the publish result.
+cleanup.
+
+Outcome reporting is split into a pure query and one command.
+`publish_outcome_report.build_report` turns the plan, ledger, mode, and error
+into a `PublishOutcomeReport` without logging, metrics, or I/O.
+`format_summary_lines` and `render_json_payload` are pure renderers of that
+value. `publish_outcome_finalizer.PublishOutcomeFinalizer` is the only command:
+it logs the summary, records `publish.crate` once per planned crate, and
+optionally writes the `--summary-json` report. Its counter and writer sinks are
+injectable, it guards against repeated finalization, and it suppresses its own
+failures so reporting cannot mask the publish result.
 
 `cargo_registry_output.extract_published_registry` reads Cargo's
-`Published … at registry …` or `Uploaded … to registry …` status line and
-returns a registry only when the line names the current crate and version
-exactly once. The value is display-only: lading never passes `--registry`, and
-every other case is reported as `registry unknown`.
+`Published … at registry …` or `Uploaded … to registry …` status line, strips
+forced-colour ANSI escapes, and returns a registry only when the line names the
+current crate and version exactly once. The value is display-only: lading never
+passes `--registry`, and every other case is reported as `registry unknown`.
 
 #### Stream relay helpers
 

@@ -1,5 +1,6 @@
-"""Compatibility tests for the positional ``PublishOptions`` surface."""
+"""Compatibility tests for the positional publish option surfaces."""
 
+from lading.cli_options import PublishFlags
 from lading.commands import publish
 from lading.commands.publish_skip import (
     SkipPreflightDecision,
@@ -34,4 +35,18 @@ def test_summary_json_is_appended_after_existing_fields() -> None:
     )
     assert options.summary_json is None, (
         "the new option must not capture an existing positional argument"
+    )
+
+
+def test_summary_json_flag_is_appended_after_keep_staging() -> None:
+    """Existing positional ``PublishFlags`` callers still land on keep_staging."""
+    # Deliberately positional: the legacy flag order must keep working.
+    positional = (False, False, None, None, False, None, True)
+    flags = PublishFlags(*positional)
+
+    assert flags.keep_staging is True, (
+        "the existing seventh positional field must remain keep_staging"
+    )
+    assert flags.summary_json is None, (
+        "the new flag must not capture an existing positional argument"
     )
