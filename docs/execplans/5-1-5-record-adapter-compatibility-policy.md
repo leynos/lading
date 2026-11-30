@@ -352,6 +352,14 @@ All of it is recorded in assessment §9.
   says "must keep emitting". A sweep of the remaining facade mentions found
   them all inside future-tense design statements, which is the correct voice
   for a policy record.
+- (2026-11-30) That sweep was incomplete: two more instances read as though the
+  facade existed. Design §7.5 said `BEST_EFFORT` "does not retire lading's
+  relay facade", and assessment §9 said the stateful sink "is the text facade
+  design §7.6.4 requires". Both now say the facade is what 5.2 has yet to
+  build, so the requirement and the thing required cannot be confused. This is
+  the fourth round in which a fix swept its own neighbourhood only after a
+  reviewer pointed at it; the lesson recorded earlier applies again, and the
+  grep is now the first step rather than the last.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the

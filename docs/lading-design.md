@@ -1532,12 +1532,12 @@ and returns the command result to the Lading caller._
    That retires the environment shim outright.
    `RunOutputOptions(broken_pipe_policy=BrokenPipePolicy.BEST_EFFORT)` stops
    echoing a stream whose reader has gone away while capture and child reaping
-   continue, and the default stays strict. That does _not_ retire lading's
-   relay facade: `BEST_EFFORT` does not preserve the encoding-fallback decision
-   or the ADR-007 event, so §7.6.4 still requires a text facade over
-   `write_to_relay_sink`, with `BEST_EFFORT` as the guard that should stay
-   unfired. Read this item as one retirement and one demotion, not two
-   retirements.
+   continue, and the default stays strict. That does _not_ remove the need for
+   a text facade: `BEST_EFFORT` does not preserve the encoding-fallback
+   decision or the ADR-007 event, so §7.6.4 still requires a facade over
+   `write_to_relay_sink` -- which 5.2 has yet to build -- with `BEST_EFFORT` as
+   the guard that should stay unfired. Read this item as one retirement and one
+   demotion, not two retirements.
 3. The adapter therefore passes `c_locale_env(normalize_environment(...))` as
    a `REPLACE` environment and bootstraps no `os.execve` child. Echo still goes
    through a text facade over `write_to_relay_sink`, as §7.6.4 requires: the

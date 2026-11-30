@@ -561,13 +561,14 @@ Section 8's Table 6 lists the "stateful relay sink suppressing
 that "the binary fallback has no consumer in the production runner". Both were
 written when `BEST_EFFORT` looked like a complete replacement. They are wrong
 for the adapter, on two counts. First, `BEST_EFFORT` does not preserve the
-encoding-fallback decision or its ADR-007 event, so the stateful sink is not
-retired after all: it is the text facade design §7.6.4 requires, with
-`BEST_EFFORT` demoted to a guard that should stay unfired. Second, the binary
-fallback does have a consumer: `lading.runtime.stream_relay` uses it whenever a
-parent text stream cannot encode decoded output, and the facade keeps that
-behaviour. Section 8's text is preserved as written, with this paragraph as its
-superseding record; the current requirement is design §7.6.4.
+encoding-fallback decision or its ADR-007 event, so the stateful sink's policy
+is not retired after all: it becomes the text facade design §7.6.4 requires,
+which 5.2 has yet to build, with `BEST_EFFORT` demoted to a guard that should
+stay unfired. Second, the binary fallback does have a consumer:
+`lading.runtime.stream_relay` uses it whenever a parent text stream cannot
+encode decoded output, and the facade keeps that behaviour. Section 8's text is
+preserved as written, with this paragraph as its superseding record; the
+current requirement is design §7.6.4.
 
 **What was measured.** Against the pinned `cuprum==0.2.0b2`, on CPython 3.14
 and Linux, with throwaway probe scripts outside the repository: environment
