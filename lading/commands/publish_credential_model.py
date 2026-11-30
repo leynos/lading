@@ -125,6 +125,10 @@ class RegistryCredentialCheck:
         Crate whose publish this result came from, or :data:`None` when no
         crate was known. A merged ``missing`` result keeps the failing crate's
         name so the error can point at the configuration that needs repair.
+    sibling_successes : tuple[str, ...]
+        Crates that resolved this registry successfully while another crate did
+        not. Reported separately from the failure, so an operator can tell that
+        only one crate needs repair.
     """
 
     registry: str
@@ -136,6 +140,7 @@ class RegistryCredentialCheck:
     checked_sources: tuple[CredentialSourceCheck, ...]
     failure_source: CredentialSourceKind | None = None
     crate: str | None = None
+    sibling_successes: tuple[str, ...] = ()
 
 
 @dc.dataclass(frozen=True, slots=True)

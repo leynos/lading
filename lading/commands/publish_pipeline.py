@@ -9,6 +9,7 @@ subprocess adapter used by the default runner.
 import collections.abc as cabc
 import dataclasses as dc
 import logging
+import os
 import time
 import typing as typ
 
@@ -54,13 +55,22 @@ LOGGER = logging.getLogger(__name__)
 
 @dc.dataclass(frozen=True, slots=True)
 class _PublishExecutionOptions:
-    """Runtime flags that affect cargo package/publish invocations."""
+    """Runtime flags that affect cargo package/publish invocations.
+
+    Attributes
+    ----------
+    environ : cabc.Mapping[str, str] | None
+        Environment the ``cargo publish`` subprocess inherits, used to explain
+        the effective ``CARGO_HOME`` in a missing-token hint. :data:`None`
+        captures the process environment at the point the hint is built.
+    """
 
     live: bool
     allow_dirty: bool
     allow_unpublished_workspace_deps: bool = False
     sccache_stats: bool = False
     sccache_stats_json: Path | None = None
+    environ: cabc.Mapping[str, str] | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -274,7 +284,8 @@ def _handle_publish_result(
         "publish", crate.name, exit_code, (stdout, stderr)
     )
     if options.live and is_missing_registry_token_failure(cargo_result):
-        message = f"{message}\n\n{format_missing_token_hint(crate_root)}"
+        environ = os.environ if options.environ is None else options.environ
+        message = f"{message}\n\n{format_missing_token_hint(crate_root, environ)}"
     LOGGER.error(message)
     raise PublishError(message)
 

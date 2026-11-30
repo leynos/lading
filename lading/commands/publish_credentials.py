@@ -269,17 +269,20 @@ def _merge_checks(
 
     A ``missing`` result keeps only the failing crate's sources, so the error
     names the configuration that needs repair rather than listing a sibling
-    crate's success beside a claim that nothing was found. Any other outcome
-    reports every contributing source once.
+    crate's success beside a claim that nothing was found. The crates that did
+    resolve the registry are recorded separately so the operator can see that
+    only one crate needs repair. Any other outcome reports every contributing
+    source once.
 
     Returns
     -------
     RegistryCredentialCheck
-        The chosen outcome with the sources that support it recorded once.
+        The chosen outcome with the sources that support it recorded once, and
+        the sibling crates that succeeded when the chosen outcome is missing.
     """
     chosen = max(checks, key=lambda check: _OUTCOME_PRECEDENCE[check.outcome])
     if chosen.outcome is CredentialCheckOutcome.MISSING:
-        return chosen
+        return dc.replace(chosen, sibling_successes=_sibling_successes(checks))
     sources: dict[str, CredentialSourceCheck] = {}
     for check in checks:
         for source in check.checked_sources:
@@ -291,6 +294,17 @@ def _merge_checks(
             ):
                 sources[source.identifier] = source
     return dc.replace(chosen, checked_sources=tuple(sources.values()))
+
+
+def _sibling_successes(
+    checks: cabc.Sequence[RegistryCredentialCheck],
+) -> tuple[str, ...]:
+    """Return the crates that resolved the registry successfully."""
+    return tuple(
+        check.crate
+        for check in checks
+        if check.outcome is CredentialCheckOutcome.FOUND and check.crate is not None
+    )
 
 
 def _not_applicable_report(

@@ -20,7 +20,6 @@ Examples
 
 import collections.abc as cabc
 import logging
-import os
 from pathlib import Path
 
 from lading.commands import publish_cargo_config
@@ -97,6 +96,13 @@ def _log_check(check: RegistryCredentialCheck) -> None:
                 check.registry,
                 check.outcome.value,
             )
+    if check.sibling_successes:
+        LOGGER.info(
+            "Registry credentials for %s: found for %s while another crate is "
+            "missing them",
+            check.registry,
+            ", ".join(check.sibling_successes),
+        )
 
 
 def _log_credential_summary(check: RegistryCredentialCheck, summary: str) -> None:
@@ -254,6 +260,9 @@ def format_credentials_error(
         )
         lines.append(f"  Effective CARGO_HOME: {check.cargo_home}{relative}")
         lines.append(f"  {_remediation(check)}")
+        if check.sibling_successes:
+            crates = ", ".join(check.sibling_successes)
+            lines.append(f"  Credentials were found for: {crates}")
     return "\n".join(lines)
 
 
@@ -281,7 +290,7 @@ __all__ = [
 ]
 
 
-def format_missing_token_hint(crate_root: Path) -> str:
+def format_missing_token_hint(crate_root: Path, environ: cabc.Mapping[str, str]) -> str:
     """Return the Cargo home explanation for a missing-token failure.
 
     Cargo's own message already names the ``cargo login`` command for the
@@ -298,6 +307,10 @@ def format_missing_token_hint(crate_root: Path) -> str:
     ----------
     crate_root : Path
         Staged crate directory the ``cargo publish`` invocation ran in.
+    environ : cabc.Mapping[str, str]
+        Environment the ``cargo publish`` subprocess inherited. Passed in
+        rather than read from :data:`os.environ` so the hint describes the
+        environment the run actually used.
 
     Returns
     -------
@@ -305,7 +318,7 @@ def format_missing_token_hint(crate_root: Path) -> str:
         Operator-facing text naming the effective ``CARGO_HOME`` and how to
         select it explicitly.
     """
-    cargo_home, is_relative = resolve_cargo_home(os.environ, base=crate_root)
+    cargo_home, is_relative = resolve_cargo_home(environ, base=crate_root)
     if is_relative:
         location = (
             f"a relative CARGO_HOME resolved against the staged crate directory, "

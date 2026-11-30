@@ -330,3 +330,70 @@ def test_ambiguous_index_url_is_not_guessed(tmp_path: Path) -> None:
     assert check.outcome is CredentialCheckOutcome.MISSING, (
         "an ambiguous index must not be resolved to one name"
     )
+
+
+def test_lowercase_index_variable_is_matched_without_a_lookup(tmp_path: Path) -> None:
+    """A lower-case index variable is matched by its own value.
+
+    Reconstructing the variable name from the discovered name would raise or
+    miss the entry, stopping a check whose target token is valid.
+    """
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registries.private]\n"
+                'index = "sparse+https://registry.example.org/index/"\n'
+            ),
+            environ={
+                "CARGO_REGISTRIES_ci_INDEX": (
+                    "sparse+https://registry.example.org/index/"
+                ),
+                "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
+            },
+            workspace=make_workspace(
+                tmp_path / "workspace",
+                crate_with_registries(
+                    tmp_path / "workspace", "alpha", registries=("private",)
+                ),
+            ),
+        ),
+    )
+
+    assert single_check(report).outcome is CredentialCheckOutcome.FOUND, (
+        "a lower-case index variable must still resolve the registry name"
+    )
+
+
+def test_credential_provider_index_name_is_not_excluded(tmp_path: Path) -> None:
+    """The ``CREDENTIAL_PROVIDER`` name is a registry name for Cargo.
+
+    Cargo strips only the prefix and suffix when it discovers names, so a
+    matching entry must be usable. Excluding it would leave the target
+    unresolved and report a missing token Cargo can read.
+    """
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registries.private]\n"
+                'index = "sparse+https://registry.example.org/index/"\n'
+            ),
+            environ={
+                "CARGO_REGISTRIES_CREDENTIAL_PROVIDER_INDEX": (
+                    "sparse+https://registry.example.org/index/"
+                ),
+                "CARGO_REGISTRIES_CREDENTIAL_PROVIDER_TOKEN": "resolved-token",
+            },
+            workspace=make_workspace(
+                tmp_path / "workspace",
+                crate_with_registries(
+                    tmp_path / "workspace", "alpha", registries=("private",)
+                ),
+            ),
+        ),
+    )
+
+    assert single_check(report).outcome is CredentialCheckOutcome.FOUND, (
+        "the CREDENTIAL_PROVIDER name must take part in discovery"
+    )

@@ -248,6 +248,9 @@ def test_missing_error_keeps_failing_crate_evidence_and_names_it(
     assert not any(line.endswith(": found") for line in message.splitlines()), (
         "a missing error must not list a found source"
     )
+    assert "Credentials were found for: alpha" in message, (
+        "a sibling crate's success must be reported separately"
+    )
 
 
 def test_registry_and_check_share_one_configuration_read(

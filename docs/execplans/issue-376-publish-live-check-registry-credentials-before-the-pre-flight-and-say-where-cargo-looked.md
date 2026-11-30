@@ -321,6 +321,29 @@ twice for a change of this shape; the nearest plan
   - Gate round 17: all six gates green (2287 passed, 29 skipped, 117
     snapshots; Pylint and df12-Pylint 10.00/10; interrogate 100%;
     duplication pass).
+- Eighth review follow-up (2026-11-30 14:20Z): CodeRabbit reviewed
+  `c1086c2f` and raised three inline findings and six pre-merge rows. All are
+  addressed:
+  - Index-name resolution now keeps the original environment key/value pairs,
+    so a lower-case `CARGO_REGISTRIES_<name>_INDEX` matches without a
+    reconstructed-name lookup, and the `CREDENTIAL_PROVIDER` name is no longer
+    excluded, matching Cargo's prefix/suffix-only stripping.
+  - The guide and ADR now say that environment `_INDEX` entries take
+    precedence over file entries and that ambiguity is an error only within
+    the consulted group.
+  - Sibling crates that resolved a registry are recorded on the merged result
+    and reported separately (`Credentials were found for: alpha`).
+  - `format_missing_token_hint` takes the environment explicitly; the pipeline
+    passes the environment the subprocess inherits.
+  - Added `tests/unit/publish/test_publish_credentials_properties.py`
+    (index-URL equivalence and ambiguity, whitespace-only tokens, provider
+    token shapes, generated-token non-leakage, last-layer-wins precedence) and
+    `tests/unit/publish/test_publish_credential_snapshots.py` (six redacted
+    snapshots for the error, hint, and report lines).
+  - Documented the subsystem in `docs/developers-guide.md` and added a
+    migration-guide section and checklist item.
+  - Gate round 18: all six gates green (2301 passed, 29 skipped, 123
+    snapshots).
 - [ ] Delivery: push, draft PR, CodeRabbit convergence, merge.
 
 ## Surprises & discoveries

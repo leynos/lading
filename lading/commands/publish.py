@@ -182,6 +182,7 @@ def _stage_and_publish(
             allow_unpublished_workspace_deps=options.allow_unpublished_workspace_deps,
             sccache_stats=options.sccache_stats,
             sccache_stats_json=options.sccache_stats_json,
+            environ=os.environ,
         )
         publish_pipeline._dispatch_publication(
             plan, staged.preparation, options=execution_options, runner=runner

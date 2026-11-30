@@ -33,11 +33,8 @@ class _HintCase:
 def _publish_failure_message(
     tmp_path: Path,
     case: _HintCase,
-    *,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[str, Path]:
     """Return the publish failure message and the staged crate root it used."""
-    monkeypatch.setenv("CARGO_HOME", case.cargo_home)
     workspace_root = tmp_path / "workspace"
     plan = publish.plan_publication(
         make_workspace(workspace_root, *make_dependency_chain(workspace_root)),
@@ -48,7 +45,11 @@ def _publish_failure_message(
     state = publish_pipeline._PublicationPipelineState(
         plan,
         preparation,
-        publish_pipeline._PublishExecutionOptions(live=case.live, allow_dirty=True),
+        publish_pipeline._PublishExecutionOptions(
+            live=case.live,
+            allow_dirty=True,
+            environ={"CARGO_HOME": case.cargo_home},
+        ),
     )
     crate = plan.publishable[0]
     crate_root = resolve_staged_crate_root(crate, plan, staging_root)
@@ -64,7 +65,7 @@ def _publish_failure_message(
 
 
 def test_live_missing_token_failure_appends_a_cargo_home_hint(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """A live missing-token failure names the effective CARGO_HOME."""
     cargo_home = tmp_path / "cargo-home"
@@ -76,7 +77,6 @@ def test_live_missing_token_failure_appends_a_cargo_home_hint(
             stderr="error: no token found, please run `cargo login`",
             cargo_home=str(cargo_home),
         ),
-        monkeypatch=monkeypatch,
     )
 
     expected_fragments = (
@@ -91,7 +91,7 @@ def test_live_missing_token_failure_appends_a_cargo_home_hint(
 
 
 def test_live_missing_token_hint_leaves_login_advice_to_cargo(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """The hint must not suggest a login that may target another registry."""
     message, _crate_root = _publish_failure_message(
@@ -101,7 +101,6 @@ def test_live_missing_token_hint_leaves_login_advice_to_cargo(
             stderr="error: no token found",
             cargo_home=str(tmp_path / "cargo-home"),
         ),
-        monkeypatch=monkeypatch,
     )
 
     assert "Run `cargo login` to store" not in message, (
@@ -110,7 +109,7 @@ def test_live_missing_token_hint_leaves_login_advice_to_cargo(
 
 
 def test_live_missing_token_hint_resolves_a_relative_cargo_home(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """A relative CARGO_HOME is resolved against the staged crate directory."""
     message, crate_root = _publish_failure_message(
@@ -120,7 +119,6 @@ def test_live_missing_token_hint_resolves_a_relative_cargo_home(
             stderr="error: no token found",
             cargo_home="relative-cargo-home",
         ),
-        monkeypatch=monkeypatch,
     )
 
     expected = crate_root / "relative-cargo-home"
@@ -133,7 +131,7 @@ def test_live_missing_token_hint_resolves_a_relative_cargo_home(
 
 
 def test_dry_run_missing_token_failure_has_no_hint(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """A dry-run failure keeps the raw detail without the live-only hint."""
     message, _crate_root = _publish_failure_message(
@@ -143,7 +141,6 @@ def test_dry_run_missing_token_failure_has_no_hint(
             stderr="error: no token found",
             cargo_home=str(tmp_path / "cargo-home"),
         ),
-        monkeypatch=monkeypatch,
     )
 
     assert "no token found" in message, "the raw cargo detail must be preserved"
@@ -153,7 +150,7 @@ def test_dry_run_missing_token_failure_has_no_hint(
 
 
 def test_live_unrelated_failure_has_no_hint(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """A live failure without the missing-token diagnostic gains no hint."""
     message, _crate_root = _publish_failure_message(
@@ -163,7 +160,6 @@ def test_live_unrelated_failure_has_no_hint(
             stderr="error: failed to verify token: network offline",
             cargo_home=str(tmp_path / "cargo-home"),
         ),
-        monkeypatch=monkeypatch,
     )
 
     assert "network offline" in message, (

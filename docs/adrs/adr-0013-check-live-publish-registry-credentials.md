@@ -164,10 +164,13 @@ set cannot grow with workspace content.
   supply a token is unknown. That uncertainty is reported as
   `provider-deferred`, not as success.
 - **Ambiguous registry index.** Cargo discovers a registry's credential name
-  by matching the target's index URL, and rejects two names that share one. The
-  check resolves the name the same way but, on a tie, keeps the publication
-  name rather than selecting one: guessing could report a token Cargo will not
-  read, and Cargo fails such a configuration anyway.
+  by matching the target's index URL, preferring
+  `CARGO_REGISTRIES_<NAME>_INDEX` entries over `registries.<name>.index`
+  entries. A match in either group is not an error; only two names that share a
+  URL within the group Cargo consults is. The check resolves the name the same
+  way but, on that tie, keeps the publication name rather than selecting one:
+  guessing could report a token Cargo will not read, and Cargo fails such a
+  configuration anyway.
 - **Configuration serialization.** The reader tolerates a non-string entry in
   a provider list or alias table by ignoring it. A configuration Cargo itself
   would reject therefore reads as a smaller provider set rather than as a

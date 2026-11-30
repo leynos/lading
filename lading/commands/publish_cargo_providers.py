@@ -209,9 +209,9 @@ def _names_for_index(
     wanted = _normalized_index(index)
     environment_names = tuple(
         sorted(
-            name
-            for name in _environment_index_names(environ)
-            if _normalized_index(environ[registry_name_variable(name)]) == wanted
+            name.lower()
+            for name, value in _environment_index_entries(environ)
+            if _normalized_index(value) == wanted
         )
     )
     if environment_names:
@@ -225,19 +225,31 @@ def _names_for_index(
     )
 
 
-def _environment_index_names(
+def _environment_index_entries(
     environ: cabc.Mapping[str, str],
-) -> tuple[str, ...]:
-    """Return the lower-cased names defined by ``..._INDEX`` variables."""
+) -> tuple[tuple[str, str], ...]:
+    """Return ``(name, index URL)`` pairs defined by ``..._INDEX`` variables.
+
+    The original key and value are kept together so a matching value does not
+    have to be looked up again under a reconstructed variable name; a
+    lower-case spelling in the environment would not be found that way. Cargo
+    strips only the ``CARGO_REGISTRIES_`` prefix and ``_INDEX`` suffix, so no
+    name is excluded here.
+
+    Returns
+    -------
+    tuple[tuple[str, str], ...]
+        Pairs in environment order, with the name exactly as spelled.
+    """
     prefix = "CARGO_REGISTRIES_"
     suffix = "_INDEX"
-    names: list[str] = []
-    for key in environ:
+    entries: list[tuple[str, str]] = []
+    for key, value in environ.items():
         if key.startswith(prefix) and key.endswith(suffix):
             name = key[len(prefix) : -len(suffix)]
-            if name and name != "CREDENTIAL_PROVIDER":
-                names.append(name.lower())
-    return tuple(names)
+            if name:
+                entries.append((name, value))
+    return tuple(entries)
 
 
 def _normalized_index(url: str) -> str:

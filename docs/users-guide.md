@@ -804,16 +804,19 @@ store the token where Cargo looks; Cargo's own message already names the
 `cargo login` command for the registry it tried.
 
 The token and provider are read under the registry name Cargo resolves from the
-target's index URL: when `registries.<name>.index` or
-`CARGO_REGISTRIES_<NAME>_INDEX` gives another name the same URL, a token set
-under that name authenticates the target. Two configured names sharing one
-index is a Cargo error, so the check then uses the publication name rather than
-guessing between them.
+target's index URL. A `CARGO_REGISTRIES_<NAME>_INDEX` entry that matches the
+URL takes precedence over the `registries.<name>.index` entries; Cargo falls
+back to the file entries only when no environment entry matches. A token set
+under the selected name authenticates the target, so
+`CARGO_REGISTRIES_CI_INDEX` and `CARGO_REGISTRIES_CI_TOKEN` authenticate a
+target published as `private` when both name the same index. Within the group
+Cargo consults, two names sharing one URL is a Cargo error, so the check then
+uses the publication name rather than guessing between them.
 
 When a registry is missing for one crate but found for another, the failure
 names the crate that needs repair, such as `Registry internal (crate beta):`,
 and lists only that crate's sources. A sibling's success is not mixed into the
-error.
+error; it is reported separately as `Credentials were found for: alpha`.
 
 Configuration discovery follows Cargo's upward search for each publishable
 crate, so a member-level `.cargo` file takes precedence over the workspace
