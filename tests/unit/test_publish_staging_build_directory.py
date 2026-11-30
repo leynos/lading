@@ -1,7 +1,8 @@
 """Unit tests for publish build-directory normalization.
 
 The build directory is where staging places its workspace copy. These tests
-cover the three inputs ``_normalize_build_directory`` accepts — none, a
+cover the three inputs ``publish_staging_tree.normalize_build_directory``
+accepts — none, a
 relative path, and an explicit path — plus the two ways it must refuse or wrap
 a bad target.
 """

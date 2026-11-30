@@ -425,19 +425,20 @@ lading bump <new_version> [--dry-run]
   `OutOfOrderTableProxy`.
 - The publish workflow stages a clean workspace copy in a temporary directory
   before packaging. The staging directory must live outside the source tree to
-  avoid recursive copies. `_copy_workspace_tree` passes `shutil.copytree` an
-  `ignore` callback built from `publish.stage_exclude`, so an excluded
-  directory is pruned before `copytree` walks it rather than traversed and
-  discarded. Patterns are matched by one shared predicate: a pattern without
-  `/` against each entry's basename at any depth, a pattern with `/` against
-  the workspace-relative path, both with `fnmatch.fnmatchcase`. Only a leading
-  `**/` is special; an interior `**` is an ordinary `*`, so it still needs a
-  separator on each side. The predicate and the manifest protections are pure:
-  they take workspace-relative `PurePosixPath` values, so the staging module is
-  the only part that resolves, stats or reads a path. The configured list comes
-  from the resolved configuration and is forwarded by `publish.run` into
-  `staged_workspace`, so an explicit `PublishOptions.configuration` and the
-  active configuration reach staging the same way.
+  avoid recursive copies. `publish_staging_tree.copy_workspace_tree` passes
+  `shutil.copytree` an `ignore` callback built from `publish.stage_exclude`, so
+  an excluded directory is pruned before `copytree` walks it rather than
+  traversed and discarded. Patterns are matched by one shared predicate: a
+  pattern without `/` against each entry's basename at any depth, a pattern with
+  `/` against the workspace-relative path, both with `fnmatch.fnmatchcase`.
+  Only a leading `**/` is special; an interior `**` is an ordinary `*`, so it
+  still needs a separator on each side. The predicate and the manifest
+  protections are pure: they take workspace-relative `PurePosixPath` values, so
+  the staging module is the only part that resolves, stats or reads a path. The
+  configured list comes from the resolved configuration and is forwarded by
+  `publish.run` into `staged_workspace`, so an explicit
+  `PublishOptions.configuration` and the active configuration reach staging the
+  same way.
 - Before the temporary directory is created, `_validate_stage_exclude` matches
   the plan's required manifests — the workspace `Cargo.toml` and every planned
   crate manifest, publishable or skipped — together with their ancestor
@@ -843,9 +844,9 @@ A staged tree left behind by a still-running publish is indistinguishable, by
 name and shape, from one abandoned by a release that never cleaned up: both
 carry `STAGING_PREFIX` and both are ordinary directories. The publish that owns
 a tree runs in a different process from `clean`, so the in-memory
-`_ACTIVE_STAGING_ROOTS` set that guards termination cleanup within one process
-cannot answer for it. Crossing that process boundary is what the claim exists
-to do.
+`publish_staging_cleanup._ACTIVE_STAGING_ROOTS` set that guards termination
+cleanup within one process cannot answer for it. Crossing that process boundary
+is what the claim exists to do.
 
 Every automatically created staging tree therefore carries a
 `.lading-staging-lock` file, which its publisher opens and holds under an
@@ -886,11 +887,12 @@ tree still releases the claim once its block ends, since no publish is left
 reading it. A tree with no lock file predates the mechanism and stays
 removable, and deleting the lock file by hand defeats the claim entirely.
 
-One window remains open by construction: `_normalize_build_directory` creates
-the tree with `mkdtemp` and only calls `claim` afterwards, because a directory
-cannot be created already locked. Closing that gap would require the lock to
-live outside the tree it protects, which would orphan lock files on removal and
-change what an absent lock file means.
+One window remains open by construction:
+`publish_staging_tree.normalize_build_directory` creates the tree with
+`mkdtemp` and only calls `claim` afterwards, because a directory cannot be
+created already locked. Closing that gap would require the lock to live outside
+the tree it protects, which would orphan lock files on removal and change what
+an absent lock file means.
 
 ## 5. Refactoring and Project Structure
 

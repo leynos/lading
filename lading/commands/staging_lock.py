@@ -3,7 +3,8 @@
 `lading clean --remove` deletes directories it did not create, and a staged
 tree belonging to a running publish looks exactly like one abandoned by a
 release that never cleaned up. The publish is in another process, so the
-in-memory ``_ACTIVE_STAGING_ROOTS`` set cannot answer for it.
+in-memory ``publish_staging_cleanup._ACTIVE_STAGING_ROOTS`` set cannot
+answer for it.
 
 Every automatically created staging tree therefore carries a lock file, which
 its publisher holds open and locked for the tree's life. `clean` takes the

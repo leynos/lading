@@ -767,12 +767,13 @@ cleanup runs from `atexit`, which is weaker: a terminated process never reaches
 it.
 
 Termination is handled separately. `publish_staging` tracks the trees this
-process owns in `_ACTIVE_STAGING_ROOTS`, from before the copy starts until
-after its removal succeeds. Both bounds matter, and both are long windows:
-copying a workspace takes minutes, and so does removing one. Registering after
-the copy returned would leave a partial tree behind for exactly the
-interruption this exists to survive, and discarding the target before the
-removal completed would hide a failed removal from every later attempt.
+process owns in `publish_staging_cleanup._ACTIVE_STAGING_ROOTS`, from before
+the copy starts until after its removal succeeds. Both bounds matter, and both
+are long windows: copying a workspace takes minutes, and so does removing one.
+Registering after the copy returned would leave a partial tree behind for
+exactly the interruption this exists to survive, and discarding the target
+before the removal completed would hide a failed removal from every later
+attempt.
 
 A removal that fails is reported and the target stays tracked. It is never
 raised out of the context manager's exit, because that exception would replace
@@ -835,15 +836,15 @@ the cases that name them.
 The scope rules above say nothing about _time_. A staged tree belonging to a
 running publish is indistinguishable, by name and by shape, from one abandoned
 by a release that never cleaned up, and the publish is in another process, so
-`_ACTIVE_STAGING_ROOTS` cannot answer for it.
+`publish_staging_cleanup._ACTIVE_STAGING_ROOTS` cannot answer for it.
 
-`staging_lock` closes that. `_normalize_build_directory` claims each tree it
-creates with `mkdtemp`, opening `.lading-staging-lock` inside it and taking an
-exclusive non-blocking lock that the process holds for the tree's life;
-`clean.run` takes the same lock through `hold_for_removal` and **holds it
-across** the `shutil.rmtree`, skipping the tree if it cannot take it. One
-module wraps both platforms: `lading.utils.file_lock` uses `fcntl.flock` on
-POSIX and `msvcrt.locking` on Windows.
+`staging_lock` closes that. `publish_staging_tree.normalize_build_directory`
+claims each tree it creates with `mkdtemp`, opening `.lading-staging-lock`
+inside it and taking an exclusive non-blocking lock that the process holds for
+the tree's life; `clean.run` takes the same lock through `hold_for_removal` and
+**holds it across** the `shutil.rmtree`, skipping the tree if it cannot take
+it. One module wraps both platforms: `lading.utils.file_lock` uses
+`fcntl.flock` on POSIX and `msvcrt.locking` on Windows.
 
 ### File locks (`lading.utils.file_lock`)
 
@@ -1618,12 +1619,13 @@ Examples:
 
 ### Staging exclusions (`stage_exclude`)
 
-`staged_workspace`, `prepare_workspace` and the internal `_copy_workspace_tree`
-each take a keyword-only `stage_exclude` sequence of workspace-relative path
-patterns. The parameter is separate from `PublishOptions` because it comes from
-configuration (`PublishConfig.stage_exclude`) rather than from the command
-line, and `publish.run` forwards `active_configuration.publish.stage_exclude`
-on every call. Both public entry points default to
+`staged_workspace` and `prepare_workspace`, and the internal
+`publish_staging_tree.copy_workspace_tree`, each take a keyword-only
+`stage_exclude` sequence of workspace-relative path patterns. The parameter is
+separate from `PublishOptions` because it comes from configuration
+(`PublishConfig.stage_exclude`) rather than from the command line, and
+`publish.run` forwards `active_configuration.publish.stage_exclude` on every
+call. Both public entry points default to
 `lading.config.DEFAULT_STAGE_EXCLUDE`, currently `(".git",)`, so a programmatic
 caller gets the same behaviour as the CLI without repeating the default.
 
@@ -1707,7 +1709,7 @@ applies it before the temporary directory exists, translating it into
 refused exclusion or unsafe staging path, `inspection_failed` for an unreadable
 workspace, `failed` for a copy error), and hands the outcome and elapsed time
 to a `StageRecorder`. A refused configuration raises
-`_StagingConfigurationRefusedError`, a `PublishPreparationError` subclass, so a
+`StagingConfigurationRefusedError`, a `PublishPreparationError` subclass, so a
 copy failure wrapped as `PublishPreparationError` is not mistaken for a bad
 configuration. `staged_workspace` and `prepare_workspace` take a keyword-only
 `telemetry` argument, a `StagingTelemetry` value object from
@@ -1736,8 +1738,10 @@ must revisit it rather than leave a message that never fires.
 
 When adding a pattern spelling, change `lading.stage_exclude_policy` if the
 spelling must be accepted or rejected, and change `match_stage_exclude` if it
-must match differently. Cover the copy filter and the staging boundary in
-`tests/unit/test_publish_staging_exclusions.py`, the pure policy and the
+must match differently. Cover the copy filter in
+`tests/unit/test_publish_staging_exclusions.py`, and the staging boundary,
+default exclusion and live-publish warning in
+`tests/unit/test_publish_staging_boundary.py`. Cover the pure policy and the
 staging boundary in `tests/unit/test_publish_stage_exclude_validation.py`,
 symbolic-link traversal in `tests/unit/test_publish_stage_exclude_links.py`,
 and inspection failures in

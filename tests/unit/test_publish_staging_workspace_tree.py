@@ -1,6 +1,7 @@
 """Unit tests for copying the workspace tree into staging.
 
-``_copy_workspace_tree`` mirrors the workspace into the build directory. The
+``publish_staging_tree.copy_workspace_tree`` mirrors the workspace into the
+build directory. The
 tests here cover the copy itself, replacement of a stale clone, symlink
 handling, and the two refusals: a filesystem failure that must surface through
 the staging error boundary, and a target nested inside the workspace.
