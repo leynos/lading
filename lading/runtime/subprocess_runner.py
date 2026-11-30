@@ -291,27 +291,34 @@ def _start_stdin_writer(
 
 
 def _kill_remaining_group(
-    process: subprocess.Popen[bytes], context: SubprocessContext
+    process: subprocess.Popen[bytes],
+    context: SubprocessContext,
+    *,
+    reserved: bool,
 ) -> None:
-    """Kill a timed invocation's process group after the child has been reaped.
+    """Kill this invocation's process group, when its ID is still reserved.
 
     This is the escalation of last resort, reached only when a descendant still
     holds a pipe after the bounded drain, or when an interrupt abandons the
-    drain. The safe path handles the normal timeout case: ``terminate_and_reap``
-    signals the group while the leader is still unreaped, so the group ID is
-    provably reserved.
+    drain.
 
-    Here the leader has been reaped by the wait, which frees its PID. The ID can
-    therefore be recycled by an unrelated group of the same user, which no
-    userspace check can rule out: ``killpg`` answers only "does this group
-    exist", never "is it ours". The escalation is kept because leaving a
-    descendant running is the worse outcome for the release, and the two
-    failures that a recycled or vanished group can raise are handled: a
-    vanished group is nothing to do, and a group that now belongs to another
-    user is logged and left alone. The docstring says "best effort" for that
-    reason rather than promising ownership it cannot verify.
+    Parameters
+    ----------
+    process : subprocess.Popen[bytes]
+        Child whose group is signalled.
+    context : SubprocessContext
+        The invocation's execution context.
+    reserved : bool
+        Whether the child is still unreaped, so its process-group ID provably
+        belongs to this invocation. When it has been reaped the ID may already
+        have been recycled, and no userspace call can tell an unrelated group
+        apart from this one, so the escalation is skipped instead of risking a
+        signal to someone else's process.
     """
     if not _isolates_process_group(context):
+        return
+    if not reserved:
+        # The leader is gone and its ID may be recycled; leave it alone.
         return
     try:
         os.killpg(process.pid, signal.SIGKILL)
@@ -394,7 +401,16 @@ def _wait_with_deadline(
     isolates = _isolates_process_group(context)
     if isolates and context.timeout is not None:
         deadline = time.monotonic() + context.timeout
-        if await_group_exit(process, deadline):
+        observed = await_group_exit(process, deadline)
+        if observed is None:
+            # Something else reaped the child, so no group reservation can be
+            # assumed; reap and record the status, without a later signal.
+            process.wait()
+            return _WaitOutcome(
+                exit_code=process.returncode if process.returncode is not None else -1,
+                expired=False,
+            )
+        if observed:
             # Exited, deliberately unreaped: the group ID stays reserved.
             return _WaitOutcome(exit_code=-1, expired=False, reaped=False)
         started = time.monotonic()
@@ -454,17 +470,18 @@ def _drain_stdin_and_wait(
         except BaseException:
             # An interrupt during the drain leaves a timed invocation's group
             # running in its own session, where no terminal signal reaches it.
-            _kill_remaining_group(process, context)
+            _kill_remaining_group(process, context, reserved=not outcome.reaped)
+            if not outcome.reaped:
+                process.wait()
             raise
         # A writer still blocked after its share of the budget means stdin was
         # not delivered, so the invocation did not complete cleanly either.
         if writer is not None and writer.is_alive():
             drained = False
         if not drained:
-            # A descendant still holds a pipe. On POSIX the leader is still
-            # unreaped, so its group ID is reserved and this signal can only
-            # reach a group this invocation owns.
-            _kill_remaining_group(process, context)
+            # A descendant still holds a pipe. The signal is sent only when the
+            # leader is still unreaped, so the group ID is provably reserved.
+            _kill_remaining_group(process, context, reserved=not outcome.reaped)
         if not outcome.reaped:
             # Reap last, after any group signal, so the ID stays reserved.
             process.wait()

@@ -2912,26 +2912,36 @@ unsanitized, and it must not hang.
 When a deadline expires, the production runner terminates the child, escalates
 to a kill after a short grace period, reaps it, and raises
 `CommandTimeoutError`; the deadline also covers the stdin write and the relay
-threads' drain, which share one remaining budget. A timed invocation starts in
-its own process group on POSIX, so the signal also reaches descendants that
-inherited its pipes: SIGTERM goes to the group, and SIGKILL follows the grace
-period even when the immediate child exited first. The child is observed with
+threads' drain, which share one remaining budget. Termination happens _after_
+that deadline, so it cannot itself be bounded by it: the grace is scaled to the
+deadline (`min(TERMINATE_GRACE_SECONDS, max(timeout / 5, 0.1))`), polling and
+reaping add a small scheduler-dependent amount on top, and the error reports
+the measured cleanup as `termination_seconds` alongside the configured
+deadline. A caller that wraps the runner in its own timeout must allow for that
+grace as well as the deadline. A timed invocation starts in its own process
+group on POSIX, so the signal also reaches descendants that inherited its
+pipes: SIGTERM goes to the group, and SIGKILL follows the grace period even
+when the immediate child exited first. The child is observed with
 `waitid(WNOWAIT)` rather than reaped before that final signal, so its group ID
-cannot have been recycled. Because the isolated child no longer receives the
-caller's terminal interrupt, an interrupted wait releases the child and its
-group before the interruption propagates. An untimed invocation keeps the
-default group, so terminal signals reach the child exactly as before. A child
-that exits by itself while a descendant still holds a pipe is reported
-separately as `CommandDrainError`, with the exit status, rather than as a
-deadline expiry. The deadline machinery lives in `lading/runtime/deadline.py`;
-environment normalization and the names-only override log live in
-`lading/runtime/process_env.py`, so the adapter module stays within the
-file-size ceiling. A caller that must sanitize before display passes
-`controls=CaptureControls(echo_stderr=False)`; the captured text is still
-returned. `lading.commands.publish_execution._invoke` forwards the controls.
-The DEBUG record for an invocation lists the _names_ of environment entries
-that differ from the inherited process environment, never their values. The
-cmd-mox runner honours `echo_stderr` and applies `timeout` to a locally
+cannot have been recycled. The same invariant covers a descendant that still
+holds a pipe after a normal exit: the leader stays unreaped until the bounded
+drain finishes, so a drain-time group signal also addresses a reserved ID. When
+the observation itself cannot be made because something else reaped the child,
+no reservation is assumed and no group signal is sent. Because the isolated
+child no longer receives the caller's terminal interrupt, an interrupted wait
+releases the child and its group before the interruption propagates. An untimed
+invocation keeps the default group, so terminal signals reach the child exactly
+as before. A child that exits by itself while a descendant still holds a pipe
+is reported separately as `CommandDrainError`, with the exit status, rather
+than as a deadline expiry. The deadline machinery lives in
+`lading/runtime/deadline.py`; environment normalization and the names-only
+override log live in `lading/runtime/process_env.py`, so the adapter module
+stays within the file-size ceiling. A caller that must sanitize before display
+passes `controls=CaptureControls(echo_stderr=False)`; the captured text is
+still returned. `lading.commands.publish_execution._invoke` forwards the
+controls. The DEBUG record for an invocation lists the _names_ of environment
+entries that differ from the inherited process environment, never their values.
+The cmd-mox runner honours `echo_stderr` and applies `timeout` to a locally
 executed passthrough subprocess; its IPC call is bounded by `CMOX_IPC_TIMEOUT`
 instead.
 

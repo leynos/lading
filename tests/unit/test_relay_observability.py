@@ -252,6 +252,36 @@ def test_buffered_cmd_mox_echo_is_not_limited_by_the_capture_cap(
     )
 
 
+def test_buffered_cmd_mox_echo_respects_each_stream_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each stream's echo flag decides independently, whatever the cap is.
+
+    The capture cap must not leak into the echo decision in either direction:
+    a disabled flag stays silent even when the cap would allow output.
+    """
+    stdout_sink = _Cp1252Sink()
+    stderr_sink = _Cp1252Sink()
+    monkeypatch.setattr(cmd_mox_runner.sys, "stdout", stdout_sink)
+    monkeypatch.setattr(cmd_mox_runner.sys, "stderr", stderr_sink)
+
+    result = cmd_mox_runner._process_cmd_mox_response(
+        SimpleNamespace(env={}, stdout="out\n", stderr="err\n", exit_code=0),
+        streamed=False,
+        controls=CaptureControls(
+            echo_stdout=False, echo_stderr=True, max_capture_chars=0
+        ),
+    )
+
+    assert result == (0, "", ""), "a zero cap retains nothing on either stream"
+    assert stdout_sink.buffer.getvalue() == b"", (
+        "a disabled stdout echo must stay silent even at a zero cap"
+    )
+    assert stderr_sink.buffer.getvalue() == b"err\n", (
+        "an enabled stderr echo must still mirror at a zero cap"
+    )
+
+
 def test_buffered_cmd_mox_output_emits_stream_labelled_events(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,

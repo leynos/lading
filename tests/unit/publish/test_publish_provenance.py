@@ -105,13 +105,23 @@ def test_read_release_version_reports_manifest_problems(
 
 @pytest.mark.parametrize(
     "version",
-    ["01.2.3", "1.2.3-01", "1.2.3-alpha..1", "1.2.3-", "1.2"],
+    [
+        "01.2.3",
+        "1.2.3-01",
+        "1.2.3-alpha..1",
+        "1.2.3-",
+        "1.2",
+        "1\u0662.2.3",
+        "1.2.3-1\u0662",
+    ],
     ids=[
         "leading-zero-core",
         "leading-zero-prerelease",
         "empty-identifier",
         "empty-suffix",
         "short",
+        "non-ascii-core",
+        "non-ascii-prerelease",
     ],
 )
 def test_read_release_version_rejects_versions_semver_forbids(

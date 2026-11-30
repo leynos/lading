@@ -6,7 +6,6 @@ mirrored before it can be sanitized.
 """
 
 import importlib
-import os
 import shlex
 import shutil
 import sys
@@ -240,28 +239,25 @@ def test_relay_drain_shares_one_budget_across_threads() -> None:
 
 _PROC_AVAILABLE = Path("/proc/self/stat").exists()
 
+requires_proc = pytest.mark.skipif(
+    not _PROC_AVAILABLE,
+    reason="a zombie-aware liveness probe needs /proc",
+)
+
 
 def _pid_is_alive(pid: int) -> bool:
     """Return whether ``pid`` names a process that is still running.
 
     ``os.kill(pid, 0)`` also succeeds for a zombie: a process the timeout
-    killed but whose new parent has not reaped it yet. Where ``/proc`` is
-    available its state field distinguishes "stopped running" from "still
-    exists", so the assertion measures termination rather than reaping by a
-    third party. Without ``/proc`` the state cannot be read, and the signal
-    probe is the only evidence available.
+    killed but whose new parent has not reaped it yet. The ``/proc`` state
+    field distinguishes "stopped running" from "still exists", so the
+    assertion measures termination rather than reaping by a third party.
 
     Returns
     -------
     bool
         Whether the process is running rather than merely present.
     """
-    if not _PROC_AVAILABLE:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        return True
     try:
         stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
     except FileNotFoundError, ProcessLookupError:
@@ -288,6 +284,7 @@ _DESCENDANT_CASES = [
 ]
 
 
+@requires_proc
 @pytest.mark.parametrize(("template", "patience", "reason"), _DESCENDANT_CASES)
 def test_timeout_terminates_the_whole_process_group(
     tmp_path: Path, template: str, patience: float, reason: str

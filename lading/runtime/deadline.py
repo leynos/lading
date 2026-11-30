@@ -50,13 +50,11 @@ def _signal_group(process: subprocess.Popen[bytes], sig: int) -> None:
         os.killpg(process.pid, sig)
 
 
-def await_group_exit(process: subprocess.Popen[bytes], deadline: float) -> bool:
+def await_group_exit(process: subprocess.Popen[bytes], deadline: float) -> bool | None:
     """Observe ``process`` until it exits or ``deadline`` passes, unreaped.
 
     ``WNOWAIT`` reports the exit without reaping, which keeps the zombie's
-    process-group ID reserved for a later group signal. ``ChildProcessError``
-    means something else reaped the child first; the observation is over
-    either way.
+    process-group ID reserved for a later group signal.
 
     Parameters
     ----------
@@ -67,8 +65,11 @@ def await_group_exit(process: subprocess.Popen[bytes], deadline: float) -> bool:
 
     Returns
     -------
-    bool
-        Whether the child had exited by ``deadline``.
+    bool | None
+        :data:`True` when the child exited and is still unreaped, so its group
+        ID is reserved; :data:`False` when ``deadline`` passed first; and
+        :data:`None` when the child could not be observed because something
+        else had already reaped it, so no reservation may be assumed.
     """
     while time.monotonic() < deadline:
         try:
@@ -78,7 +79,7 @@ def await_group_exit(process: subprocess.Popen[bytes], deadline: float) -> bool:
                 os.WEXITED | os.WNOWAIT | os.WNOHANG,
             )
         except ChildProcessError:
-            return True
+            return None
         if info is not None:
             return True
         time.sleep(_GROUP_POLL_SECONDS)

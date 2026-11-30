@@ -659,3 +659,24 @@ right about something:
 7. `_pid_is_alive` treated a missing `/proc` as "dead", which would let the
    descendant tests pass vacuously on a platform without it. It falls back to
    the signal probe there.
+
+## Eighteenth round: what "resolved" required
+
+1. The Unicode SemVer cases had not actually landed: the earlier edit's anchor
+   did not match, so the table still listed only ASCII cases. They are in place
+   now, and the probe confirms both are refused.
+2. `_kill_remaining_group` still had three post-reap paths. It now takes a
+   `reserved` flag and sends no signal unless the leader is provably unreaped;
+   `await_group_exit` reports "could not observe" separately, because
+   `ChildProcessError` means another reaper already released the ID; and the
+   interrupt path reaps before re-raising.
+3. The deadline contract is documented where callers read it.
+   `CaptureControls .timeout` and the developers' guide now say the deadline
+   bounds execution, that termination follows it, how the grace is scaled, that
+   polling and reaping add a small amount on top, and that
+   `CommandTimeoutError.termination_seconds` reports the measured cleanup.
+4. The cmd-mox echo tests now cover stderr and a disabled flag at a zero cap,
+   and were verified to fail against the pre-fix ordering before being restored.
+5. The descendant liveness assertions are skipped, with a reason, where
+   `/proc` is unavailable, rather than falling back to a probe that cannot tell
+   a zombie from a live process.

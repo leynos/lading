@@ -24,12 +24,34 @@ class CaptureControls:
         Whether captured stderr is mirrored while it is captured. The text is
         returned to the caller either way.
     timeout : float | None
-        Deadline in seconds for the whole invocation, including waiting for
-        the child and draining its output, or :data:`None` for no deadline.
+        Deadline in seconds for the *execution*: delivering stdin, waiting for
+        the child, and draining its output. :data:`None` waits indefinitely.
+        Termination happens after this deadline, not inside it, and is bounded
+        separately — see the note below.
     max_capture_chars : int | None
         Maximum characters retained per captured stream, or :data:`None` for
         no limit. A chatty child is truncated once the cap is reached; the
         relay still drains the pipe so the child cannot block on it.
+
+    Notes
+    -----
+    When ``timeout`` expires the runner still has to stop the child, and that
+    cleanup cannot be bounded by a deadline that has already passed. The
+    caller therefore waits for the execution deadline **plus** the termination
+    it triggers:
+
+    * the grace between ``SIGTERM`` and ``SIGKILL`` is
+      ``min(TERMINATE_GRACE_SECONDS, max(timeout / 5, 0.1))``, so a short
+      deadline does not acquire a long cleanup;
+    * polling the child and reaping it add a small, scheduler-dependent
+      amount on top of that grace, so the total is bounded but not exact;
+    * :class:`~lading.runtime.command_errors.CommandTimeoutError` reports the
+      measured cleanup as ``termination_seconds`` rather than folding it into
+      the configured deadline.
+
+    A caller sizing an outer timeout must therefore allow for the grace as
+    well as the deadline. Untimed invocations have no termination path and
+    keep their unbounded behaviour.
     """
 
     echo_stdout: bool = True
