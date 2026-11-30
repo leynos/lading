@@ -96,6 +96,48 @@ def test_an_attached_continuation_joins_the_next_word() -> None:
     assert updated == _fence(body), "the text must be byte-identical"
 
 
+def test_a_continuation_does_not_join_a_shell_operator() -> None:
+    """A pending word is flushed before a separator on the next line."""
+    body = "echo text\\\n; cargo add alpha@1.0.0\n"
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is True, "the cargo command after the separator is recognised"
+    assert updated == _fence("echo text\\\n; cargo add alpha@2.0.0\n"), updated
+
+
+def test_a_pending_continued_word_at_end_of_input_is_preserved() -> None:
+    """A final continued word still counts as a positional crate."""
+    body = "cargo install --version 1.0.0 alpha beta\\\n"
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is False, "two positionals make the shared flag ambiguous"
+    assert updated == _fence(body), "the text must be byte-identical"
+
+
+def test_an_option_value_after_a_redirection_is_consumed() -> None:
+    """A redirection between an option and its value is skipped."""
+    body = "cargo install alpha --version 1.0.0 --root >build.log cache@1.0.0\n"
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is True, "the version flag must still be found"
+    assert updated == _fence(
+        "cargo install alpha --version 2.0.0 --root >build.log cache@1.0.0\n"
+    ), updated
+
+
+def test_a_redirection_target_is_not_an_option_value_crate() -> None:
+    """The value after a skipped redirection is the option operand, not a crate."""
+    body = "cargo install beta --root >build.log alpha@1.0.0\n"
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is False, "alpha is the root value, not a target crate"
+    assert updated == _fence(body), "the text must be byte-identical"
+
+
 def test_a_blank_line_after_an_attached_continuation_flushes_the_word() -> None:
     """A pending continued word does not leak into the next command."""
     body = "printf x\\\n\ncargo add alpha@1.0.0\n"

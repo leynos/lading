@@ -147,6 +147,9 @@ exists for this area.
   fence language. The unverified private-coercer suggestion is left unchanged
   because the repository already shares `_string_tuple` across two
   configuration modules.
+- [x] (2026-11-30 09:20Z) Last CLI review: flush a pending word at end of
+  input, keep shell operators separate from continued words, and use the
+  redirection-aware lookup for ordinary value-taking options.
 - [ ] Final gates, reassessment, ready transition, and merge.
 
 ## Surprises & discoveries
@@ -295,6 +298,13 @@ exists for this area.
   `lading/config_publish_preflight.py` already import it, so a rename is an
   unrelated cross-module refactor. Date/Author: 2026-11-30, final CLI review
   response.
+- D15. Decision: flush a pending continued word at end of input, do not join a
+  control or redirection operator to that word, and use the redirection-aware
+  value lookup for ordinary value-taking options. Rationale: the last CLI
+  review showed the pending word could be lost, an operator could be absorbed
+  into a word that then hid a command separator, and a redirection could be
+  consumed as an option value, exposing the real operand as an editable crate.
+  Date/Author: 2026-11-30, last CLI review response.
 
 ## Outcomes & retrospective
 

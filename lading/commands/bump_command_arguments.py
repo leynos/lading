@@ -20,6 +20,8 @@ from lading.commands.bump_command_tokens import (
 __all__ = ["Positional", "scan_arguments"]
 
 _VERSION_OPTIONS: typ.Final[frozenset[str]] = frozenset({"--vers", "--version"})
+_VALUE_OPTION_STEP: typ.Final[int] = 2
+_FLAG_STEP: typ.Final[int] = 1
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -91,8 +93,11 @@ def scan_arguments(
             version_token, index = _version_option(tokens, index)
             continue
         step = _option_step(text, options)
-        if step is not None:
-            index += step
+        if step == _VALUE_OPTION_STEP:
+            index = _next_argument_index(tokens, index + 1) + 1
+            continue
+        if step == _FLAG_STEP:
+            index += 1
             continue
         positionals.append(_parse_positional(token))
         index += 1
@@ -176,8 +181,8 @@ def _redirection_span(tokens: cabc.Sequence[ShellToken], index: int) -> int:
 def _option_step(text: str, options: frozenset[str]) -> int | None:
     """Return how many tokens an option consumes, or ``None`` for a positional."""
     if text in options:
-        return 2
-    return 1 if _is_attached_or_flag(text) else None
+        return _VALUE_OPTION_STEP
+    return _FLAG_STEP if _is_attached_or_flag(text) else None
 
 
 def _is_attached_or_flag(text: str) -> bool:

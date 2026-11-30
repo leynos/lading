@@ -528,7 +528,9 @@ lading bump <new_version> [--dry-run] [--diff]
   file-descriptor prefix adjacent to a redirection, such as `2>`, is consumed
   with the redirection. A word ending in a continuation backslash is joined
   with the next line's first word into one non-editable token, and a blank line
-  after a continuation ends the logical command.
+  after a continuation ends the logical command. A control or redirection
+  operator on the next line is not joined to the pending word, and a pending
+  word at end of input is still counted as a positional.
 - Rewrites are span edits applied from the last span to the first. A positional
   `<crate>@<version>` is rewritten when the crate is an exact, non-excluded
   target. A `--version` or `--vers` value is rewritten only when the command
