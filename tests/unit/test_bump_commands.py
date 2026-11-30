@@ -77,6 +77,11 @@ def _rewrite(
             id="quoted-flag-value",
         ),
         pytest.param(
+            "cargo install alpha '--version' 1.0.0\n",
+            "cargo install alpha '--version' 2.0.0\n",
+            id="quoted-flag-name",
+        ),
+        pytest.param(
             "cargo add beta@1.0.0 alpha@1.0.0\n",
             "cargo add beta@1.0.0 alpha@2.0.0\n",
             id="mixed-positionals",
@@ -117,6 +122,14 @@ def test_rewrite_recognised_command_forms(body: str, expected: str) -> None:
         pytest.param("cargo-binstall alpha@1.0.0\n", id="standalone-executable"),
         pytest.param('cargo add al"pha@1.0.0"\n', id="embedded-quote"),
         pytest.param("cargo add alpha@1.0.0\\\n", id="escaped-token"),
+        pytest.param(
+            "cargo install alpha --version '${VERSION:-1.0.0}'\n",
+            id="shell-parameter-expansion",
+        ),
+        pytest.param(
+            "cargo add 'alpha@${VERSION:-1.0.0}'\n",
+            id="attached-shell-expansion",
+        ),
     ],
 )
 def test_unrecognised_or_unsafe_commands_are_unchanged(body: str) -> None:
@@ -209,6 +222,16 @@ def test_a_comment_is_not_a_command() -> None:
     assert updated == _fence(
         "# cargo add alpha@1.0.0\ncargo add alpha@2.0.0 # was 0.9.0\n"
     ), updated
+
+
+def test_an_apostrophe_in_a_comment_does_not_swallow_the_next_command() -> None:
+    """A comment ends at the physical line even when it contains an apostrophe."""
+    body = "# user's note\ncargo add alpha@1.0.0\n"
+
+    updated, changed = _rewrite(_fence(body))
+
+    assert changed is True, "the command after the comment must be rewritten"
+    assert updated == _fence("# user's note\ncargo add alpha@2.0.0\n"), updated
 
 
 def test_tokens_after_the_option_terminator_are_unchanged() -> None:

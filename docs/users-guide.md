@@ -640,13 +640,14 @@ continuations intact. Two version forms are rewritten:
 - `--version <version>` or `--vers <version>` when the command has exactly one
   positional crate, that crate is a target, and it has no attached `@version`.
 
-A value is skipped when it contains no digit, a comma, or whitespace, so
-`latest`, `*`, and compound ranges such as `>=1, <2` stay unchanged. A
-requirement operator such as `^`, `~`, or `=` is preserved. The pass does not
-recognize `--version=<version>`, the standalone `cargo-binstall` executable,
-environment-variable prefixes such as `CARGO_TERM_COLOR=always cargo add`, or
-`sudo`; those commands keep their versions. Dry-run reporting and the
-`(documentation)` suffix are the same as for TOML fences.
+A value is skipped when it contains no digit, a comma, whitespace, or shell
+expansion syntax, so `latest`, `*`, compound ranges such as `>=1, <2`, and
+`${VERSION:-1.0.0}` stay unchanged. A requirement operator such as `^`, `~`, or
+`=` is preserved. The pass does not recognize `--version=<version>`, the
+standalone `cargo-binstall` executable, environment-variable prefixes such as
+`CARGO_TERM_COLOR=always cargo add`, or `sudo`; those commands keep their
+versions. Dry-run reporting and the `(documentation)` suffix are the same as
+for TOML fences.
 
 #### Confinement preflight
 

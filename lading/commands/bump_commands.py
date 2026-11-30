@@ -39,6 +39,7 @@ __all__ = ["rewrite_markdown_command_fences"]
 
 _SUBCOMMANDS: typ.Final[frozenset[str]] = frozenset({"add", "binstall", "install"})
 _VERSION_OPTIONS: typ.Final[frozenset[str]] = frozenset({"--vers", "--version"})
+_SHELL_EXPANSION_CHARACTERS: typ.Final[frozenset[str]] = frozenset("${}`")
 
 # Options that consume the following token. Cargo's help is the source for each
 # set. ``--version`` and ``--vers`` are handled separately because their value
@@ -301,7 +302,7 @@ def _scan_arguments(
     index = 0
     while index < len(tokens):
         token = tokens[index]
-        text = token.text
+        text = token.value if token.is_editable else token.text
         if text == "--":
             break
         if text in _VERSION_OPTIONS:
@@ -384,6 +385,7 @@ def _is_rewritable(version: str) -> bool:
         any(character.isdigit() for character in version)
         and "," not in version
         and not any(character.isspace() for character in version)
+        and not any(character in _SHELL_EXPANSION_CHARACTERS for character in version)
     )
 
 

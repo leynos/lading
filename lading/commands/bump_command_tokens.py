@@ -71,6 +71,11 @@ def tokenize_shell(content: str) -> list[ShellToken]:
         if character.isspace():
             index += 1
             continue
+        if character == "#":
+            end = _scan_comment(content, index)
+            tokens.append(_comment_token(content, index, end))
+            index = end
+            continue
         operator = _operator_at(content, index)
         if operator is not None:
             end = index + len(operator)
@@ -107,6 +112,28 @@ def logical_commands(
         for line in _logical_lines(content, tokens)
         for command in _separator_groups(line)
     ]
+
+
+def _scan_comment(content: str, start: int) -> int:
+    """Return the offset of the line break ending the comment, or the end."""
+    index = start
+    while index < len(content) and content[index] not in "\r\n":
+        index += 1
+    return index
+
+
+def _comment_token(content: str, start: int, end: int) -> ShellToken:
+    """Return a non-editable token for a shell comment."""
+    text = content[start:end]
+    return ShellToken(
+        text=text,
+        value=text,
+        start=start,
+        end=end,
+        value_start=start,
+        value_end=end,
+        is_editable=False,
+    )
 
 
 def _operator_at(content: str, index: int) -> str | None:
