@@ -39,7 +39,7 @@ from lading.commands.bump_toml_dependencies import compose_requirement
 __all__ = ["rewrite_markdown_command_fences"]
 
 _SUBCOMMANDS: typ.Final[frozenset[str]] = frozenset({"add", "binstall", "install"})
-_UNSAFE_VERSION_CHARACTERS: typ.Final[frozenset[str]] = frozenset("${}`")
+_UNSAFE_VERSION_CHARACTERS: typ.Final[frozenset[str]] = frozenset("${}`()")
 _REDIRECTION_CHARACTERS: typ.Final[frozenset[str]] = frozenset("<>")
 
 

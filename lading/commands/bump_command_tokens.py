@@ -286,13 +286,19 @@ def _logical_lines(
     state = _LineState()
     previous_end = 0
     for token in tokens:
-        breaks = _line_break_count(content, previous_end, token.start)
+        gap_start = previous_end
+        breaks = _line_break_count(content, gap_start, token.start)
         previous_end = token.end
         if breaks:
             current = _begin_line(state, lines, current, breaks)
-        if state.joined_prefix is not None:
-            token = _joined_token(token, state.joined_prefix, state.joined_start)
-            state.joined_prefix = None
+        prefix = state.joined_prefix
+        state.joined_prefix = None
+        if prefix is not None and _fragments_are_adjacent(
+            content, gap_start, token.start
+        ):
+            token = _joined_token(token, prefix, state.joined_start)
+        elif prefix is not None:
+            current.append(_plain_token(prefix, state.joined_start))
         if _consume_line_token(token, state):
             continue
         current.append(token)
@@ -308,9 +314,13 @@ def _begin_line(
 ) -> list[ShellToken]:
     """Close the previous logical line unless one break was continued."""
     joined = state.continued and breaks == 1
-    if not joined and current:
-        lines.append(current)
-        current = []
+    if not joined:
+        if state.joined_prefix is not None:
+            current.append(_plain_token(state.joined_prefix, state.joined_start))
+        if current:
+            lines.append(current)
+            current = []
+        state.joined_prefix = None
     state.continued = False
     state.in_comment = False
     return current
@@ -347,6 +357,12 @@ def _joined_token(token: ShellToken, prefix: str, start: int) -> ShellToken:
 def _line_break_count(content: str, start: int, end: int) -> int:
     """Return the number of physical line breaks in ``content[start:end]``."""
     return len(_LINE_BREAK.findall(content[start:end]))
+
+
+def _fragments_are_adjacent(content: str, start: int, end: int) -> bool:
+    """Return whether the continued fragments have no whitespace between them."""
+    after_break = _LINE_BREAK.split(content[start:end])[-1]
+    return not after_break
 
 
 def _separator_groups(tokens: cabc.Sequence[ShellToken]) -> list[list[ShellToken]]:

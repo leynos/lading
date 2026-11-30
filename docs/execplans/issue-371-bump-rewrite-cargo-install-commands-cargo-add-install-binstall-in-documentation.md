@@ -139,6 +139,10 @@ exists for this area.
 - [x] (2026-11-30 07:30Z) Second CLI review: escaped option names, the binstall
   `--target` alias, descriptor prefixes, joined continuation words, multiple
   line breaks after a continuation, and deduplicated trailing-blank-line tests.
+- [x] (2026-11-30 08:00Z) Third CLI review: flush the pending continued word,
+  skip redirections when reading option values, respect whitespace after a
+  continuation, reject grouping parentheses, and split the shell tests into
+  `test_bump_command_shell.py`.
 - [ ] Final gates, reassessment, ready transition, and merge.
 
 ## Surprises & discoveries
@@ -268,6 +272,14 @@ exists for this area.
   revision, or a crate name. The changes stay within the conservative model:
   joined words are non-editable, and ambiguous forms skip the rewrite.
   Date/Author: 2026-11-30, second CLI review response.
+- D13. Decision: flush a pending continued word when the logical command ends,
+  skip redirections while looking for an option value, respect whitespace after
+  a continued line, and reject version spans containing grouping parentheses.
+  Rationale: the third CLI review showed each form could otherwise lose a
+  pending word, read `>` as a version, join separate words, or delete a closing
+  parenthesis. The shell tests moved to `test_bump_command_shell.py` to keep
+  both test modules under 400 lines. Date/Author: 2026-11-30, third CLI review
+  response.
 
 ## Outcomes & retrospective
 

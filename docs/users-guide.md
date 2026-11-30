@@ -648,17 +648,17 @@ but are never rewritten themselves. Redirection operators and their operands
 are excluded from crate classification.
 
 A value is skipped when it contains no digit, a comma, whitespace, shell
-expansion syntax, or a redirection inside one quoted token, so `latest`, `*`,
-compound ranges such as `>=1, <2`, `${VERSION:-1.0.0}`, and
-`'alpha@1.0.0<install.log'` stay unchanged. An unquoted `<` or `>` is read as
-shell redirection, so a comparator requirement such as `>=1` must be quoted as
-`'>=1'` to be rewritten. A requirement operator such as `^`, `~`, or `=` is
-preserved. The pass does not recognize `--version=<version>`, the standalone
-`cargo-binstall` executable, environment-variable prefixes such as
-`CARGO_TERM_COLOR=always cargo add`, or `sudo`; those commands keep their
-versions. Changed fences keep their original blank lines before the closing
-fence. Dry-run reporting and the `(documentation)` suffix are the same as for
-TOML fences.
+expansion syntax, grouping parentheses, or a redirection inside one quoted
+token, so `latest`, `*`, compound ranges such as `>=1, <2`,
+`${VERSION:-1.0.0}`, and `'alpha@1.0.0<install.log'` stay unchanged. An unquoted
+`<` or `>` is read as shell redirection, so a comparator requirement such as
+`>=1` must be quoted as `'>=1'` to be rewritten. A requirement operator such as
+`^`, `~`, or `=` is preserved. The pass does not recognize
+`--version=<version>`, the standalone `cargo-binstall` executable,
+environment-variable prefixes such as `CARGO_TERM_COLOR=always cargo add`, or
+`sudo`; those commands keep their versions. Changed fences keep their original
+blank lines before the closing fence. Dry-run reporting and the
+`(documentation)` suffix are the same as for TOML fences.
 
 #### Confinement preflight
 

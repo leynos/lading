@@ -75,11 +75,9 @@ def scan_arguments(
     while index < len(tokens):
         token = tokens[index]
         text = _argument_text(token)
-        if _is_descriptor_redirection(tokens, index):
-            index += 3
-            continue
-        if text in REDIRECTION_OPERATORS:
-            index += 2
+        skip = _redirection_span(tokens, index)
+        if skip:
+            index += skip
             continue
         if after_terminator:
             positionals.append(_parse_positional(token, is_eligible=False))
@@ -149,8 +147,30 @@ def _version_option(
     tokens: cabc.Sequence[ShellToken], index: int
 ) -> tuple[ShellToken | None, int]:
     """Return a version value after ``index`` and the next argument index."""
-    value = tokens[index + 1] if index + 1 < len(tokens) else None
-    return value, index + 2
+    value_index = _next_argument_index(tokens, index + 1)
+    value = tokens[value_index] if value_index < len(tokens) else None
+    return value, value_index + 1
+
+
+def _next_argument_index(tokens: cabc.Sequence[ShellToken], start: int) -> int:
+    """Return the next token index that is not part of a redirection."""
+    index = start
+    while index < len(tokens):
+        skip = _redirection_span(tokens, index)
+        if skip:
+            index += skip
+            continue
+        return index
+    return len(tokens)
+
+
+def _redirection_span(tokens: cabc.Sequence[ShellToken], index: int) -> int:
+    """Return how many tokens a redirection at ``index`` consumes."""
+    if _is_descriptor_redirection(tokens, index):
+        return 3
+    if _argument_text(tokens[index]) in REDIRECTION_OPERATORS:
+        return 2
+    return 0
 
 
 def _option_step(text: str, options: frozenset[str]) -> int | None:

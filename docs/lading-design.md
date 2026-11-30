@@ -535,13 +535,15 @@ lading bump <new_version> [--dry-run] [--diff]
   attached `@version`. Values are composed with
   `bump_toml_dependencies.compose_requirement`, which preserves an operator
   prefix such as `^`, `~`, or `=`. Values with no digit, a comma, whitespace,
-  shell expansion syntax, or a redirection after the first digit are skipped so
-  an edit cannot remove text outside the version. An unquoted comparator such as
-  `>=1` is tokenized as redirection and is left unchanged; the comparator must
-  be quoted in the documented command. `--version=<version>`, the standalone
-  `cargo-binstall` executable, environment-variable prefixes, and `sudo` are
-  not recognized. A changed fence keeps the original blank lines before its
-  closing fence, with the container prefix on each restored line.
+  shell expansion syntax, grouping parentheses, or a redirection after the
+  first digit are skipped so an edit cannot remove text outside the version. An
+  unquoted comparator such as `>=1` is tokenized as redirection and is left
+  unchanged; the comparator must be quoted in the documented command. A version
+  span containing `(` or `)` is skipped, preserving the syntax of a command
+  inside a shell group. `--version=<version>`, the standalone `cargo-binstall`
+  executable, environment-variable prefixes, and `sudo` are not recognized. A
+  changed fence keeps the original blank lines before its closing fence, with
+  the container prefix on each restored line.
 - The command pass reports a semantic change flag rather than comparing text,
   and returns the original content object when there is no edit. The
   documentation stage ORs that flag with the TOML flag, so a file is proposed,

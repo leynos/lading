@@ -1,22 +1,4 @@
 # serializer version: 1
-# name: test_a_trailing_blank_line_survives_a_command_rewrite
-  '''
-  ```console
-  cargo add alpha@2.0.0
-  
-  ```
-  
-  '''
-# ---
-# name: test_binstall_value_options_are_not_crate_specifications
-  '''
-  ```console
-  cargo binstall alpha --version 2.0.0 --features default
-  cargo binstall beta --git URL --rev alpha@1.0.0
-  ```
-  
-  '''
-# ---
 # name: test_the_whole_document_is_preserved_except_command_versions
   '''
   # Install
