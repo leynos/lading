@@ -19,7 +19,6 @@ from lading.workspace._coercion import (
     _expect_mapping,
     _expect_sequence,
     _expect_string,
-    _is_non_empty_sequence,
 )
 from lading.workspace.models import (
     ALLOWED_DEP_KINDS,
@@ -30,6 +29,7 @@ from lading.workspace.models import (
     WorkspaceIndex,
     WorkspaceModelError,
 )
+from lading.workspace.publish_setting import coerce_publish_setting
 
 
 def load_workspace(
@@ -167,7 +167,7 @@ def _build_crate(
         package.get("manifest_path"), f"package {package_id!r} manifest_path"
     )
     dependencies = _build_dependencies(package, workspace_index)
-    publish = _coerce_publish_setting(package.get("publish"), package_id)
+    publish_setting = coerce_publish_setting(package.get("publish"), package_id)
     readme_is_workspace = _manifest_uses_workspace_readme(manifest_path)
     root_path = manifest_path.parent
     return WorkspaceCrate(
@@ -175,9 +175,10 @@ def _build_crate(
         version=version,
         manifest_path=manifest_path,
         root_path=root_path,
-        publish=publish,
+        publish=publish_setting.publish,
         readme_is_workspace=readme_is_workspace,
         dependencies=dependencies,
+        publish_registries=publish_setting.registries,
     )
 
 
@@ -366,23 +367,6 @@ def _normalize_manifest_path(value: object, field_name: str) -> Path:
         raise WorkspaceModelError(message)
     path_value = Path(value).expanduser()
     return path_value.resolve(strict=False)
-
-
-def _coerce_publish_setting(value: object, package_id: str) -> bool:
-    """Return whether publishing is allowed: ``false`` or an empty list disable it."""
-    match value:
-        case None:
-            return True
-        case bool():
-            return value
-        case str() | bytes() | bytearray():
-            pass
-        case cabc.Sequence():
-            return _is_non_empty_sequence(value)
-    message = (
-        f"publish setting for package {package_id!r} must be false, a list, or null"
-    )
-    raise WorkspaceModelError(message)
 
 
 def _extract_readme_workspace_flag(package_table: object) -> bool:

@@ -753,6 +753,67 @@ crate fails, crates already uploaded to crates.io are not rolled back. Reruns
 skip versions that are already present on crates.io and continue with the
 remaining crates.
 
+#### Registry credentials for a live publish
+
+A live publish needs a registry token before its first `cargo publish`. Lading
+checks that a token can be resolved before it runs the pre-flight, so a
+misconfigured `CARGO_HOME` fails immediately instead of after the build,
+staging, and packaging work. Lading first selects the credential provider Cargo
+would use: a registry-specific `credential-provider` replaces
+`registry.global-credential-providers`, and otherwise that global list is tried
+from its end, with environment entries appended after the file-configured
+entries. When the selected provider is `cargo:token`, the token sources are
+checked in Cargo's order: `CARGO_REGISTRY_TOKEN` (or
+`CARGO_REGISTRIES_<NAME>_TOKEN`), then `$CARGO_HOME/credentials.toml` (or the
+legacy `credentials`), then Cargo configuration files. When no token is
+resolvable, the command exits with code 1 and names every source it checked and
+the effective `CARGO_HOME`:
+
+<!-- tested-example: users-guide-example-36 -->
+
+```plaintext
+No Cargo registry credentials are available for: crates-io.
+
+Registry crates-io:
+  - environment variable CARGO_REGISTRY_TOKEN: absent
+  - credentials file /cache/cargo/credentials.toml: absent
+  - Cargo configuration files: absent
+  Effective CARGO_HOME: /cache/cargo
+  To authenticate, run `cargo login --registry crates-io`, set CARGO_REGISTRY_TOKEN, or add a token to /cache/cargo/credentials.toml.
+```
+
+A live publish that finds a token logs the source and never the token value:
+
+<!-- tested-example: users-guide-example-37 -->
+
+```plaintext
+INFO: Registry credentials for crates-io: found in credentials file /cache/cargo/credentials.toml (CARGO_HOME: /cache/cargo)
+```
+
+A configured credential provider other than `cargo:token` may supply the token
+without a plaintext file entry. Lading does not run an arbitrary provider
+during the check; it logs that Cargo will invoke the provider by name and
+continues. Both the string and array spellings of `credential-provider` and
+`credential-alias` are understood, and a provider's arguments are never
+retained or logged. If a `cargo publish` still reports `no token found`, the
+error appends a hint naming the `CARGO_HOME` Cargo used, resolved against the
+staged crate directory, and the `cargo login`/`CARGO_REGISTRY_TOKEN`
+remediation.
+
+Configuration discovery follows Cargo's upward search for each publishable
+crate, so a member-level `.cargo` file takes precedence over the workspace
+root's, and the staging parent is read at lower precedence than the staged
+workspace. Configuration that `publish.stage_exclude` omits from the staged
+copy is ignored, because Cargo will not read it either. Set `CARGO_HOME` to an
+absolute path when it is not the default `~/.cargo`: Cargo resolves a relative
+`CARGO_HOME` against each command's working directory, so a relative value can
+mean one directory to lading's pre-flight check and another to the staged
+publish. Lading warns, records the result as indeterminate, and continues
+rather than failing a publish whose staged home may hold the token.
+
+Dry runs do not check credentials and record no `publish.credentials.check`
+metric.
+
 Each `cargo package` and `cargo publish` invocation streams its own output (the
 `Compiling` lines from a verify build appear as cargo emits them) and reports
 its position in the publish order and its elapsed time when it succeeds, so an
@@ -1399,6 +1460,19 @@ sibling workspace dependency is downgraded to a warning because
 
 - `subcommand` — the Cargo subcommand that failed (`package` or `publish`).
 - `missing_crate` — the name of the workspace dependency absent from the index.
+
+#### `publish.credentials.check`
+
+Incremented once per registry checked before a live publish's pre-flight, or
+once with `outcome="not-applicable"` when the workspace has no publishable
+crate. Dry runs record nothing. Labels are closed enumerations, so registry
+names, paths, provider names, and token values never become labels:
+
+- `outcome` — `found`, `missing`, `indeterminate`, `provider-deferred`, or
+  `not-applicable`.
+- `source` — `environment`, `credentials-file`, `configuration`, `provider`,
+  or `none`. It names the source that supplied the token, or the source that
+  made the result indeterminate.
 
 ### `[preflight]`
 

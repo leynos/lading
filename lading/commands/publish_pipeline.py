@@ -16,9 +16,11 @@ from lading.commands.cargo_output_adapter import (
     CargoAlreadyPublishedFailure,
     CargoIndexLookupFailure,
     CargoSubprocessResult,
+    is_missing_registry_token_failure,
     parse_already_published_failure,
     parse_index_lookup_failure,
 )
+from lading.commands.publish_credential_report import format_missing_token_hint
 from lading.commands.publish_errors import PublishError, PublishPreflightError
 from lading.commands.publish_execution import (
     _CargoInvocation,
@@ -217,7 +219,7 @@ def _publish_crate(
     )
     if state.sccache is not None:
         state.sccache.record(crate.name, "publish", result.elapsed_seconds)
-    _handle_publish_result(crate, result, state=state)
+    _handle_publish_result(crate, result, state=state, crate_root=crate_root)
 
 
 def _handle_publish_result(
@@ -225,6 +227,7 @@ def _handle_publish_result(
     result: _TimedCargoResult,
     *,
     state: _PublicationPipelineState,
+    crate_root: Path,
 ) -> None:
     """Handle a completed ``cargo publish`` invocation."""
     plan = state.plan
@@ -270,6 +273,8 @@ def _handle_publish_result(
     message = _format_cargo_failure_message(
         "publish", crate.name, exit_code, (stdout, stderr)
     )
+    if options.live and is_missing_registry_token_failure(cargo_result):
+        message = f"{message}\n\n{format_missing_token_hint(crate_root)}"
     LOGGER.error(message)
     raise PublishError(message)
 

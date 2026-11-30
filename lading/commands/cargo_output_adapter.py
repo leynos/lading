@@ -68,6 +68,10 @@ _ALREADY_PUBLISHED_MARKERS: tuple[str, ...] = (
 )
 _CARGO_REGISTRY_ERROR_CODE = 101
 
+# Cargo's credential-provider failure when no provider could supply a token.
+# The runner pins the C locale, so this diagnostic is not localized.
+_MISSING_CREDENTIAL_MARKER = "no token found"
+
 # Capture the dependency crate name from cargo's index-lookup error, e.g.
 #   failed to select a version for the requirement `inner_crate = "^0.8.0"`
 _INDEX_MISSING_VERSION_NAME_PATTERN = re.compile(
@@ -272,6 +276,46 @@ def parse_already_published_failure(
         stdout=result.stdout,
         stderr=result.stderr,
     )
+
+
+def is_missing_registry_token_failure(result: CargoSubprocessResult) -> bool:
+    """Return whether Cargo reported that no registry token was found.
+
+    ``cargo publish`` exits with the registry error code and prints
+    ``no token found, please run `cargo login``` when every credential
+    provider declined. The publish pipeline appends a remediation hint only
+    for this diagnostic, so the predicate matches the raw process streams
+    rather than a formatted message.
+
+    Parameters
+    ----------
+    result : CargoSubprocessResult
+        Completed Cargo invocation to classify.
+
+    Returns
+    -------
+    bool
+        :data:`True` when the invocation failed and either raw stream contains
+        Cargo's missing-token diagnostic, ignoring case.
+
+    Examples
+    --------
+    >>> result = CargoSubprocessResult(
+    ...     exit_code=101,
+    ...     stdout="",
+    ...     stderr="error: no token found, please run `cargo login`",
+    ... )
+    >>> is_missing_registry_token_failure(result)
+    True
+    >>> is_missing_registry_token_failure(
+    ...     CargoSubprocessResult(exit_code=0, stdout="", stderr="no token found")
+    ... )
+    False
+    """
+    if result.exit_code == 0:
+        return False
+    haystack = f"{result.stdout}\n{result.stderr}".lower()
+    return _MISSING_CREDENTIAL_MARKER in haystack
 
 
 def _output_matches_index_markers(haystack: str) -> bool:

@@ -230,9 +230,65 @@ graph TD
     M --> M1["detect_wrapper, query_snapshot, parse_counters"]
     B --> N["Module: lading.commands.publish_preflight (publish_preflight.py)"]
     N --> O["Run pre-flight checks before publication dispatch"]
+    B --> Q["Module: lading.commands.publish_credentials (publish_credentials.py)"]
+    Q --> Q1["Live only: resolve registry credentials before the pre-flight"]
+    Q --> Q4["Module: lading.commands.publish_credential_checks (publish_credential_checks.py)"]
+    Q --> Q2["Module: lading.commands.publish_cargo_config (publish_cargo_config.py)"]
+    Q2 --> Q3["Module: lading.commands.publish_cargo_files (publish_cargo_files.py)"]
+    Q3 --> Q5["Discover Cargo configuration and credentials without retaining tokens"]
 ```
 
 _Figure 1: Publish data flow from planning and staging through Cargo execution._
+
+#### Live publish credential resolution
+
+A live publish fails on its first `cargo publish` when Cargo cannot resolve a
+registry token. Because the pre-flight, staging, and first package have already
+run by then, `publish.run` resolves credentials before `_run_preflight_checks`
+when `options.live` is true, and fails with `PublishCredentialsError` when no
+source can supply a token. The check is not part of the pre-flight skip
+decision: `--skip-preflight` suppresses repeated builds, not the proof that
+publication can authenticate.
+
+`publish_credentials` is the public query and orchestration layer. It derives
+the target registries from the workspace graph: a crate whose `package.publish`
+names exactly one registry targets that registry, and every other publishable,
+non-excluded crate targets the default. Without a caller-supplied graph it
+checks the default registry and records that per-crate restrictions were not
+inspected. It returns a frozen report and never raises from the query path;
+`ensure_publish_credentials` applies logging, the `publish.credentials.check`
+metric, and the failure.
+
+`publish_cargo_files` is the reading layer. It resolves the effective
+`CARGO_HOME`, discovers `.cargo/config` and its `.toml` spelling for each
+publishable crate from that crate's directory upwards (with the staging parent
+below the staged workspace) and from the Cargo home, and reads the credentials
+file with the same legacy preference. Only registry defaults, provider
+settings, token presence, and credential aliases survive parsing; token values
+are discarded. `publish_cargo_config` merges those layers and reproduces
+Cargo's documented precedence: environment over files, deeper directories over
+ancestors, and the Cargo home lowest. `publish_credential_checks` applies one
+crate's configuration to its target registry, and `publish_credential_model`
+holds the frozen result types; `publish_credentials` merges per-crate results
+per registry, with a definitive absence outranking every other outcome.
+`publish_credential_report` owns the log lines, metric emission, and failure
+text.
+
+Each registry resolves to one of five outcomes. `found` records the winning
+source. `missing` is definitive and fails the run. `indeterminate` means an
+unreadable or malformed file could still hold a token; it warns and continues.
+`provider-deferred` means a configured provider other than `cargo:token` has
+higher precedence, or a later provider could still supply a token; lading logs
+the provider identifier and leaves invocation to Cargo. `not-applicable` marks
+a workspace with no publishable crate.
+
+A `cargo publish` that still reports `no token found` reaches
+`publish_pipeline._handle_publish_result`, which appends a hint naming the
+`CARGO_HOME` Cargo used, resolved against the staged crate directory, and the
+`cargo login`/`CARGO_REGISTRY_TOKEN` remediation. The reader's discovery base
+differs from Cargo's staged working directory; that staging-parent limitation
+and the relative-`CARGO_HOME` handling are recorded in
+[ADR-013](adrs/adr-0013-check-live-publish-registry-credentials.md).
 
 ### 2.3. Workspace Discovery and Model
 

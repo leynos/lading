@@ -1,0 +1,198 @@
+"""Tests for Cargo credential-provider selection in the publish check."""
+
+from pathlib import Path
+
+import pytest
+
+from lading.commands.publish_credentials import (
+    CredentialCheckOutcome,
+    CredentialSourceKind,
+    CredentialSourceState,
+)
+
+from .credential_test_helpers import (
+    CheckSetup,
+    run_check,
+    single_check,
+    source_states,
+)
+
+
+def test_registry_specific_provider_replaces_the_global_list(tmp_path: Path) -> None:
+    """A per-registry provider is the only provider Cargo considers."""
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registry]\n"
+                'global-credential-providers = ["cargo:token"]\n'
+                'credential-provider = "cargo:libsecret"\n'
+            )
+        ),
+    )
+
+    check = single_check(report)
+
+    assert (check.outcome, check.source) == (
+        CredentialCheckOutcome.PROVIDER_DEFERRED,
+        CredentialSourceKind.PROVIDER,
+    ), "a registry-specific provider must defer the check"
+    assert "credential provider cargo:libsecret" in source_states(check), (
+        "the deferred provider must be named by its identifier"
+    )
+
+
+def test_array_form_registry_provider_is_deferred(tmp_path: Path) -> None:
+    """Cargo's array spelling of credential-provider is retained."""
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registry]\n"
+                'credential-provider = ["cargo:libsecret", "--account", "example"]\n'
+            )
+        ),
+    )
+
+    check = single_check(report)
+
+    assert check.outcome is CredentialCheckOutcome.PROVIDER_DEFERRED, (
+        "an array-form provider must defer the check"
+    )
+    identifiers = source_states(check)
+    assert "credential provider cargo:libsecret" in identifiers, (
+        "the array-form provider must be named by its path"
+    )
+    assert all("--account" not in identifier for identifier in identifiers), (
+        "provider arguments must never be retained"
+    )
+
+
+def test_global_providers_are_considered_from_the_end(tmp_path: Path) -> None:
+    """The last global provider has the highest precedence."""
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registry]\n"
+                'global-credential-providers = ["cargo:token", "cargo:libsecret"]\n'
+            )
+        ),
+    )
+
+    check = single_check(report)
+
+    assert check.outcome is CredentialCheckOutcome.PROVIDER_DEFERRED, (
+        "the last global provider must be tried first"
+    )
+    assert set(source_states(check)) == {"credential provider cargo:libsecret"}, (
+        "the last configured provider must be tried first, without token checks"
+    )
+
+
+def test_provider_after_cargo_token_is_deferred(tmp_path: Path) -> None:
+    """A later non-token provider may still supply credentials, so deferral wins."""
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registry]\n"
+                'global-credential-providers = ["cargo:libsecret", "cargo:token"]\n'
+            )
+        ),
+    )
+
+    check = single_check(report)
+    states = source_states(check)
+
+    assert (check.outcome, check.source) == (
+        CredentialCheckOutcome.PROVIDER_DEFERRED,
+        CredentialSourceKind.PROVIDER,
+    ), "a fallback provider after cargo:token must defer the check"
+    assert states["environment variable CARGO_REGISTRY_TOKEN"] is (
+        CredentialSourceState.ABSENT
+    ), "the token environment variable must be reported absent before the fallback"
+    assert states["credential provider cargo:libsecret"] is (
+        CredentialSourceState.CONFIGURED
+    ), "the fallback provider must be reported configured"
+
+
+def test_environment_provider_list_is_appended_to_the_file_list(
+    tmp_path: Path,
+) -> None:
+    """Cargo keeps file providers as fallbacks after the environment entries."""
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=('[registry]\nglobal-credential-providers = ["cargo:libsecret"]\n'),
+            environ={"CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS": "cargo:token"},
+        ),
+    )
+
+    check = single_check(report)
+
+    assert check.outcome is CredentialCheckOutcome.PROVIDER_DEFERRED, (
+        "the file-configured provider must remain a fallback"
+    )
+    assert "credential provider cargo:libsecret" in source_states(check), (
+        "the retained file provider must be named"
+    )
+
+
+@pytest.mark.parametrize(
+    "alias_value",
+    [
+        pytest.param('"cargo:token"', id="string"),
+        pytest.param('["cargo:token"]', id="array"),
+    ],
+)
+def test_credential_alias_resolves_to_the_token_provider(
+    tmp_path: Path, alias_value: str
+) -> None:
+    """Both alias spellings resolving to cargo:token read the credentials file."""
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                f"[credential-alias]\nlocal = {alias_value}\n"
+                "[registry]\n"
+                'global-credential-providers = ["local"]\n'
+            ),
+            credentials='[registry]\ntoken = "alias-token"\n',
+        ),
+    )
+
+    check = single_check(report)
+
+    assert (check.outcome, check.source) == (
+        CredentialCheckOutcome.FOUND,
+        CredentialSourceKind.CREDENTIALS_FILE,
+    ), "an alias resolving to cargo:token must read the credentials file"
+
+
+def test_credential_alias_with_arguments_defers(tmp_path: Path) -> None:
+    """An alias naming an external provider is deferred, exposing no arguments."""
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[credential-alias]\n"
+                'local = "cargo-credential-example --secret value"\n'
+                "[registry]\n"
+                'global-credential-providers = ["local"]\n'
+            )
+        ),
+    )
+
+    check = single_check(report)
+
+    assert check.outcome is CredentialCheckOutcome.PROVIDER_DEFERRED, (
+        "an alias with arguments must defer to the external provider"
+    )
+    identifiers = source_states(check)
+    assert "credential provider cargo-credential-example" in identifiers, (
+        "the external provider must be named without its arguments"
+    )
+    assert all("--secret" not in identifier for identifier in identifiers), (
+        "provider arguments must never be retained"
+    )
