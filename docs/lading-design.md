@@ -427,11 +427,51 @@ lading bump <new_version> [--dry-run]
   one selector level, and a dependency section written as an inline table.
 - The publish workflow stages a clean workspace copy in a temporary directory
   before packaging. The staging directory must live outside the source tree to
-  avoid recursive copies. Crates that opt into `readme.workspace = true` must
-  already have adopted READMEs from the preceding `bump` workflow, so operators
-  can review the packaged assets before publishing. Symbolic links remain links
-  by default to avoid cloning large external trees; callers can opt into
-  dereferencing by disabling `preserve_symlinks` via `PublishOptions`. Likewise,
+  avoid recursive copies. `publish_staging_tree.copy_workspace_tree` passes
+  `shutil.copytree` an `ignore` callback built from `publish.stage_exclude`, so
+  an excluded directory is pruned before `copytree` walks it rather than
+  traversed and discarded. Patterns are matched by one shared predicate: a
+  pattern without `/` against each entry's basename at any depth, a pattern with
+  `/` against the workspace-relative path, both with `fnmatch.fnmatchcase`.
+  Only a leading `**/` is special; an interior `**` is an ordinary `*`, so it
+  still needs a separator on each side. The predicate and the manifest
+  protections are pure: they take workspace-relative `PurePosixPath` values, so
+  the staging module is the only part that resolves, stats or reads a path. The
+  configured list comes from the resolved configuration and is forwarded by
+  `publish.run` into `staged_workspace`, so an explicit
+  `PublishOptions.configuration` and the active configuration reach staging the
+  same way.
+- Before the temporary directory is created, `_validate_stage_exclude` matches
+  the plan's required manifests — the workspace `Cargo.toml` and every planned
+  crate manifest, publishable or skipped — together with their ancestor
+  prefixes, against the same predicate. A pattern that would remove any of them
+  raises `PublishPreparationError`, naming the pattern and manifest, rather
+  than copying the tree and failing afterwards. When symlinks are preserved, a
+  required manifest is checked against the same predicate through each symbolic
+  link in its path, including a link in a parent directory, and through each
+  in-workspace target those links name too, because every link is copied as
+  written: pruning any of them would leave the staged manifest dangling. A
+  directory link carries the remaining manifest path to its target, so
+  `alias -> manifests` makes `alias/alpha/Cargo.toml` depend on
+  `manifests/alpha/Cargo.toml`, not on `manifests` alone. A component the link
+  text enters before a later `..` counts too, because the kernel must traverse
+  it: `../bridge/../manifests/Cargo.toml` needs `bridge` copied even though a
+  lexical join names only `manifests/Cargo.toml`. Each link's target is joined
+  the way the kernel resolves it: the link's parent directory is resolved
+  first, so a `..` in the link text applies to the physical parent, not the
+  lexical one. An unreadable workspace is reported as its own staging outcome
+  rather than as an invalid pattern. The default is `(".git",)`: it is the
+  largest entry no packaging step needs, and omitting it changes how Cargo
+  selects package files, as the user's guide describes. `target/` is
+  deliberately retained by default, because some workspaces package artefacts
+  from it — rstest-bdd stages packaged crates under
+  `target/published-gpui-e2e/` and patches crates.io names in a fixture
+  manifest to point at them, so excluding `target/` breaks its publish check.
+- Crates that opt into `readme.workspace = true` must already have adopted
+  READMEs from the preceding `bump` workflow, so operators can review the
+  packaged assets before publishing. Symbolic links remain links by default to
+  avoid cloning large external trees; callers can opt into dereferencing by
+  disabling `preserve_symlinks` via `PublishOptions`. Likewise,
   `PublishOptions(cleanup=True)` registers an `atexit` hook that removes the
   temporary build directory after the process exits.
 - Documentation rewrites honour `--dry-run`; the command reports the files but
@@ -806,9 +846,9 @@ A staged tree left behind by a still-running publish is indistinguishable, by
 name and shape, from one abandoned by a release that never cleaned up: both
 carry `STAGING_PREFIX` and both are ordinary directories. The publish that owns
 a tree runs in a different process from `clean`, so the in-memory
-`_ACTIVE_STAGING_ROOTS` set that guards termination cleanup within one process
-cannot answer for it. Crossing that process boundary is what the claim exists
-to do.
+`publish_staging_cleanup._ACTIVE_STAGING_ROOTS` set that guards termination
+cleanup within one process cannot answer for it. Crossing that process boundary
+is what the claim exists to do.
 
 Every automatically created staging tree therefore carries a
 `.lading-staging-lock` file, which its publisher opens and holds under an
@@ -849,11 +889,12 @@ tree still releases the claim once its block ends, since no publish is left
 reading it. A tree with no lock file predates the mechanism and stays
 removable, and deleting the lock file by hand defeats the claim entirely.
 
-One window remains open by construction: `_normalize_build_directory` creates
-the tree with `mkdtemp` and only calls `claim` afterwards, because a directory
-cannot be created already locked. Closing that gap would require the lock to
-live outside the tree it protects, which would orphan lock files on removal and
-change what an absent lock file means.
+One window remains open by construction:
+`publish_staging_tree.normalize_build_directory` creates the tree with
+`mkdtemp` and only calls `claim` afterwards, because a directory cannot be
+created already locked. Closing that gap would require the lock to live outside
+the tree it protects, which would orphan lock files on removal and change what
+an absent lock file means.
 
 ## 5. Refactoring and Project Structure
 

@@ -36,16 +36,14 @@ from lading.commands.publish_index_check import (
 )
 from lading.commands.publish_manifest import PublishPreparationError
 from lading.commands.publish_sccache import SccacheSession, create_session
-from lading.commands.publish_staging import (
-    PublishPreparation,
-    _resolve_staged_crate_root,
-)
+from lading.commands.publish_staging_tree import resolve_staged_crate_root
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
     from lading.commands.publish_execution import _TimedCargoResult
     from lading.commands.publish_plan import PublishPlan
+    from lading.commands.publish_staging_types import PublishPreparation
     from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
@@ -142,7 +140,7 @@ def _package_crate(
     plan = state.plan
     options = state.options
     package_args: tuple[str, ...] = ("--allow-dirty",) if options.allow_dirty else ()
-    crate_root = _resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
+    crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
     position = state.position(crate)
     LOGGER.info("Running cargo package for crate %s (%s)", crate.name, position)
     result = _run_timed_cargo(
@@ -203,7 +201,7 @@ def _publish_crate(
     if not options.live:
         publish_args.append("--dry-run")
     publish_args_tuple = tuple(publish_args)
-    crate_root = _resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
+    crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
     LOGGER.info(
         "Running cargo publish%s for crate %s (%s)",
         "" if options.live else " --dry-run",

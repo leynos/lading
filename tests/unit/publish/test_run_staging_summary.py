@@ -11,7 +11,7 @@ whole line, so it passes whichever state the line reports.
 import shutil
 import typing as typ
 
-from lading.commands import publish, publish_staging
+from lading.commands import publish, publish_staging_cleanup
 
 from .conftest import make_config, make_crate, make_workspace
 
@@ -126,7 +126,7 @@ def test_the_summary_does_not_claim_a_removal_that_failed(
         # `rmtree` back, and the target is untracked because a failed removal
         # deliberately leaves it registered for a later attempt.
         monkeypatch.undo()
-        publish_staging._ACTIVE_STAGING_ROOTS.discard(cleanup_target)
+        publish_staging_cleanup._ACTIVE_STAGING_ROOTS.discard(cleanup_target)
         shutil.rmtree(build_directory, ignore_errors=True)
 
     assert not _staging_line(output).endswith("(removed)"), (

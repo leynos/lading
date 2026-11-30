@@ -2,7 +2,7 @@
 
 import typing as typ
 
-from lading.commands import publish_staging
+from lading.commands import publish_staging, publish_staging_types
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -16,7 +16,7 @@ def test_format_preparation_summary_reports_bump_readme_handling(
     staging_root.mkdir()
     preparation = publish_staging.PublishPreparation(staging_root=staging_root)
 
-    lines = publish_staging._format_preparation_summary(preparation, retained=True)
+    lines = publish_staging_types.format_preparation_summary(preparation, retained=True)
 
     assert lines == (
         f"Staged workspace at: {staging_root}",
@@ -37,7 +37,9 @@ def test_format_preparation_summary_says_a_removed_tree_has_gone(
     staging_root.mkdir()
     preparation = publish_staging.PublishPreparation(staging_root=staging_root)
 
-    lines = publish_staging._format_preparation_summary(preparation, retained=False)
+    lines = publish_staging_types.format_preparation_summary(
+        preparation, retained=False
+    )
 
     assert lines == (
         f"Staged workspace at: {staging_root} (removed)",

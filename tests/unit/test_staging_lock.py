@@ -28,7 +28,12 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import clean, publish_staging, staging_lock
+from lading.commands import (
+    clean,
+    publish_staging_cleanup,
+    publish_staging_tree,
+    staging_lock,
+)
 from lading.commands.publish_staging import STAGING_PREFIX
 
 #: Loads the real `staging_lock` module from its own file rather than through
@@ -181,14 +186,14 @@ def test_a_publish_claims_the_tree_it_creates(
     code's own path instead, and asks a second process what it sees.
     """
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    created = publish_staging._normalize_build_directory(tmp_path, None)
+    created = publish_staging_tree.normalize_build_directory(tmp_path, None)
     try:
         assert (created / staging_lock.LOCK_NAME).is_file(), (
             "staging created a tree without a lock file"
         )
         assert _probe_in_use(created), "another process did not see the claim"
     finally:
-        publish_staging._remove_staged_tree(created)
+        publish_staging_cleanup.remove_staged_tree(created)
 
     assert not created.exists(), "removing the tree left the claim holding it open"
     # Asserted on the registry rather than on the filesystem because POSIX
@@ -320,7 +325,7 @@ def test_a_publish_says_so_when_it_cannot_claim_its_tree(
     monkeypatch.setattr(staging_lock, "claim", lambda _root: False)
 
     with caplog.at_level("WARNING", logger="lading.commands.publish_staging"):
-        created = publish_staging._normalize_build_directory(tmp_path, None)
+        created = publish_staging_tree.normalize_build_directory(tmp_path, None)
 
     try:
         assert created.is_dir(), "an unclaimable tree stopped the publish"
