@@ -54,27 +54,50 @@ def command_languages(value: object, field_name: str) -> tuple[str, ...]:
     ('console', 'sh')
     >>> command_languages(None, "languages")
     ()
-    """
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by _normalized_language
     entries = _string_tuple(value, field_name)
     normalized: list[str] = []
     seen: set[str] = set()
     for index, entry in enumerate(entries):
-        location = f"{field_name}[{index}]"
-        if not entry.strip():
-            message = f"{location} must be non-blank."
-            raise ConfigurationError(message)
-        if any(character.isspace() for character in entry):
-            message = f"{location} must not contain whitespace."
-            raise ConfigurationError(message)
-        language = entry.lower()
-        if language == "toml":
-            message = f'{location} must not be "toml"; TOML fences are always scanned.'
-            raise ConfigurationError(message)
+        language = _normalized_language(entry, f"{field_name}[{index}]")
         if language in seen:
             continue
         seen.add(language)
         normalized.append(language)
     return tuple(normalized)
+
+
+def _normalized_language(entry: str, location: str) -> str:
+    """Return ``entry`` lower-cased after validating it as a fence language.
+
+    Parameters
+    ----------
+    entry : str
+        One configured language entry.
+    location : str
+        Indexed configuration path used in error messages.
+
+    Returns
+    -------
+    str
+        The lower-cased language.
+
+    Raises
+    ------
+    ConfigurationError
+        If the entry is blank, contains whitespace, or names ``toml``.
+    """
+    if not entry.strip():
+        message = f"{location} must be non-blank."
+        raise ConfigurationError(message)
+    if any(character.isspace() for character in entry):
+        message = f"{location} must not contain whitespace."
+        raise ConfigurationError(message)
+    language = entry.lower()
+    if language == "toml":
+        message = f'{location} must not be "toml"; TOML fences are always scanned.'
+        raise ConfigurationError(message)
+    return language
 
 
 def validate_mapping_keys(

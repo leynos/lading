@@ -124,6 +124,9 @@ exists for this area.
   option names, and shell expansion values.
 - [x] (2026-11-30 04:20Z) `EP-M3`: BDD scenario, design and user documentation,
   roadmap item, and this ExecPlan.
+- [x] (2026-11-30 05:50Z) CodeScene refactor: split the option vocabulary into
+  `bump_command_options.py` and decompose the flagged methods; all three
+  affected files now measure code health 10.00.
 - [ ] Final gates, CodeRabbit confirmation, draft pull request, and merge.
 
 ## Surprises & discoveries
@@ -142,8 +145,15 @@ exists for this area.
 - Observation: the new rewriter initially exceeded the 400-line limit at 604
   lines. Evidence: `wc -l lading/commands/bump_commands.py`. Impact: the
   lossless tokenizer and command grouping moved to
-  `lading/commands/bump_command_tokens.py`, leaving both modules under the
-  limit.
+  `lading/commands/bump_command_tokens.py`. A later CodeScene refactor moved
+  the Cargo option vocabulary to `lading/commands/bump_command_options.py`,
+  leaving all three modules under the limit.
+- Observation: hosted CodeScene rejected the first candidate. Evidence: the
+  check reported `_scan_arguments` as a Complex Method and Bumpy Road,
+  `_make_token` and `command_languages` as Complex Methods, duplicate token
+  constructors, and module mean complexity above 4. Impact: the flagged methods
+  were decomposed and the option table extracted. Local `cs check` now reports
+  10.00 for every affected file.
 - Observation: the unit-test conftest stubs lockfile planning by module name.
   Evidence: an initial `bump.run` test attempted real `cargo metadata` against
   fixture manifests without targets and failed. Impact:
@@ -186,6 +196,13 @@ exists for this area.
   comments ignore quotes, and shell quote removal happens before Cargo parses
   an option. Both behaviours are observable in copied commands. Date/Author:
   2026-11-30, CodeRabbit review response.
+- D7. Decision: extract the per-subcommand option sets to
+  `bump_command_options.py` and decompose the flagged methods. Rationale:
+  CodeScene rejected the first candidate on Complex Method, Bumpy Road Ahead,
+  code duplication, and mean module complexity. Decomposition preserves
+  behaviour, makes each rule local, and keeps the modules under 400 lines
+  without suppressing a rule or lowering a threshold. Date/Author: 2026-11-30,
+  CodeScene repair.
 
 ## Outcomes & retrospective
 
@@ -510,6 +527,7 @@ failed milestone can be reverted without disturbing the others.
 - `lading.commands.bump_command_tokens.ShellToken`
 - `lading.commands.bump_command_tokens.tokenize_shell(content) -> list[ShellToken]`
 - `lading.commands.bump_command_tokens.logical_commands(content, tokens) -> list[list[ShellToken]]`
+- `lading.commands.bump_command_options.VALUE_OPTIONS: dict[str, frozenset[str]]`
 - `lading.commands.bump_docs.prepare_documentation_updates` gains no signature
   change; it reads `documentation.command_languages`.
 

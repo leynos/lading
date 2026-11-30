@@ -507,6 +507,8 @@ lading bump <new_version> [--dry-run] [--diff]
   may touch its value. Only a bare token or a token wrapped in one matching
   quote pair is editable, and a backslash marks a token unsafe. Comments are
   physical-line scoped, so an apostrophe inside a comment cannot open a quote.
+  `lading.commands.bump_command_options` owns the per-subcommand vocabulary of
+  options that take a value.
 - Recognition grammar: an optional `$` prompt, `cargo`, an optional
   `+toolchain` selector, then `add`, `install`, or `binstall`. Logical commands
   split at the unquoted control operators `&&`, `||`, `;`, and `|`; a trailing

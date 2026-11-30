@@ -73,14 +73,13 @@ def tokenize_shell(content: str) -> list[ShellToken]:
             continue
         if character == "#":
             end = _scan_comment(content, index)
-            tokens.append(_comment_token(content, index, end))
+            tokens.append(_plain_token(content[index:end], index))
             index = end
             continue
         operator = _operator_at(content, index)
         if operator is not None:
-            end = index + len(operator)
-            tokens.append(_operator_token(operator, index, end))
-            index = end
+            tokens.append(_plain_token(operator, index))
+            index += len(operator)
             continue
         end = _scan_word(content, index)
         has_backslash = "\\" in content[index:end]
@@ -122,9 +121,9 @@ def _scan_comment(content: str, start: int) -> int:
     return index
 
 
-def _comment_token(content: str, start: int, end: int) -> ShellToken:
-    """Return a non-editable token for a shell comment."""
-    text = content[start:end]
+def _plain_token(text: str, start: int) -> ShellToken:
+    """Return a non-editable token for uninterpreted source text."""
+    end = start + len(text)
     return ShellToken(
         text=text,
         value=text,
@@ -142,19 +141,6 @@ def _operator_at(content: str, index: int) -> str | None:
         if content.startswith(operator, index):
             return operator
     return content[index] if content[index] in ";|" else None
-
-
-def _operator_token(operator: str, start: int, end: int) -> ShellToken:
-    """Return a non-editable token for ``operator``."""
-    return ShellToken(
-        text=operator,
-        value=operator,
-        start=start,
-        end=end,
-        value_start=start,
-        value_end=end,
-        is_editable=False,
-    )
 
 
 def _scan_word(content: str, start: int) -> int:
@@ -209,23 +195,25 @@ def _scan_escaped(content: str, index: int) -> int | None:
     return index + 2
 
 
-def _make_token(
-    content: str, start: int, end: int, *, has_backslash: bool
-) -> ShellToken:
-    """Build a token, marking only safely editable spans as editable."""
-    text = content[start:end]
-    is_quoted = (
+def _is_quoted_token(text: str) -> bool:
+    """Return whether ``text`` is wrapped in one matching quote pair."""
+    return (
         len(text) >= _MIN_QUOTED_LENGTH
         and text[0] in "'\""
         and text[-1] == text[0]
         and text[0] not in text[1:-1]
     )
+
+
+def _make_token(
+    content: str, start: int, end: int, *, has_backslash: bool
+) -> ShellToken:
+    """Build a token, marking only safely editable spans as editable."""
+    text = content[start:end]
+    is_quoted = _is_quoted_token(text)
     is_bare = not any(character in "'\"" for character in text)
     is_editable = not has_backslash and (is_bare or is_quoted)
-    if is_quoted:
-        value_start, value_end = start + 1, end - 1
-    else:
-        value_start, value_end = start, end
+    value_start, value_end = (start + 1, end - 1) if is_quoted else (start, end)
     value = content[value_start:value_end] if is_editable else text
     return ShellToken(
         text=text,
@@ -238,35 +226,59 @@ def _make_token(
     )
 
 
+@dc.dataclass(slots=True)
+class _LineState:
+    """Track continuation and comment state while grouping lines."""
+
+    continued: bool = False
+    in_comment: bool = False
+
+
 def _logical_lines(
     content: str, tokens: cabc.Sequence[ShellToken]
 ) -> list[list[ShellToken]]:
     """Group tokens into lines, honouring continuations and comments."""
     lines: list[list[ShellToken]] = []
     current: list[ShellToken] = []
-    continued = False
-    in_comment = False
+    state = _LineState()
     previous_end = 0
     for token in tokens:
         starts_line = _crosses_newline(content, previous_end, token.start)
         previous_end = token.end
         if starts_line:
-            if not continued:
-                lines.append(current)
-                current = []
-            continued = False
-            in_comment = False
-        if in_comment:
-            continue
-        if token.text == "\\":
-            continued = True
-            continue
-        if token.text.startswith("#"):
-            in_comment = True
+            current = _begin_line(state, lines, current)
+        if _consume_line_token(token, state):
             continue
         current.append(token)
     lines.append(current)
     return [line for line in lines if line]
+
+
+def _begin_line(
+    state: _LineState,
+    lines: list[list[ShellToken]],
+    current: list[ShellToken],
+) -> list[ShellToken]:
+    """Close the previous logical line unless it was continued."""
+    if not state.continued and current:
+        lines.append(current)
+        current = []
+    state.continued = False
+    state.in_comment = False
+    return current
+
+
+def _consume_line_token(token: ShellToken, state: _LineState) -> bool:
+    """Update line state for a token that is not command content."""
+    if state.in_comment:
+        return True
+    if token.text == "\\":
+        state.continued = True
+        return True
+    if token.text.startswith("#"):
+        state.in_comment = True
+        return True
+    return False
 
 
 def _crosses_newline(content: str, start: int, end: int) -> bool:
