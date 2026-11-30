@@ -342,6 +342,16 @@ All of it is recorded in assessment §9.
   design §7.6, `docs/contents.md`, the roadmap, the developer guide and the
   assessment addendum each carry exactly one, and this plan carries many
   because it is the delivery record for them.
+- (2026-11-30) The formal review of the rebased head found one tense error worth
+  keeping: `docs/contents.md` said the beta2 follow-up "leaves lading's text
+  facade in place", which reads as though the facade exists. It does not —
+  `lading/runtime/stream_relay.py` provides `write_to_relay_sink`, but the sink
+  facade over it is 5.2 work. The entry now says the facade is still to be
+  built and that `BEST_EFFORT` is that future facade's guard. The ADR's
+  reference line had the same problem ("the facade continues to emit") and now
+  says "must keep emitting". A sweep of the remaining facade mentions found
+  them all inside future-tense design statements, which is the correct voice
+  for a policy record.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the

@@ -291,5 +291,5 @@ invocation log record, one adapter, and no second generic runner abstraction.
 - [ADR-006](adr-0006-align-cuprum-selection-across-dependency-paths.md) for the
   pin and lock policy this decision relies on.
 - [ADR-007](adr-0007-relay-observability-events.md) for the relay event
-  contract the facade continues to emit.
+  contract the adapter's facade must keep emitting.
 - [Roadmap](../roadmap.md) step 5.1.5 and step 5.2.
