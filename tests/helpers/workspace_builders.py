@@ -121,13 +121,19 @@ def _make_config(
     *,
     exclude: tuple[str, ...] = (),
     documentation_globs: tuple[str, ...] | None = None,
+    documentation_command_languages: tuple[str, ...] | None = None,
 ) -> config_module.LadingConfig:
     """Construct a configuration instance for tests."""
     bump_mapping: dict[str, typ.Any] = {}
     if exclude:
         bump_mapping["exclude"] = exclude
+    documentation: dict[str, typ.Any] = {}
     if documentation_globs is not None:
-        bump_mapping["documentation"] = {"globs": documentation_globs}
+        documentation["globs"] = documentation_globs
+    if documentation_command_languages is not None:
+        documentation["command_languages"] = documentation_command_languages
+    if documentation:
+        bump_mapping["documentation"] = documentation
     bump_config = config_module.BumpConfig.from_mapping(bump_mapping)
     return config_module.LadingConfig(bump=bump_config)
 

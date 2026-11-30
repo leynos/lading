@@ -1,0 +1,263 @@
+"""Lossless shell tokenization for the Cargo command documentation pass.
+
+A command fence is edited by replacing source spans, never by re-serialising
+parsed words. :func:`tokenize_shell` therefore records each token's exact
+source offsets and whether an edit may touch its value: only a bare token or a
+token wrapped in one matching quote pair is editable, and a backslash marks a
+token unsafe. :func:`logical_commands` then groups tokens into the commands a
+shell would run, honouring line continuations, comments, and the control
+operators ``&&``, ``||``, ``;`` and ``|``.
+"""
+
+import collections.abc as cabc
+import dataclasses as dc
+import typing as typ
+
+__all__ = ["ShellToken", "logical_commands", "tokenize_shell"]
+
+_COMMAND_SEPARATORS: typ.Final[frozenset[str]] = frozenset({"&&", "||", ";", "|"})
+_MIN_QUOTED_LENGTH: typ.Final[int] = 2
+
+
+@dc.dataclass(frozen=True, slots=True)
+class ShellToken:
+    """One shell token and the source span of its unquoted value.
+
+    Attributes
+    ----------
+    text : str
+        The raw source text, including any surrounding quotes.
+    value : str
+        The text without one complete surrounding quote pair, when editable.
+    start : int
+        Offset of the first source character.
+    end : int
+        Offset just past the last source character.
+    value_start : int
+        Offset of the first character an edit may replace.
+    value_end : int
+        Offset just past the last character an edit may replace.
+    is_editable : bool
+        Whether the token is bare or wrapped in one matching quote pair and
+        contains no backslash escape.
+    """
+
+    text: str
+    value: str
+    start: int
+    end: int
+    value_start: int
+    value_end: int
+    is_editable: bool
+
+
+def tokenize_shell(content: str) -> list[ShellToken]:
+    """Split ``content`` into shell tokens without losing their spans.
+
+    Parameters
+    ----------
+    content : str
+        The fenced command text to tokenize.
+
+    Returns
+    -------
+    list[ShellToken]
+        Tokens in source order, with control operators as their own tokens.
+    """
+    tokens: list[ShellToken] = []
+    index = 0
+    while index < len(content):
+        character = content[index]
+        if character.isspace():
+            index += 1
+            continue
+        operator = _operator_at(content, index)
+        if operator is not None:
+            end = index + len(operator)
+            tokens.append(_operator_token(operator, index, end))
+            index = end
+            continue
+        end = _scan_word(content, index)
+        has_backslash = "\\" in content[index:end]
+        tokens.append(_make_token(content, index, end, has_backslash=has_backslash))
+        index = end
+    return tokens
+
+
+def logical_commands(
+    content: str, tokens: cabc.Sequence[ShellToken]
+) -> list[list[ShellToken]]:
+    """Return the commands a shell would run for ``tokens``.
+
+    Parameters
+    ----------
+    content : str
+        The fence text that produced ``tokens``.
+    tokens : cabc.Sequence[ShellToken]
+        Tokens in source order.
+
+    Returns
+    -------
+    list[list[ShellToken]]
+        One token list per logical command. Line continuations join lines,
+        comments are dropped, and control operators split commands.
+    """
+    return [
+        command
+        for line in _logical_lines(content, tokens)
+        for command in _separator_groups(line)
+    ]
+
+
+def _operator_at(content: str, index: int) -> str | None:
+    """Return the shell control operator starting at ``index``, if any."""
+    for operator in ("&&", "||"):
+        if content.startswith(operator, index):
+            return operator
+    return content[index] if content[index] in ";|" else None
+
+
+def _operator_token(operator: str, start: int, end: int) -> ShellToken:
+    """Return a non-editable token for ``operator``."""
+    return ShellToken(
+        text=operator,
+        value=operator,
+        start=start,
+        end=end,
+        value_start=start,
+        value_end=end,
+        is_editable=False,
+    )
+
+
+def _scan_word(content: str, start: int) -> int:
+    """Return the end of the word starting at ``start``.
+
+    A quote protects whitespace and control operators. A backslash consumes
+    the character that follows it, except when it precedes a line break, where
+    the backslash ends the word so the caller can treat it as a continuation.
+
+    Returns
+    -------
+    int
+        Offset just past the word, or just past a trailing line-continuation
+        backslash.
+    """
+    index = start
+    quote: str | None = None
+    while index < len(content):
+        if quote is not None:
+            index, quote = _scan_quoted(content, index, quote)
+            continue
+        character = content[index]
+        if character in "'\"":
+            quote = character
+            index += 1
+            continue
+        if character.isspace() or _operator_at(content, index) is not None:
+            break
+        next_index = _scan_escaped(content, index)
+        if next_index is None:
+            return index + 1
+        index = next_index
+    return index
+
+
+def _scan_quoted(content: str, index: int, quote: str) -> tuple[int, str | None]:
+    """Return the offset after one quoted character and the remaining quote."""
+    character = content[index]
+    if character == quote:
+        return index + 1, None
+    if character == "\\" and quote == '"':
+        return index + 2, quote
+    return index + 1, quote
+
+
+def _scan_escaped(content: str, index: int) -> int | None:
+    """Return the offset after an escape, or ``None`` for a continuation."""
+    if content[index] != "\\":
+        return index + 1
+    if index + 1 < len(content) and content[index + 1] in "\r\n":
+        return None
+    return index + 2
+
+
+def _make_token(
+    content: str, start: int, end: int, *, has_backslash: bool
+) -> ShellToken:
+    """Build a token, marking only safely editable spans as editable."""
+    text = content[start:end]
+    is_quoted = (
+        len(text) >= _MIN_QUOTED_LENGTH
+        and text[0] in "'\""
+        and text[-1] == text[0]
+        and text[0] not in text[1:-1]
+    )
+    is_bare = not any(character in "'\"" for character in text)
+    is_editable = not has_backslash and (is_bare or is_quoted)
+    if is_quoted:
+        value_start, value_end = start + 1, end - 1
+    else:
+        value_start, value_end = start, end
+    value = content[value_start:value_end] if is_editable else text
+    return ShellToken(
+        text=text,
+        value=value,
+        start=start,
+        end=end,
+        value_start=value_start,
+        value_end=value_end,
+        is_editable=is_editable,
+    )
+
+
+def _logical_lines(
+    content: str, tokens: cabc.Sequence[ShellToken]
+) -> list[list[ShellToken]]:
+    """Group tokens into lines, honouring continuations and comments."""
+    lines: list[list[ShellToken]] = []
+    current: list[ShellToken] = []
+    continued = False
+    in_comment = False
+    previous_end = 0
+    for token in tokens:
+        starts_line = _crosses_newline(content, previous_end, token.start)
+        previous_end = token.end
+        if starts_line:
+            if not continued:
+                lines.append(current)
+                current = []
+            continued = False
+            in_comment = False
+        if in_comment:
+            continue
+        if token.text == "\\":
+            continued = True
+            continue
+        if token.text.startswith("#"):
+            in_comment = True
+            continue
+        current.append(token)
+    lines.append(current)
+    return [line for line in lines if line]
+
+
+def _crosses_newline(content: str, start: int, end: int) -> bool:
+    """Return whether ``content[start:end]`` contains a line break."""
+    return any(character in "\r\n" for character in content[start:end])
+
+
+def _separator_groups(tokens: cabc.Sequence[ShellToken]) -> list[list[ShellToken]]:
+    """Split one line at unquoted command-control separators."""
+    groups: list[list[ShellToken]] = []
+    current: list[ShellToken] = []
+    for token in tokens:
+        if token.text in _COMMAND_SEPARATORS:
+            if current:
+                groups.append(current)
+                current = []
+            continue
+        current.append(token)
+    if current:
+        groups.append(current)
+    return groups

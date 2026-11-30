@@ -28,6 +28,7 @@ from lading.workspace import WorkspaceCrate, WorkspaceDependency, WorkspaceGraph
 # mechanics.
 _LOCKFILE_STUB_MODULES = frozenset({
     "test_bump_manifest_updates",
+    "test_bump_command_documentation",
     "test_bump_documentation_updates",
     "test_bump_documentation_previews",
     "test_bump_context_properties",

@@ -3,12 +3,14 @@ r"""Documentation processing utilities for version bumping.
 This module provides utilities for updating version references within Markdown
 documentation files. It scans fenced TOML code blocks (e.g., Cargo.toml
 snippets in README files) and rewrites version entries to match the target
-workspace version. The exported ``prepare_documentation_updates`` returns
-``(path, text)`` rows; ``_prepare_documentation_updates_with_sources`` is the
-private worker that also returns the source text it read, so the documentation
-preview and the write share one snapshot. The rewriting helpers
-``rewrite_markdown_toml_fences`` and ``update_toml_snippet_versions`` remain
-independently testable.
+workspace version. When ``bump.documentation.command_languages`` is set, it
+also rewrites versions in ``cargo add``, ``cargo install``, and
+``cargo binstall`` commands inside fences of those languages. The exported
+``prepare_documentation_updates`` returns ``(path, text)`` rows;
+``_prepare_documentation_updates_with_sources`` is the private worker that also
+returns the source text it read, so the documentation preview and the write
+share one snapshot. The rewriting helpers ``rewrite_markdown_toml_fences`` and
+``update_toml_snippet_versions`` remain independently testable.
 
 Examples
 --------
@@ -39,6 +41,7 @@ import collections.abc as cabc
 import dataclasses as dc
 import typing as typ
 
+from lading.commands.bump_commands import rewrite_markdown_command_fences
 from lading.commands.bump_docs_dependencies import update_toml_snippet_dependencies
 from lading.commands.bump_docs_fences import (
     rewrite_markdown_toml_fences,
@@ -99,7 +102,7 @@ def prepare_documentation_updates(
     workspace_root : Path
         Canonical workspace root.
     documentation : config_module.DocumentationConfig
-        Configured glob patterns.
+        Configured glob patterns and command fence languages.
     request : DocumentationUpdateRequest
         Target version, crate names, and the reader for selected files.
 
@@ -140,7 +143,7 @@ def _prepare_documentation_updates_with_sources(
     workspace_root : Path
         Canonical workspace root.
     documentation : config_module.DocumentationConfig
-        Configured glob patterns.
+        Configured glob patterns and command fence languages.
     request : DocumentationUpdateRequest
         Target version, crate names, and the reader for selected files.
 
@@ -179,6 +182,14 @@ def _prepare_documentation_updates_with_sources(
             updated_text, changed = rewrite_markdown_toml_fences(
                 normalize_newlines(source), dependency_targets, request.target_version
             )
+            if documentation.command_languages:
+                updated_text, commands_changed = rewrite_markdown_command_fences(
+                    updated_text,
+                    dependency_targets,
+                    request.target_version,
+                    documentation.command_languages,
+                )
+                changed = changed or commands_changed
             if not changed:
                 continue
             updates.append((match, source, updated_text))

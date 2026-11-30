@@ -1,0 +1,22 @@
+# serializer version: 1
+# name: test_the_whole_document_is_preserved_except_command_versions
+  '''
+  # Install
+  
+  Pin at least 1.0.0 in prose. This is not a command.
+  
+  ```toml
+  [dependencies]
+  alpha = "1.0.0"
+  ```
+  
+  ```console
+  $ cargo add alpha@2.0.0
+  ```
+  
+  ```bash
+  cargo add alpha@1.0.0
+  ```
+  
+  '''
+# ---
