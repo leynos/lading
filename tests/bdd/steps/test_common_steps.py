@@ -1,8 +1,11 @@
 """Shared step implementations for CLI behaviour tests."""
 
 import dataclasses as dc
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import typing as typ
 from pathlib import Path
 
@@ -19,12 +22,53 @@ scenarios(str(_FEATURES_DIR / "cli.feature"))
 scenarios(str(_FEATURES_DIR / "bump.feature"))
 
 
+def _write_test_credentials(cargo_home: Path) -> None:
+    """Write the fake credentials a live publish scenario relies on."""
+    (cargo_home / "credentials.toml").write_text(
+        '[registry]\ntoken = "bdd-test-token"\n', encoding="utf-8"
+    )
+
+
+def _isolated_cargo_environment(
+    *, include_credentials: bool = True
+) -> tuple[dict[str, str], Path]:
+    """Return a child environment with fake Cargo credentials and its home.
+
+    A live publish resolves registry credentials before the pre-flight, so a
+    host token must not leak into a scenario and an absent host token must not
+    make unrelated scenarios fail. Every inherited registry variable is
+    dropped and ``CARGO_HOME`` points at a temporary directory prepared by
+    :func:`_write_test_credentials`. A scenario that needs missing
+    credentials passes :data:`False` so the home stays empty.
+
+    Returns
+    -------
+    tuple[dict[str, str], Path]
+        The child process environment and the temporary Cargo home the caller
+        must remove.
+    """
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith(("CARGO_REGISTRY_", "CARGO_REGISTRIES_"))
+    }
+    cargo_home = Path(tempfile.mkdtemp(prefix="lading-bdd-cargo-home-"))
+    if include_credentials:
+        _write_test_credentials(cargo_home)
+    environment["CARGO_HOME"] = str(cargo_home)
+    return environment, cargo_home
+
+
 def _run_cli(
     repo_root: Path,
     workspace_directory: Path,
     *command_args: str,
+    include_credentials: bool = True,
 ) -> CliRunResult:
     """Run the CLI in a subprocess and capture its result."""
+    environment, cargo_home = _isolated_cargo_environment(
+        include_credentials=include_credentials
+    )
     command = [
         sys.executable,
         "-m",
@@ -33,13 +77,17 @@ def _run_cli(
         str(workspace_directory),
         *command_args,
     ]
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - explicit shell-free argv list
-        command,
-        check=False,
-        cwd=str(repo_root),
-        capture_output=True,
-        text=True,
-    )
+    try:
+        completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - explicit shell-free argv list
+            command,
+            check=False,
+            cwd=str(repo_root),
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        shutil.rmtree(cargo_home, ignore_errors=True)
     return {
         "returncode": completed.returncode,
         "stdout": completed.stdout,
@@ -235,6 +283,7 @@ def _then_dependency_requirement_step(
 from . import test_bump_steps as _bump_steps  # ruff: ignore[module-import-not-at-top-of-file, unused-import]  # isort: skip
 from . import test_publish_given_steps as _publish_given  # ruff: ignore[module-import-not-at-top-of-file, unused-import]  # isort: skip
 from . import test_publish_when_steps as _publish_when  # ruff: ignore[module-import-not-at-top-of-file, unused-import]  # isort: skip
+from . import test_publish_credentials_then_steps as _publish_credentials  # ruff: ignore[module-import-not-at-top-of-file, unused-import]  # isort: skip
 from . import test_publish_diagnostics_then_steps as _publish_diagnostics  # ruff: ignore[module-import-not-at-top-of-file, unused-import]  # isort: skip
 from . import test_publish_invocation_order_then_steps as _publish_invocation_order  # ruff: ignore[module-import-not-at-top-of-file, unused-import]  # isort: skip
 from . import test_publish_plan_then_steps as _publish_plan  # ruff: ignore[module-import-not-at-top-of-file, unused-import]  # isort: skip

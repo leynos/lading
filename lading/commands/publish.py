@@ -16,11 +16,14 @@ produce a summary.
 
 import dataclasses as dc
 import logging
+import os
+import tempfile
 import typing as typ
 from pathlib import Path
 
 from lading import config as config_module
 from lading.commands import (
+    publish_credentials,
     publish_pipeline,
     publish_preflight,
     publish_staging,
@@ -149,6 +152,37 @@ def _validate_publication_options(options: PublishOptions) -> None:
         )
 
 
+def _run_live_credential_gate(
+    options: PublishOptions,
+    configuration: LadingConfig,
+    workspace: WorkspaceGraph | None,
+    workspace_root: Path,
+) -> None:
+    """Check the registries the plan will publish to before the pre-flight.
+
+    The graph is loaded here when the caller supplied none, but the result is
+    deliberately not returned: pre-flight ``aux_build`` commands may change
+    manifests, so planning must rediscover the workspace afterwards.
+    """
+    active_workspace = _ensure_workspace(workspace, workspace_root)
+    publish_credentials.ensure_publish_credentials(
+        workspace_root=workspace_root,
+        configuration=configuration,
+        workspace=active_workspace,
+        options=publish_credentials.CredentialCheckOptions(
+            environ=os.environ,
+            staging_parent=_staging_config_root(options),
+        ),
+    )
+
+
+def _staging_config_root(options: PublishOptions) -> Path:
+    """Return the staging parent whose Cargo configuration Cargo may read."""
+    if options.build_directory is None:
+        return Path(tempfile.gettempdir())
+    return Path(options.build_directory).expanduser().resolve(strict=False)
+
+
 def _preflight_request(
     options: PublishOptions,
     configuration: LadingConfig,
@@ -190,25 +224,6 @@ class _PlannedRun:
     configuration: LadingConfig
 
 
-def _prepare_publication(request: _PlanRequest) -> _PlannedRun:
-    """Validate options, run preflight, and build the publication plan."""
-    # Validation belongs inside the reporting boundary: an invalid option
-    # combination is a failed run, and the operator asked for a summary.
-    _validate_publication_options(request.options)
-    configuration = _ensure_configuration(request.configuration, request.root_path)
-    publish_preflight._run_preflight_checks(
-        request.root_path,
-        _preflight_request(request.options, configuration, request.runner),
-    )
-    workspace = _ensure_workspace(request.workspace, request.root_path)
-    plan = plan_publication(workspace, configuration, workspace_root=request.root_path)
-    return _PlannedRun(
-        plan=plan,
-        ledger=PublishLedger(live=request.options.live, crates=plan.publishable),
-        configuration=configuration,
-    )
-
-
 @dc.dataclass(frozen=True, slots=True)
 class _StageRequest:
     """Inputs for staging and dispatching one planned publication."""
@@ -218,49 +233,6 @@ class _StageRequest:
     options: PublishOptions
     runner: CommandRunner
     ledger: PublishLedger
-
-
-def _stage_and_dispatch(request: _StageRequest) -> str:
-    """Stage the workspace, dispatch publication, and render the result."""
-    plan = request.plan
-    # The staged tree lives no longer than this block: a publish that raises
-    # or is interrupted must not leave its workspace copy behind.
-    with publish_staging.staged_workspace(
-        plan,
-        options=request.options,
-        stage_exclude=request.configuration.publish.stage_exclude,
-    ) as staged:
-        _apply_strip_patch_strategy(
-            staged.staging_root,
-            plan,
-            request.configuration.publish.strip_patches,
-        )
-        execution_options = publish_pipeline._PublishExecutionOptions(
-            live=request.options.live,
-            allow_dirty=request.options.allow_dirty,
-            allow_unpublished_workspace_deps=request.options.allow_unpublished_workspace_deps,
-            sccache_stats=request.options.sccache_stats,
-            sccache_stats_json=request.options.sccache_stats_json,
-        )
-        publish_pipeline._dispatch_publication(
-            publish_pipeline._DispatchRequest(
-                plan=plan,
-                preparation=staged.preparation,
-                options=execution_options,
-                runner=request.runner,
-                ledger=request.ledger,
-            )
-        )
-        plan_message = format_plan(
-            plan, strip_patches=request.configuration.publish.strip_patches
-        )
-    # Summarised after the block, not inside it. The removal happens as the
-    # block exits, and a removal can fail: asking `request.options.cleanup`
-    # from within would report a tree as gone whenever `shutil.rmtree` raised.
-    summary_lines = publish_staging_types.format_preparation_summary(
-        staged.preparation, retained=staged.retained
-    )
-    return f"{plan_message}\n\n" + "\n".join(summary_lines)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -293,6 +265,80 @@ def _finalize_publication(report: _FinalReport) -> None:
     ).emit()
 
 
+# refused_by: merge_ladder_exhausted · collision: `)` +31 more
+def _prepare_publication(request: _PlanRequest) -> _PlannedRun:
+    """Validate options, run preflight, and build the publication plan."""
+    # Validation belongs inside the reporting boundary: an invalid option
+    # combination is a failed run, and the operator asked for a summary.
+    _validate_publication_options(request.options)
+    configuration = _ensure_configuration(request.configuration, request.root_path)
+    active_workspace = request.workspace
+    if request.options.live:
+        _run_live_credential_gate(
+            request.options, configuration, active_workspace, request.root_path
+        )
+    publish_preflight._run_preflight_checks(
+        request.root_path,
+        _preflight_request(request.options, configuration, request.runner),
+    )
+    # Pre-flight aux builds may add crates or change dependency edges, so plan
+    # from the manifests as they are now. A caller-supplied graph is kept; the
+    # live gate's throwaway graph is deliberately not returned.
+    active_workspace = _ensure_workspace(active_workspace, request.root_path)
+    plan = plan_publication(
+        active_workspace, configuration, workspace_root=request.root_path
+    )
+    return _PlannedRun(
+        plan=plan,
+        ledger=PublishLedger(live=request.options.live, crates=plan.publishable),
+        configuration=configuration,
+    )
+
+
+def _stage_and_dispatch(request: _StageRequest) -> str:
+    """Stage the workspace, dispatch publication, and render the result."""
+    plan = request.plan
+    # The staged tree lives no longer than this block: a publish that raises
+    # or is interrupted must not leave its workspace copy behind.
+    with publish_staging.staged_workspace(
+        plan,
+        options=request.options,
+        stage_exclude=request.configuration.publish.stage_exclude,
+    ) as staged:
+        _apply_strip_patch_strategy(
+            staged.staging_root,
+            plan,
+            request.configuration.publish.strip_patches,
+        )
+        execution_options = publish_pipeline._PublishExecutionOptions(
+            live=request.options.live,
+            allow_dirty=request.options.allow_dirty,
+            allow_unpublished_workspace_deps=request.options.allow_unpublished_workspace_deps,
+            sccache_stats=request.options.sccache_stats,
+            sccache_stats_json=request.options.sccache_stats_json,
+            environ=os.environ,
+        )
+        publish_pipeline._dispatch_publication(
+            publish_pipeline._DispatchRequest(
+                plan=plan,
+                preparation=staged.preparation,
+                options=execution_options,
+                runner=request.runner,
+                ledger=request.ledger,
+            )
+        )
+        plan_message = format_plan(
+            plan, strip_patches=request.configuration.publish.strip_patches
+        )
+    # Summarised after the block, not inside it. The removal happens as the
+    # block exits, and a removal can fail: asking `request.options.cleanup`
+    # from within would report a tree as gone whenever `shutil.rmtree` raised.
+    summary_lines = publish_staging_types.format_preparation_summary(
+        staged.preparation, retained=staged.retained
+    )
+    return f"{plan_message}\n\n" + "\n".join(summary_lines)
+
+
 def run(
     workspace_root: Path,
     configuration: LadingConfig | None = None,
@@ -319,6 +365,15 @@ def run(
     -------
     str
         Human-readable publication plan and staged-workspace summary.
+
+    Raises
+    ------
+    PublishCredentialsError
+        When ``options.live`` is true and a target registry has no resolvable
+        credentials. The check runs before the pre-flight, so no build or
+        package work is wasted.
+    PublishPreflightError
+        When an option combination is invalid or a pre-flight check fails.
     """
     root_path = normalize_workspace_root(workspace_root)
     LOGGER.info("Starting publish workflow for workspace %s", root_path)

@@ -2,6 +2,7 @@
 
 import dataclasses as dc
 import logging
+import os
 import typing as typ
 from pathlib import Path
 
@@ -112,10 +113,14 @@ def make_config(
     preflight: config_module.PreflightConfig | None = None,
     exclude: tuple[str, ...] = (),
     order: tuple[str, ...] = (),
+    stage_exclude: tuple[str, ...] = (),
 ) -> config_module.LadingConfig:
     """Return a configuration tailored for publish command tests."""
     publish_table = config_module.PublishConfig(
-        strip_patches="all", exclude=exclude, order=order
+        strip_patches="all",
+        exclude=exclude,
+        order=order,
+        stage_exclude=stage_exclude,
     )
     preflight_config = preflight if preflight is not None else make_preflight_config()
     return config_module.LadingConfig(
@@ -273,6 +278,30 @@ def publish_plan_and_prep(
         staging_root=staging_root,
     )
     return plan, preparation, staging_root
+
+
+@pytest.fixture(autouse=True)
+def isolate_cargo_credentials(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Replace any host Cargo credentials with a per-test fake set.
+
+    Live publishes resolve registry credentials before the pre-flight. A
+    developer machine with a real ``~/.cargo`` would otherwise satisfy the
+    check and hide a regression, while an absent host token would break
+    unrelated live tests. The fixture strips every inherited registry
+    variable and points ``CARGO_HOME`` at a temporary directory holding a
+    fake token; tests that need missing credentials override ``CARGO_HOME``
+    or remove the file.
+    """
+    for name in tuple(os.environ):
+        if name.startswith(("CARGO_REGISTRY_", "CARGO_REGISTRIES_")):
+            monkeypatch.delenv(name, raising=False)
+    cargo_home = tmp_path_factory.mktemp("cargo-home")
+    (cargo_home / "credentials.toml").write_text(
+        '[registry]\ntoken = "test-only-credential"\n', encoding="utf-8"
+    )
+    monkeypatch.setenv("CARGO_HOME", str(cargo_home))
 
 
 @pytest.fixture(autouse=True)

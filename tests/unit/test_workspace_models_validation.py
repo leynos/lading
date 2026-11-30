@@ -9,7 +9,7 @@ from tests.helpers.workspace_metadata import build_test_package, create_test_man
 
 if typ.TYPE_CHECKING:  # pragma: no cover - typing helpers only
     from pathlib import Path
-from lading.workspace import _coercion, graph_build, models
+from lading.workspace import _coercion, graph_build, models, publish_setting
 
 
 def test_is_ordering_dependency_skips_unknown_crates() -> None:
@@ -256,15 +256,25 @@ def test_expect_string_and_non_empty_sequence_checks() -> None:
 
 def test_coerce_publish_setting_allows_sequences_and_bools() -> None:
     """Publish setting coercion should support bools, lists, and None."""
-    assert graph_build._coerce_publish_setting(None, "crate") is True, (
+    absent = publish_setting.coerce_publish_setting(None, "crate")
+    assert absent.publish is True, (
         "an absent publish setting must default to publishable"
     )
-    assert (
-        graph_build._coerce_publish_setting(value=False, package_id="crate") is False
-    ), "an explicit False publish setting must disable publication"
-    assert graph_build._coerce_publish_setting(["crates-io"], "crate") is True, (
+    assert not absent.registries, "an absent setting names no registry"
+    disabled = publish_setting.coerce_publish_setting(value=False, package_id="crate")
+    assert disabled.publish is False, (
+        "an explicit False publish setting must disable publication"
+    )
+    allowed = publish_setting.coerce_publish_setting(["crates-io"], "crate")
+    assert allowed.publish is True, (
         "a registry allowlist must mark the package as publishable"
     )
+    assert allowed.registries == ("crates-io",), (
+        "the allowlist registry names must be retained"
+    )
+    empty = publish_setting.coerce_publish_setting([], "crate")
+    assert empty.publish is False, "an empty allowlist must disable publication"
+    assert not empty.registries, "an empty allowlist names no registry"
 
 
 @pytest.mark.parametrize(
@@ -276,7 +286,7 @@ def test_coerce_publish_setting_rejects_string_like_values(
 ) -> None:
     """Publish setting coercion should reject string-like values."""
     with pytest.raises(models.WorkspaceModelError):
-        graph_build._coerce_publish_setting(string_like_value, "crate")
+        publish_setting.coerce_publish_setting(string_like_value, "crate")
 
 
 def test_topological_sort_dedupes_duplicate_dependencies(tmp_path: Path) -> None:

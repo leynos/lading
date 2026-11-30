@@ -26,7 +26,11 @@ from lading import config as config_module
 from lading.testing import toml_utils
 
 from .metadata_fixtures import given_cargo_metadata_with_dependency_chain
-from .test_publish_infrastructure import ResponseProvider, _CommandResponse
+from .test_publish_infrastructure import (
+    PreflightTestContext,
+    ResponseProvider,
+    _CommandResponse,
+)
 
 _INDEX_MISSING_STDERR_ALPHA = (
     "error: failed to prepare local package for uploading\n"
@@ -347,6 +351,14 @@ def given_rustc_wrapper_names_stub_sccache(
 def given_rustc_wrapper_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure no compiler wrapper is configured for the CLI subprocess."""
     monkeypatch.delenv("RUSTC_WRAPPER", raising=False)
+
+
+@given("the Cargo registry credentials are missing")
+def given_cargo_registry_credentials_missing(
+    preflight_test_context: PreflightTestContext,
+) -> None:
+    """Run the CLI child with an empty Cargo home and no registry variables."""
+    preflight_test_context.credential_state.include_credentials = False
 
 
 @given("a valid lading workspace", target_fixture="workspace_directory")

@@ -54,6 +54,14 @@ class _PreflightInvocationRecorder:
 
 
 @dc.dataclass(frozen=True, slots=True)
+class _StubSettings:
+    """The stub behaviours selected for one publish invocation."""
+
+    allow_dirty: bool = True
+    include_credentials: bool = True
+
+
+@dc.dataclass(frozen=True, slots=True)
 class _PreflightStubConfig:
     """Configuration for cmd-mox preflight command stubs."""
 
@@ -61,6 +69,20 @@ class _PreflightStubConfig:
     overrides: dict[tuple[str, ...], ResponseProvider] = dc.field(default_factory=dict)
     recorder: _PreflightInvocationRecorder | None = None
     allow_dirty: bool = True
+    include_credentials: bool = True
+
+
+@dc.dataclass(slots=True)
+class CargoCredentialState:
+    """Whether the CLI subprocess receives fake Cargo credentials.
+
+    The default keeps a live publish scenario runnable on a host with no real
+    Cargo credentials. A scenario that needs the missing-credential path sets
+    :attr:`include_credentials` to :data:`False`; the subprocess helper then
+    leaves the temporary Cargo home empty.
+    """
+
+    include_credentials: bool = True
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -70,6 +92,9 @@ class PreflightTestContext:
     cmd_mox: CmdMox
     overrides: dict[tuple[str, ...], ResponseProvider]
     recorder: _PreflightInvocationRecorder
+    credential_state: CargoCredentialState = dc.field(
+        default_factory=CargoCredentialState
+    )
 
     def create_stub_config(self, *, allow_dirty: bool = True) -> _PreflightStubConfig:
         """Create stub configuration from this context.
@@ -86,7 +111,13 @@ class PreflightTestContext:
             The stub configuration bound to this context.
         """
         return _create_stub_config(
-            self.cmd_mox, self.overrides, self.recorder, allow_dirty=allow_dirty
+            self.cmd_mox,
+            self.overrides,
+            self.recorder,
+            settings=_StubSettings(
+                allow_dirty=allow_dirty,
+                include_credentials=self.credential_state.include_credentials,
+            ),
         )
 
 
@@ -308,14 +339,15 @@ def _create_stub_config(
     preflight_overrides: dict[tuple[str, ...], ResponseProvider],
     preflight_recorder: _PreflightInvocationRecorder,
     *,
-    allow_dirty: bool,
+    settings: _StubSettings,
 ) -> _PreflightStubConfig:
     """Build a stub configuration that records preflight invocations."""
     return _PreflightStubConfig(
         cmd_mox,
         preflight_overrides,
         recorder=preflight_recorder,
-        allow_dirty=allow_dirty,
+        allow_dirty=settings.allow_dirty,
+        include_credentials=settings.include_credentials,
     )
 
 
@@ -501,7 +533,13 @@ def _invoke_publish_with_options(
 
     _register_preflight_commands(stub_config)
     with _cmd_mox_stub_env_enabled():
-        return _run_cli(repo_root, workspace_directory, "publish", *extra_args)
+        return _run_cli(
+            repo_root,
+            workspace_directory,
+            "publish",
+            *extra_args,
+            include_credentials=stub_config.include_credentials,
+        )
 
 
 @pytest.mark.parametrize(

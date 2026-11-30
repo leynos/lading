@@ -56,7 +56,18 @@ class WorkspaceDependency(msgspec.Struct, frozen=True, kw_only=True):
 
 
 class WorkspaceCrate(msgspec.Struct, frozen=True, kw_only=True):
-    """Represents a single crate discovered in the workspace."""
+    """Represents a single crate discovered in the workspace.
+
+    Attributes
+    ----------
+    publish_registries : tuple[str, ...]
+        Registry names from ``package.publish`` when that manifest setting lists
+        registries. An empty tuple means the manifest does not restrict the
+        registry, either because the setting is absent or because it is
+        ``false``; :attr:`publish` distinguishes those two cases. The names are
+        retained so publish-time checks can predict which registries a live
+        publish will target without re-reading every manifest.
+    """
 
     name: str
     version: str
@@ -65,6 +76,7 @@ class WorkspaceCrate(msgspec.Struct, frozen=True, kw_only=True):
     publish: bool
     readme_is_workspace: bool
     dependencies: tuple[WorkspaceDependency, ...]
+    publish_registries: tuple[str, ...] = ()
 
 
 class WorkspaceGraph(msgspec.Struct, frozen=True, kw_only=True):

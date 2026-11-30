@@ -427,6 +427,7 @@ def test_already_published_warning_snapshot(
             publish_staging.PublishPreparation(staging_root=workspace_root),
             publish_pipeline._PublishExecutionOptions(live=False, allow_dirty=True),
         ),
+        crate_root=workspace_root,
     )
 
     assert _warning_records(caplog) == snapshot(), (

@@ -7,18 +7,22 @@ registry evidence from a live success, and raises the existing publish errors
 for fatal failures.
 """
 
+import collections.abc as cabc
 import dataclasses as dc
 import logging
+import os
 import typing as typ
 
 from lading.commands.cargo_output_adapter import (
     CargoAlreadyPublishedFailure,
     CargoIndexLookupFailure,
     CargoSubprocessResult,
+    is_missing_registry_token_failure,
     parse_already_published_failure,
     parse_index_lookup_failure,
 )
 from lading.commands.cargo_registry_output import extract_published_registry
+from lading.commands.publish_credential_report import format_missing_token_hint
 from lading.commands.publish_errors import PublishError, PublishPreflightError
 from lading.commands.publish_failure_message import format_cargo_failure_message
 from lading.commands.publish_index_check import (
@@ -43,13 +47,22 @@ LOGGER = logging.getLogger(__name__)
 
 @dc.dataclass(frozen=True, slots=True)
 class PublishExecutionOptions:
-    """Runtime flags that affect cargo package/publish invocations."""
+    """Runtime flags that affect cargo package/publish invocations.
+
+    Attributes
+    ----------
+    environ : cabc.Mapping[str, str] | None
+        Environment the ``cargo publish`` subprocess inherits, used to explain
+        the effective ``CARGO_HOME`` in a missing-token hint. :data:`None`
+        captures the process environment at the point the hint is built.
+    """
 
     live: bool
     allow_dirty: bool
     allow_unpublished_workspace_deps: bool = False
     sccache_stats: bool = False
     sccache_stats_json: Path | None = None
+    environ: cabc.Mapping[str, str] | None = None
 
 
 class PhaseCompletion(typ.NamedTuple):
@@ -68,6 +81,7 @@ class PublishResultRequest:
     options: PublishExecutionOptions
     position: str
     plan: PublishPlan
+    crate_root: Path
 
 
 def handle_index_missing_version(
@@ -170,6 +184,13 @@ def _handle_publish_failure(request: PublishResultRequest) -> PhaseCompletion:
     message = format_cargo_failure_message(
         "publish", crate_label(crate), result.exit_code, result.streams
     )
+    if request.options.live and is_missing_registry_token_failure(cargo_result):
+        environ = (
+            os.environ if request.options.environ is None else request.options.environ
+        )
+        message = (
+            f"{message}\n\n{format_missing_token_hint(request.crate_root, environ)}"
+        )
     LOGGER.error(message)
     raise PublishError(message)
 

@@ -46,6 +46,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 - [Bump documentation dependency identity](execplans/issue-369-bump-documentation-pass-matches-dependency-keys-not-packages-so-renamed-dependencies-are-missed-or-misfire.md)
   - delivered plan for identifying documented dependencies by their `package`
   field rather than their key during a bump.
+- [Live publish credential pre-check](execplans/issue-376-publish-live-check-registry-credentials-before-the-pre-flight-and-say-where-cargo-looked.md)
+  - plan for resolving Cargo registry credentials before the live publish
+  pre-flight, reporting the source and effective `CARGO_HOME`, and hinting
+  after a late missing-token failure.
 
 ## Decision records
 
@@ -77,6 +81,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   before mutation][adr-012] - accepted policy for canonical-root lexical
   checks, component-wise confinement, read-only `--no-deps` discovery, and
   prepare-then-commit.
+- [ADR-013: Check live publish registry credentials before the
+  pre-flight][adr-013] - accepted policy for the pure credential resolver,
+  provider deferral, conservative failure, bounded metric labels, and the
+  staging-parent and relative-`CARGO_HOME` limitations.
 
 ## Reference documents
 
@@ -113,5 +121,6 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-010]: adrs/adr-0010-adopt-nose-duplication-gate.md
 [adr-011]: adrs/adr-0011-cyclopts-4-cli-result-and-diagnostic-boundary.md
 [adr-012]: adrs/adr-0012-confine-bump-write-targets.md
+[adr-013]: adrs/adr-0013-check-live-publish-registry-credentials.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md

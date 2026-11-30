@@ -55,6 +55,8 @@ from lading.commands.publish_sccache import SccacheSession, create_session
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
 
 if typ.TYPE_CHECKING:
+    from pathlib import Path
+
     from lading.commands.publish_execution import _TimedCargoResult
     from lading.commands.publish_plan import PublishPlan
     from lading.commands.publish_staging_types import PublishPreparation
@@ -233,7 +235,7 @@ def _publish_crate(
     )
     if state.sccache is not None:
         state.sccache.record(crate.name, "publish", result.elapsed_seconds)
-    return _handle_publish_result(crate, result, state=state)
+    return _handle_publish_result(crate, result, state=state, crate_root=crate_root)
 
 
 def _handle_publish_result(
@@ -241,6 +243,7 @@ def _handle_publish_result(
     result: _TimedCargoResult,
     *,
     state: _PublicationPipelineState,
+    crate_root: Path,
 ) -> _PhaseCompletion:
     """Delegate publish-result classification for one completed invocation."""
     return _handle_publish_result_impl(
@@ -250,6 +253,7 @@ def _handle_publish_result(
             options=state.options,
             position=state.position(crate),
             plan=state.plan,
+            crate_root=crate_root,
         )
     )
 

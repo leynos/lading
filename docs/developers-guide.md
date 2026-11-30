@@ -1791,6 +1791,55 @@ invocations resolve to `False`, and explicit values are honoured. This keeps
 the command dataclass free of adapter-only state while preserving the dry-run
 default expected by operators.
 
+### Live publish credential subsystem
+
+`lading publish --live` resolves registry credentials before the pre-flight.
+The subsystem is a pure query plus one reporting boundary, split so each module
+has one owner:
+
+| Module                       | Responsibility                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `publish_cargo_home`         | Resolve `CARGO_HOME` against a base directory.                                                             |
+| `publish_cargo_files`        | Discover the `.cargo/config` and credentials files Cargo would read.                                       |
+| `publish_cargo_parse`        | Parse one file into credential-relevant settings; token values are discarded here.                         |
+| `publish_cargo_model`        | The parsed layer and credentials-file value types.                                                         |
+| `publish_cargo_config`       | Merge layers in Cargo's precedence order and expose the merged configuration.                              |
+| `publish_cargo_providers`    | Provider precedence, alias resolution, environment-variable names, and index-URL registry-name resolution. |
+| `publish_cargo_tokens`       | Token-presence queries over the environment, layers, and credentials file.                                 |
+| `publish_credential_targets` | Choose each publishable crate's target registry and the configuration view it came from.                   |
+| `publish_credential_sources` | Walk the token sources in Cargo's order and report the winner or the uncertainty.                          |
+| `publish_credential_checks`  | Turn one registry's source scan into an outcome.                                                           |
+| `publish_credential_model`   | The closed enums and frozen result types.                                                                  |
+| `publish_credentials`        | The public query and orchestration boundary; merges per-crate results by registry.                         |
+| `publish_credential_report`  | Log lines, the metric, the failure text, and the late hint.                                                |
+
+The dependency direction is one way: `publish_cargo_home`,
+`publish_cargo_files`, and `publish_cargo_parse` feed `publish_cargo_config` and
+`publish_cargo_providers`; those feed `publish_credential_sources` and
+`publish_credential_checks`; `publish_credentials` composes them and
+`publish_credential_report` renders the result. `publish_credential_report` is
+the only module that logs or increments a counter.
+
+The public entry points are `check_publish_credentials` (the pure query),
+`ensure_publish_credentials` (applies reporting and raises
+`PublishCredentialsError`), `CredentialCheckOptions` (the environment and
+staging context), and `resolve_cargo_home`. Only the query path is pure;
+callers that need the side effects must call `ensure_publish_credentials`.
+
+Parsed layers and file reads retain token presence only. No type in the
+subsystem stores a token value, and no identifier or metric label includes one.
+
+`lading/workspace/publish_setting.py` interprets `package.publish`, and
+`WorkspaceCrate.publish_registries` carries the named registries, so the check
+derives target registries without re-reading manifests.
+
+Tests use `tests/unit/publish/credential_test_helpers.py`, which bounds
+configuration discovery at the temporary directory and supplies an isolated
+`CARGO_HOME`, and the autouse `isolate_cargo_credentials` fixture in
+`tests/unit/publish/conftest.py`, which strips inherited registry variables.
+See the [design document](lading-design.md) and
+[ADR-0013](adrs/adr-0013-check-live-publish-registry-credentials.md).
+
 ### CLI context loading (`_run_with_context`)
 
 ```python
@@ -2121,16 +2170,17 @@ diagnostics, and normalizes staging/preparation failures into
 `PublishPreflightError` so callers receive the same publish command error
 boundary.
 
-`_handle_publish_result(crate, result, *, state)` owns the result
+`_handle_publish_result(crate, result, *, state, crate_root)` owns the result
 classification for a completed `cargo publish` command. `result` is the
 `_TimedCargoResult` from `_run_timed_cargo` (exit code, captured streams,
 elapsed seconds) and `state` is the `_PublicationPipelineState` supplying the
-plan, the execution options, and the crate's `n/total` position. It logs
-success with the position and elapsed time, skips already-published crate
-versions, adapts crates.io index lookup failures through
-`parse_index_lookup_failure()` before delegating to
-`_handle_index_missing_version`, and raises `PublishError` for all other
-non-zero publish exits after formatting the cargo failure message.
+plan, the execution options, and the crate's `n/total` position. `crate_root`
+is the staged crate directory the invocation ran in; it is the base a relative
+`CARGO_HOME` resolves against in the missing-token hint. It logs success with
+the position and elapsed time, skips already-published crate versions, adapts
+crates.io index lookup failures through `parse_index_lookup_failure()` before
+delegating to `_handle_index_missing_version`, and raises `PublishError` for
+all other non-zero publish exits after formatting the cargo failure message.
 
 `_CargoPreflightOptions` lives in `publish_preflight.py` and carries the
 per-invocation settings for cargo pre-flight commands: extra cargo arguments,
