@@ -102,6 +102,7 @@ def rewrite_markdown_command_fences(
     if not languages or not dependency_targets:
         return markdown_text, False
 
+    unique_languages = dict.fromkeys(language.lower() for language in languages)
     changed = False
     targets = frozenset(dependency_targets)
 
@@ -115,7 +116,7 @@ def rewrite_markdown_command_fences(
             changed = True
         return replacement
 
-    for language in languages:
+    for language in unique_languages:
         markdown_text = replace_markdown_fences(markdown_text, language, _apply)
     return markdown_text, changed
 

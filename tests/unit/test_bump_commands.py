@@ -238,7 +238,7 @@ def test_languages_match_case_insensitively_and_allow_extra_info_words() -> None
     """A fence's first info word selects the pass; later words are ignored."""
     markdown = _fence("cargo add alpha@1.0.0\n", "CoNsOlE title=example\n")
 
-    updated, changed = _rewrite(markdown, languages=("console",))
+    updated, changed = _rewrite(markdown, languages=("console", "CoNsOlE"))
 
     assert changed is True, "the language match must ignore case"
     assert "alpha@2.0.0" in updated, updated
