@@ -4,7 +4,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Tolerances`, `Risks`, `Progress`, `Surprises & Discoveries`, `Decision Log`,
 and `Outcomes & Retrospective` must be kept up to date as work proceeds.
 
-Status: IN PROGRESS (implementation complete; pull request in review)
+Status: COMPLETE (merged as `fbfdcbe2` on 2026-11-30)
 
 ## Purpose / big picture
 
@@ -166,7 +166,13 @@ invokes `cargo package` or `cargo publish`; the same command with
   merging it, so a host `CARGO_REGISTRY_TOKEN` cannot survive the fixture; the
   index guard fails closed on a lossily decoded symlink target; and the design
   and this plan state the resolved policy and stage order accurately.
-- [ ] Bring the pull request to equilibrium and merge it.
+- [x] (2026-11-30) Replayed onto `main` at `27c98b55` after the per-crate
+  outcome reporting rework, merging the guard into `_prepare_publication` and
+  moving main's `--summary-json` case alongside this branch's publish flag
+  tests. Re-ran every gate.
+- [x] (2026-11-30) Merged as `fbfdcbe2`. The required `lint-test` and
+  `build-dist` checks passed on `ee7901d9`, the review was approved, and every
+  inline thread was resolved.
 
 ## Surprises & Discoveries
 
