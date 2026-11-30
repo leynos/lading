@@ -99,6 +99,11 @@ def test_documentation_config_coerces_a_bare_command_language() -> None:
             id="trailing-whitespace",
         ),
         pytest.param(
+            ["a`b"],
+            "bump.documentation.command_languages[0] must not contain a backtick.",
+            id="backtick",
+        ),
+        pytest.param(
             ["toml"],
             'bump.documentation.command_languages[0] must not be "toml"; '
             "TOML fences are always scanned.",
@@ -140,7 +145,7 @@ def test_documentation_config_command_language_errors(
 ) -> None:
     """Representative command-language errors stay stable and actionable."""
     messages: list[str] = []
-    for value in ([""], ["co nsole"], ["toml"], [1]):
+    for value in ([""], ["co nsole"], ["a`b"], ["toml"], [1]):
         with pytest.raises(config_module.ConfigurationError) as excinfo:
             config_module.DocumentationConfig.from_mapping({"command_languages": value})
         messages.append(str(excinfo.value))

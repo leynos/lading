@@ -1631,10 +1631,11 @@ manifest.
   bump recognizes is rewritten, including `[workspace.*]` and
   `[target.<spec>.*]`; see the bump section above for the list and its limits.
 - `command_languages`: array of strings, default `[]`. Fence languages whose
-  Cargo install commands should also be rewritten. Entries are lower-cased and
-  de-duplicated; `toml` is rejected because TOML fences are always scanned. See
-  [Cargo install command rewriting](#cargo-install-command-rewriting)
-  for the recognized forms and their limits.
+  Cargo install commands should also be rewritten. Entries must contain no
+  whitespace or backtick; they are lower-cased and de-duplicated, and `toml` is
+  rejected because TOML fences are always scanned. See
+  [Cargo install command rewriting](#cargo-install-command-rewriting) for the
+  recognized forms and their limits.
 
 ### `[publish]`
 

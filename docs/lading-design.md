@@ -496,8 +496,9 @@ lading bump <new_version> [--dry-run] [--diff]
   its `version` field.
 - `bump.documentation.command_languages` opts fence languages into a command
   pass alongside the always-scanned TOML fences. Entries are lower-cased and
-  de-duplicated in first-seen order; blank or whitespace entries and `toml` are
-  rejected because a fence language is one info-string word and TOML fences
+  de-duplicated in first-seen order; blank, whitespace, or backtick entries and
+  `toml` are rejected because a fence language is one info-string word, a
+  backtick cannot appear in a backtick fence's info string, and TOML fences
   already have their own pass. The default is empty, so an existing
   configuration keeps its output byte-for-byte.
 - The command pass lives in `lading.commands.bump_commands` and reuses

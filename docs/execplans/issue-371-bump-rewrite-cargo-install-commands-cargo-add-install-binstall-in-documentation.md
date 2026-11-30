@@ -143,6 +143,10 @@ exists for this area.
   skip redirections when reading option values, respect whitespace after a
   continuation, reject grouping parentheses, and split the shell tests into
   `test_bump_command_shell.py`.
+- [x] (2026-11-30 08:45Z) Final CLI review: reject a backtick in a configured
+  fence language. The unverified private-coercer suggestion is left unchanged
+  because the repository already shares `_string_tuple` across two
+  configuration modules.
 - [ ] Final gates, reassessment, ready transition, and merge.
 
 ## Surprises & discoveries
@@ -282,6 +286,14 @@ exists for this area.
   pending word, read `>` as a version, join separate words, or delete a closing
   parenthesis. The shell tests moved to `test_bump_command_shell.py` to keep
   both test modules under 400 lines. Date/Author: 2026-11-30, third CLI review
+  response.
+- D14. Decision: reject a configured fence language containing a backtick.
+  Rationale: CommonMark forbids backticks in a backtick fence's info string, so
+  such an entry could never match a fence and would be silently ignored. Tildes
+  remain allowed. The unverified suggestion to rename the shared private
+  `_string_tuple` coercer is not adopted: `lading/config.py` and
+  `lading/config_publish_preflight.py` already import it, so a rename is an
+  unrelated cross-module refactor. Date/Author: 2026-11-30, final CLI review
   response.
 
 ## Outcomes & retrospective
