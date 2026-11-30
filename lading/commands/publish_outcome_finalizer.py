@@ -58,7 +58,7 @@ class PublishOutcomeFinalizer:
         Counter recorder, defaulting to
         :func:`lading.utils.metrics.increment_counter`.
     redact : cabc.Callable[[str], str]
-        Redaction of error text before it enters the generated report.
+        Redaction of dynamic text in the summary and report.
     report_writer : cabc.Callable[[Path, str], None]
         Atomic file writer, defaulting to
         :func:`lading.commands.publish_sccache_report.write_atomically`.
@@ -111,8 +111,6 @@ class PublishOutcomeFinalizer:
                 live=self.live,
                 error=self.error,
             )
-            if report.error is not None:
-                report = dc.replace(report, error=self.redact(report.error))
             self._log_summary(report)
             self._record_counters(report)
             if self.summary_json is not None:
@@ -127,14 +125,14 @@ class PublishOutcomeFinalizer:
         """Log the summary lines at the run's outcome level."""
         level = logging.INFO if report.status == "succeeded" else logging.ERROR
         for line in format_summary_lines(report):
-            LOGGER.log(level, "%s", line)
+            LOGGER.log(level, "%s", self.redact(line))
 
     def _record_counters(self, report: PublishOutcomeReport) -> None:
         """Record one ``publish.crate`` series value per planned crate."""
         for entry in report.entries:
             self.counter_sink(
                 PUBLISH_CRATE_METRIC,
-                crate=entry.record.crate.name,
+                crate=self.redact(entry.record.crate.name),
                 outcome=entry.outcome.value,
             )
 
@@ -143,7 +141,8 @@ class PublishOutcomeFinalizer:
         path = self.summary_json
         if path is None:  # pragma: no cover - guarded by emit
             return
-        content = json.dumps(render_json_payload(report), indent=2, sort_keys=True)
+        payload = render_json_payload(report, redact=self.redact)
+        content = json.dumps(payload, indent=2, sort_keys=True)
         content += "\n"
         try:
             self.report_writer(path, content)

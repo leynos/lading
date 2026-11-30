@@ -216,7 +216,7 @@ class ArchiveVerifier:
         """Require the archive Cargo wrote for ``crate`` to match its digest.
 
         ``phase`` says whether it is the archive ``cargo package`` just wrote
-        (:data:`PACKAGED`, refused before anything is uploaded), the one
+        (:data:`PACKAGED`, checked before this crate is uploaded), the one
         ``cargo publish --dry-run`` packaged again (:data:`DRY_RUN_PUBLISH`),
         or the one ``cargo publish`` uploaded (:data:`UPLOADED`, which cannot
         be undone so the run fails loudly).

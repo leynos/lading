@@ -1098,6 +1098,10 @@ variable supplies the default:
 lading publish --summary-json target/publish-summary.json
 ```
 
+When used with `--expect-digests`, the report masks known credential values in
+dynamic text fields. Field names, outcome labels, and counts keep their usual
+format.
+
 The report contains `schema_version`, `mode` (`live` or `dry-run`), `status`
 (`succeeded` or `failed`), `plan_available`, `error` (a string or `null`), and
 `crates`, with one entry per planned crate:

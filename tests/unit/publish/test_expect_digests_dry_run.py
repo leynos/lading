@@ -1,5 +1,6 @@
 """Dry-run and registry-guard tests for ``lading publish --expect-digests``."""
 
+import json
 import typing as typ
 
 import msgspec
@@ -9,6 +10,7 @@ from lading.commands import publish_digests
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import ArchiveMismatchError, ExpectedDigestsError
 from lading.commands.publish_plan import plan_publication
+from lading.utils.redaction import REDACTED
 from tests.helpers.publish_digests import (
     OTHER_ARCHIVE,
     PublishRig,
@@ -51,6 +53,25 @@ def test_dry_run_checks_every_packaged_archive_and_runs_locked(
         ("beta", "0.1.0"),
         ("gamma", "0.1.0"),
     ], "published versions are looked up before each dry-run publish"
+
+
+def test_checked_json_summary_redacts_dynamic_text(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A marker in report data is redacted without altering schema or counts."""
+    path = digest_rig.root / "summary.json"
+    digest_rig.run(
+        monkeypatch,
+        expect_digests=digest_rig.digests_file(),
+        summary_json=path,
+        environment=CargoEnvironment(None, None, secrets=("alpha",)),
+    )
+
+    report = json.loads(path.read_text(encoding="utf-8"))
+    assert report["crates"][0]["crate"] == REDACTED, "mask the dynamic crate name"
+    assert report["crates"][1]["crate"] == "beta", "keep unrelated names"
+    assert report["crates"][0]["outcome"] == "dry_run_ok", "keep the phase contract"
+    assert report["totals"]["dry_run_ok"] == 3, "keep all successful crates counted"
 
 
 def test_dry_run_mismatch_stops_before_any_publish_dry_run(
