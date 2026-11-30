@@ -37,6 +37,9 @@ NO_BUMP_MARKER: typ.Final[str] = "<!-- lading: no-bump -->"
 _NO_BUMP_MARKER_PATTERN: typ.Final[re.Pattern[str]] = re.compile(
     r"<!--\s*lading:\s*no-bump\s*-->"
 )
+_HTML_COMMENT_BLOCK: typ.Final[re.Pattern[str]] = re.compile(
+    r"\s*<!--.*-->\s*", re.DOTALL
+)
 _SOURCE_LINE: typ.Final[re.Pattern[str]] = re.compile(
     r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$"
 )
@@ -112,11 +115,12 @@ def replace_markdown_fences(
 def _is_fence_protected(tokens: cabc.Sequence[Token], fence_index: int) -> bool:
     """Return whether the fence at ``fence_index`` carries the opt-out marker.
 
-    The marker is associated through the contiguous run of ``html_block``
-    tokens directly before the fence at the fence's own nesting level. The run
-    ends at any other token type or level, so prose, a heading, another fence,
-    or a container boundary breaks the association. A marker written inside a
-    fence body is fence content, not an ``html_block`` token.
+    The marker is associated through the contiguous run of comment-only
+    ``html_block`` tokens directly before the fence at the fence's own nesting
+    level. The run ends at any other token type or level, at a non-comment HTML
+    block, or at a container boundary, so prose, a heading, other HTML, another
+    fence, and a list or block-quote edge all break the association. A marker
+    written inside a fence body is fence content, not an ``html_block`` token.
 
     Returns
     -------
@@ -128,6 +132,8 @@ def _is_fence_protected(tokens: cabc.Sequence[Token], fence_index: int) -> bool:
     while index >= 0:
         token = tokens[index]
         if token.type != "html_block" or token.level != level:
+            return False
+        if _HTML_COMMENT_BLOCK.fullmatch(token.content) is None:
             return False
         if _NO_BUMP_MARKER_PATTERN.search(token.content):
             return True

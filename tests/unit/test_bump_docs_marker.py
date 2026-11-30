@@ -123,6 +123,29 @@ def test_a_container_boundary_breaks_the_association() -> None:
     assert 'alpha = "2.0.0"' in updated, "the contained fence must be rewritten"
 
 
+def test_a_non_comment_html_block_breaks_the_association() -> None:
+    """Another HTML block between the marker and fence ends the comment run."""
+    text = f"{MARKER}\n<div>Separator</div>\n\n{_toml_fence('0.1.0')}"
+
+    updated, changed = _rewrite(text)
+
+    assert changed is True, "a non-comment HTML block must break the run"
+    assert updated == (f"{MARKER}\n<div>Separator</div>\n\n{_toml_fence('2.0.0')}"), (
+        "the marker must not reach across other HTML content"
+    )
+
+
+def test_a_multi_line_comment_marker_is_recognised() -> None:
+    """A comment whose marker spans several lines still protects the fence."""
+    marker = "<!--\nlading: no-bump\n-->"
+    protected = f"{marker}\n{_toml_fence('0.1.0')}"
+
+    updated, changed = _rewrite(protected)
+
+    assert changed is False, "the multi-line comment is one html_block token"
+    assert updated == protected, "the protected source must be byte-identical"
+
+
 def test_marker_text_inside_a_fence_body_does_not_protect_it() -> None:
     """A TOML comment that resembles the marker is fence content."""
     text = f'```toml\n# {MARKER}\n[dependencies]\nalpha = "0.1.0"\n```\n'
