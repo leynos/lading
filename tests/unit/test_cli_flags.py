@@ -141,8 +141,6 @@ def test_publish_cli_passes_summary_json_flag(
     )
 
 
-
-
 @dc.dataclass(frozen=True, slots=True)
 class _RebuildLockfilesCase:
     """One ``[bump]`` configuration, CLI flags, and the value they must yield.
