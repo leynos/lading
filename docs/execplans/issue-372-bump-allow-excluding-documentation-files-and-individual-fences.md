@@ -69,7 +69,7 @@ processed exactly as before.
 Trace links:
 
 ```plaintext
-ISSUE-372-REQ-exclude-key      -> EP-M1 -> tests/unit/test_config.py
+ISSUE-372-REQ-exclude-key      -> EP-M1 -> tests/unit/test_documentation_config.py
 ISSUE-372-REQ-exclude-subtract -> EP-M1 -> tests/unit/test_bump_docs_selection.py
 ISSUE-372-REQ-marker-assoc     -> EP-M2 -> tests/unit/test_bump_docs_marker.py
 ISSUE-372-REQ-marker-verbatim  -> EP-M2 -> tests/unit/test_bump_docs_marker.py
@@ -184,7 +184,10 @@ order does not change the reported summary.
   the same commit repairs, and asked for the narrower marker contract to be
   explicitly accepted, which is recorded above.
 - [ ] EP-M6: Push, open a draft pull request, and merge after equilibrium.
-  Follow-up assessment confirmations are pending for head `364ea431`.
+  The push, draft pull request, CI, and CodeScene results are complete; only
+  the merge remains pending at equilibrium. This milestone records delivery
+  state rather than an implementation gap; implementation completeness is EP-M1
+  through EP-M5.
 
 ## Surprises & discoveries
 
@@ -347,10 +350,11 @@ End state: `[bump.documentation].exclude` loads with the same coercion as
 `globs`, and `prepare_documentation_updates` subtracts excluded regular files
 after inclusion. Existing configurations are unchanged.
 
-Acceptance evidence: `tests/unit/test_config.py` proves order, defaults,
-bare-string coercion, the exact indexed diagnostic, and continued rejection of
-unrelated keys. `tests/unit/test_bump_docs_selection.py` proves subtraction,
-unmatched patterns, overlap, directory-only patterns, and sorted order.
+Acceptance evidence: `tests/unit/test_documentation_config.py` proves order,
+defaults, bare-string coercion, the exact indexed diagnostic, and continued
+rejection of unrelated keys. `tests/unit/test_bump_docs_selection.py` proves
+subtraction, unmatched patterns, overlap, directory-only patterns, and sorted
+order.
 
 Recovery path: revert the configuration and selection change together; the
 feature is additive.
