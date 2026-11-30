@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Branch:
 `issue-372-bump-allow-excluding-documentation-files-and-individual-fences`
@@ -223,6 +223,10 @@ order does not change the reported summary.
   EP-M6 included the merge: readiness requires the whole-plan verdict before
   the merge, so a merge milestone makes that gate circular. The plan now
   separates publication (EP-M6) from delivery, which the PR workflow owns.
+- (2026-11-30) The formal review required the prescribed migration-guide
+  structure (impact table, numbered tasks, checklist, and common errors) and
+  developers-guide documentation for the fence module, the exclusion selection,
+  and the new test helpers. Both were documentation-only gaps.
 - (2026-11-30) `lading/config.py` reached 402 lines and `test_config.py` grew
   from an already-oversized 490 lines. The config class docstring was condensed
   to 398 lines, the documentation configuration tests moved to their own
