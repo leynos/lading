@@ -629,8 +629,11 @@ because a relative path resolves against the shell's current directory.
 
 ### 3. Publish in dry-run mode
 
-By default, `publish` runs `cargo publish --dry-run` so the full pipeline can
-be validated without uploading crates.
+By default, `publish` runs `cargo publish --dry-run` so the packaging and
+publish pipeline can be rehearsed without uploading crates. The rehearsal
+inherits Cargo's index checks; see
+[Dry-run limitations with unpublished workspace dependencies](#dry-run-limitations-with-unpublished-workspace-dependencies)
+for the cases it cannot validate.
 
 <!-- tested-example: users-guide-example-15 -->
 
@@ -914,34 +917,64 @@ Caused by:
 `lading` recognizes both variants and applies the same publish-order guard to
 each.
 
+##### Why a dry run fails where a live run succeeds
+
+A dry run uploads nothing. When Cargo packages a never-published sibling, such
+as `outer` depending on `inner`, it resolves `inner` from the crates.io index.
+A version that exists only in the workspace is not found, so `cargo package`
+reports one of the two diagnostics above. A live run of the same workspace uses
+the interleaved live pipeline: it packages and publishes `inner` before it
+packages `outer`, so `outer` resolves the version that the run has just
+uploaded.
+
+Live success has conditions. `inner` must appear before `outer` in the publish
+plan, must not be excluded from it, and must be available from the registry when
+`outer` is packaged; every other pre-flight check must also pass.
+Dependency-derived order places a dependency before its dependants, but an
+explicit `publish.order` is used verbatim, so put the foundational crate first
+in `publish.order` or omit `publish.order` and rely on the dependency graph.
+Lading adds no separate registry wait; any waiting for the uploaded crate to
+become available is Cargo's own behaviour.
+
 This affects dry-run release trains that introduce a new shared version across
-multiple workspace crates. `lading publish --live` avoids the limitation by
-publishing each crate immediately after it is packaged, so a later crate can
-resolve a dependency that an earlier crate in `publish.order` just uploaded.
-Plain dry-runs still use Cargo's live index. By default, `lading` downgrades
-these index-lookup failures to warnings when the missing dependency is also in
-the publish plan and appears earlier in publish order.
+multiple workspace crates. Plain dry-runs still use Cargo's live index. By
+default, `lading` downgrades these index-lookup failures to warnings when the
+missing dependency is also in the publish plan and appears earlier in publish
+order.
 
 ##### Manual staged publishing
 
-When a release must be split manually, run `lading publish --live` for the
-foundational crate first, then run `lading publish` (dry-run) or
-`lading publish --live` for the remaining workspace once the new version is
-indexed:
+`lading publish --live` has no per-crate selector: without exclusions, one live
+invocation publishes the whole plan in its plan order. A dependency-derived
+plan, or an explicit `publish.order` that puts the foundational crate first,
+therefore uploads it before any dependant and needs no split. Split a release
+manually only when you deliberately want the foundational crate uploaded in an
+earlier live run, for example by temporarily adding the dependants to
+`publish.exclude`. An explicit `publish.order` must then name only the crates
+that remain publishable, because the planner rejects an order that references
+an excluded crate or omits a publishable one. Restore both settings for the
+second run, then run `lading publish` (dry-run) or `lading publish --live` for
+the remaining workspace once the new version is indexed:
 
 <!-- tested-example: users-guide-example-30 -->
 
 ```bash
 
-# 1. Publish the foundational crate live so crates.io has the new version.
+# 1. With the dependants temporarily excluded, and publish.order naming only
+#    the crates that remain publishable, publish the foundational crate live.
+#    Without the exclusions this invocation publishes the whole plan in order.
 lading publish --live --workspace-root path/to/workspace
 
-# 2. Once the new version is indexed, publish (or dry-run) dependent crates.
+# 2. Restore publish.exclude and publish.order. Once the new version is
+#    indexed, publish (or dry-run) the remaining crates.
 lading publish --workspace-root path/to/workspace
 ```
 
-`lading` skips crates whose versions are already on crates.io, so the second
-invocation only acts on the remaining crates.
+An already-published version is not uploaded again. The pipeline still runs
+`cargo package` for every planned crate; in a live run, `cargo publish` reports
+the existing version as already published, and `lading` logs a warning and
+continues. The second invocation therefore uploads only the versions that are
+still missing.
 
 ##### `--allow-unpublished-workspace-deps` (dry-run only)
 
@@ -958,7 +991,10 @@ lading publish --allow-unpublished-workspace-deps
 
 The override applies to both the `cargo package` step and the subsequent
 `cargo publish --dry-run` step (which packages internally and hits the same
-crates.io index lookup), so the dry run completes end-to-end.
+crates.io index lookup). A downgraded failure is still a failure: Cargo did not
+successfully package or verify that crate, and the dry run continues without
+validating it. The warning names the crate and the unindexed dependency, so the
+gap stays visible in the run's output.
 
 Use `--no-allow-unpublished-workspace-deps` to opt out during dry-runs and keep
 Cargo's index lookup strict:
@@ -972,13 +1008,18 @@ lading publish --no-allow-unpublished-workspace-deps
 `--allow-unpublished-workspace-deps` is rejected when combined with `--live`
 because the failure cannot be bypassed during a real publish.
 `--no-allow-unpublished-workspace-deps` remains valid with `--live`; it
-preserves the strict behaviour that live publishes already use. When the
-missing dependency is **not** in the publish plan, or when it appears **after**
-the current crate in `publish.order`, the failure is still treated as an error.
-Fix the explicit `publish.order` so foundational crates come before dependants,
-or remove `publish.order` and rely on dependency-derived topological sorting.
-Each such downgrade is counted and surfaced in the metrics summary emitted at
-exit; see [Observability](#observability).
+preserves the strict behaviour that live publishes already use.
+
+The failure stays fatal with `--no-allow-unpublished-workspace-deps`, and for
+programmatic callers with a default `PublishOptions()`, whose
+`allow_unpublished_workspace_deps` field defaults to `False`. It also stays
+fatal when the missing dependency is **not** in the publish plan, when it
+appears **after** the current crate in `publish.order`, or when Cargo's failure
+is not a recognized index-miss diagnostic naming that dependency. Fix the
+explicit `publish.order` so foundational crates come before dependants, or
+remove `publish.order` and rely on dependency-derived topological sorting. Each
+such downgrade is counted and surfaced in the metrics summary emitted at exit;
+see [Observability](#observability).
 
 ## Configuration reference (`lading.toml`)
 

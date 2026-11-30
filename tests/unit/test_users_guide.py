@@ -86,6 +86,20 @@ def test_users_guide_downstream_example_keeps_its_version() -> None:
     )
 
 
+def test_users_guide_explains_dry_run_versus_live_publish_order() -> None:
+    """Explain why a dry run can fail where a live run of the workspace works."""
+    content = Path("docs/users-guide.md").read_text(encoding="utf-8")
+
+    required_terms = (
+        "--no-allow-unpublished-workspace-deps",
+        "interleaved live pipeline",
+        "put the foundational crate first",
+    )
+    missing = [term for term in required_terms if term not in content]
+
+    assert not missing, f"users guide missing publish-order terms: {missing}"
+
+
 def test_users_guide_documents_relay_event_contract() -> None:
     """The relay event contract should remain visible to lading users."""
     content = Path("docs/users-guide.md").read_text(encoding="utf-8")
