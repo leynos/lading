@@ -53,7 +53,11 @@ def _run_bump(
         documentation_globs=("README.md",),
         documentation_command_languages=command_languages,
     )
-    options = bump.BumpOptions(configuration=configuration, workspace=workspace)
+    options = bump.BumpOptions(
+        configuration=configuration,
+        workspace=workspace,
+        rebuild_lockfiles=False,
+    )
     if dry_run:
         options = dc.replace(options, dry_run=True)
     return bump.run(tmp_path, "1.2.3", options=options)
@@ -109,7 +113,11 @@ def test_a_repeated_bump_reports_no_documentation_change(
         documentation_globs=("README.md",),
         documentation_command_languages=("console",),
     )
-    options = bump.BumpOptions(configuration=configuration, workspace=workspace)
+    options = bump.BumpOptions(
+        configuration=configuration,
+        workspace=workspace,
+        rebuild_lockfiles=False,
+    )
     _ = bump.run(tmp_path, "1.2.3", options=options)
 
     message = bump.run(tmp_path, "1.2.3", options=options)
@@ -154,7 +162,11 @@ def test_overlapping_globs_report_a_changed_file_once(
     message = bump.run(
         tmp_path,
         "1.2.3",
-        options=bump.BumpOptions(configuration=configuration, workspace=workspace),
+        options=bump.BumpOptions(
+            configuration=configuration,
+            workspace=workspace,
+            rebuild_lockfiles=False,
+        ),
     )
 
     assert message == snapshot, "the overlapping-glob summary drifted from its snapshot"
