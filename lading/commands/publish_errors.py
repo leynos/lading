@@ -71,7 +71,41 @@ class PublishError(PublishPreflightError):
     """
 
 
+class PublishCredentialsError(PublishPreflightError):
+    """Raise when a live publish cannot resolve registry credentials.
+
+    Parameters
+    ----------
+    *args
+        Positional arguments passed to :class:`PublishPreflightError`; the first
+        argument is the message naming the registries, the checked credential
+        sources, and the effective ``CARGO_HOME``.
+
+    Attributes
+    ----------
+    args
+        The message arguments stored by :class:`PublishPreflightError`.
+
+    Notes
+    -----
+    The live publish command raises this before the pre-flight checks start, so
+    a workspace that cannot authenticate never spends the pre-flight, staging,
+    and packaging time only to fail on its first ``cargo publish``. Dry runs do
+    not resolve credentials and never raise this error.
+
+    Examples
+    --------
+    >>> from lading.commands.publish_errors import PublishCredentialsError
+    >>> try:
+    ...     raise PublishCredentialsError("no credentials for crates-io")
+    ... except PublishPreflightError as exc:
+    ...     str(exc)
+    'no credentials for crates-io'
+    """
+
+
 __all__ = [
+    "PublishCredentialsError",
     "PublishError",
     "PublishPreflightError",
 ]

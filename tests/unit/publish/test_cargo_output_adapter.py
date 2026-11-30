@@ -6,6 +6,7 @@ from lading.commands.cargo_output_adapter import (
     CargoAlreadyPublishedFailure,
     CargoIndexLookupFailure,
     CargoSubprocessResult,
+    is_missing_registry_token_failure,
     parse_already_published_failure,
 )
 
@@ -182,3 +183,54 @@ def test_parse_index_lookup_failure_returns_structured_failure(
         stderr=stderr,
         missing_dependency_name=expected_name,
     ), "the parsed failure must retain the command context and dependency name"
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "stdout", "stderr", "expected"),
+    [
+        pytest.param(
+            101,
+            "",
+            "error: no token found, please run `cargo login`",
+            True,
+            id="stderr",
+        ),
+        pytest.param(
+            101,
+            "error: no token found",
+            "",
+            True,
+            id="stdout",
+        ),
+        pytest.param(
+            101,
+            "",
+            "error: No Token Found",
+            True,
+            id="case-insensitive",
+        ),
+        pytest.param(
+            101,
+            "",
+            "error: failed to verify token",
+            False,
+            id="unrelated-failure",
+        ),
+        pytest.param(
+            0,
+            "",
+            "note: no token found",
+            False,
+            id="successful-command",
+        ),
+    ],
+)
+def test_is_missing_registry_token_failure_matches_raw_streams(
+    exit_code: int, stdout: str, stderr: str, *, expected: bool
+) -> None:
+    """Cargo's missing-token diagnostic is recognised in either raw stream."""
+    result = CargoSubprocessResult(exit_code=exit_code, stdout=stdout, stderr=stderr)
+
+    assert is_missing_registry_token_failure(result) is expected, (
+        "only a non-zero invocation whose output reports a missing token may match"
+    )

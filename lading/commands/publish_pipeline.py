@@ -9,6 +9,7 @@ subprocess adapter used by the default runner.
 import collections.abc as cabc
 import dataclasses as dc
 import logging
+import os
 import time
 import typing as typ
 
@@ -16,9 +17,11 @@ from lading.commands.cargo_output_adapter import (
     CargoAlreadyPublishedFailure,
     CargoIndexLookupFailure,
     CargoSubprocessResult,
+    is_missing_registry_token_failure,
     parse_already_published_failure,
     parse_index_lookup_failure,
 )
+from lading.commands.publish_credential_report import format_missing_token_hint
 from lading.commands.publish_errors import PublishError, PublishPreflightError
 from lading.commands.publish_execution import (
     _CargoInvocation,
@@ -52,13 +55,22 @@ LOGGER = logging.getLogger(__name__)
 
 @dc.dataclass(frozen=True, slots=True)
 class _PublishExecutionOptions:
-    """Runtime flags that affect cargo package/publish invocations."""
+    """Runtime flags that affect cargo package/publish invocations.
+
+    Attributes
+    ----------
+    environ : cabc.Mapping[str, str] | None
+        Environment the ``cargo publish`` subprocess inherits, used to explain
+        the effective ``CARGO_HOME`` in a missing-token hint. :data:`None`
+        captures the process environment at the point the hint is built.
+    """
 
     live: bool
     allow_dirty: bool
     allow_unpublished_workspace_deps: bool = False
     sccache_stats: bool = False
     sccache_stats_json: Path | None = None
+    environ: cabc.Mapping[str, str] | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -217,7 +229,7 @@ def _publish_crate(
     )
     if state.sccache is not None:
         state.sccache.record(crate.name, "publish", result.elapsed_seconds)
-    _handle_publish_result(crate, result, state=state)
+    _handle_publish_result(crate, result, state=state, crate_root=crate_root)
 
 
 def _handle_publish_result(
@@ -225,6 +237,7 @@ def _handle_publish_result(
     result: _TimedCargoResult,
     *,
     state: _PublicationPipelineState,
+    crate_root: Path,
 ) -> None:
     """Handle a completed ``cargo publish`` invocation."""
     plan = state.plan
@@ -270,6 +283,9 @@ def _handle_publish_result(
     message = _format_cargo_failure_message(
         "publish", crate.name, exit_code, (stdout, stderr)
     )
+    if options.live and is_missing_registry_token_failure(cargo_result):
+        environ = os.environ if options.environ is None else options.environ
+        message = f"{message}\n\n{format_missing_token_hint(crate_root, environ)}"
     LOGGER.error(message)
     raise PublishError(message)
 

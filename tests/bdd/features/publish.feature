@@ -73,3 +73,25 @@ Feature: lading publish --allow-unpublished-workspace-deps flag
     When I run "lading publish --sccache-stats"
     Then a WARNING log should be emitted containing "does not name an sccache binary"
     And no PublishPreflightError should be raised
+
+  Scenario: Live publish without registry credentials fails before the pre-flight
+    Given a valid lading workspace
+    And the Cargo registry credentials are missing
+    When I run "lading publish --live"
+    Then the publish CLI exits with code 1
+    And the publish stderr contains "No Cargo registry credentials are available for: crates-io."
+    And the publish stderr contains "Effective CARGO_HOME:"
+    And the cargo check pre-flight double was not called
+
+  Scenario: Live publish with registry credentials logs the source without the token
+    Given a valid lading workspace
+    When I invoke lading publish with that workspace using --live
+    Then the publish CLI exits with code 0
+    And the publish stderr contains "found in credentials file"
+    And the publish stderr does not contain "bdd-test-token"
+
+  Scenario: Dry run ignores missing registry credentials
+    Given a valid lading workspace
+    And the Cargo registry credentials are missing
+    When I run "lading publish"
+    Then the publish CLI exits with code 0

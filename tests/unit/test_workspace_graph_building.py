@@ -62,6 +62,48 @@ def _build_two_crate_metadata(
     }
 
 
+def _assert_two_crate_models(graph: WorkspaceGraph) -> None:
+    """Assert publishability and dependency fields on both fixture crates."""
+    crates = graph.crates_by_name
+    assert set(crates) == {"crate", "helper"}, (
+        "the graph must index both workspace member crates by name"
+    )
+    crate = crates["crate"]
+    assert crate.publish is False, (
+        "a crate with an empty publish list must be marked unpublished"
+    )
+    assert crate.publish_registries == (), (
+        "an empty publish list must retain no registry names"
+    )
+    assert crate.readme_is_workspace is True, (
+        "a crate inheriting the workspace readme must be flagged accordingly"
+    )
+    assert crate.dependencies == (
+        WorkspaceDependency(
+            package_id="helper-id",
+            name="helper",
+            manifest_name="helper",
+            kind="dev",
+        ),
+    ), (
+        "crate.dependencies should equal expected WorkspaceDependency tuple, "
+        f"got {crate.dependencies!r}"
+    )
+    helper = crates["helper"]
+    assert helper.publish is True, (
+        "a crate published to crates-io must be marked publishable"
+    )
+    assert helper.publish_registries == ("crates-io",), (
+        "the publish allowlist registry names must be retained for publish checks"
+    )
+    assert helper.readme_is_workspace is False, (
+        "a crate with its own readme must not inherit the workspace readme"
+    )
+    assert helper.dependencies == (), (
+        f"helper.dependencies should be empty; got {helper.dependencies!r}"
+    )
+
+
 def test_build_workspace_graph_constructs_models(tmp_path: Path) -> None:
     """Convert metadata payloads into strongly typed workspace models."""
     workspace_root = tmp_path
@@ -102,38 +144,7 @@ def test_build_workspace_graph_constructs_models(tmp_path: Path) -> None:
     assert graph.workspace_root == workspace_root.resolve(), (
         "the graph root must be the resolved workspace root"
     )
-    crates = graph.crates_by_name
-    assert set(crates) == {"crate", "helper"}, (
-        "the graph must index both workspace member crates by name"
-    )
-    crate = crates["crate"]
-    assert crate.publish is False, (
-        "a crate with an empty publish list must be marked unpublished"
-    )
-    assert crate.readme_is_workspace is True, (
-        "a crate inheriting the workspace readme must be flagged accordingly"
-    )
-    assert crate.dependencies == (
-        WorkspaceDependency(
-            package_id="helper-id",
-            name="helper",
-            manifest_name="helper",
-            kind="dev",
-        ),
-    ), (
-        "crate.dependencies should equal expected WorkspaceDependency tuple, "
-        f"got {crate.dependencies!r}"
-    )
-    helper = crates["helper"]
-    assert helper.publish is True, (
-        "a crate published to crates-io must be marked publishable"
-    )
-    assert helper.readme_is_workspace is False, (
-        "a crate with its own readme must not inherit the workspace readme"
-    )
-    assert helper.dependencies == (), (
-        f"helper.dependencies should be empty; got {helper.dependencies!r}"
-    )
+    _assert_two_crate_models(graph)
 
 
 @pytest.mark.parametrize(

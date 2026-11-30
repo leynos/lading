@@ -408,6 +408,24 @@ staging begins.
 See [Staging exclusions](users-guide.md#staging-exclusions) for the pattern
 rules.
 
+## Live publish registry credentials
+
+`lading publish --live` now checks that a registry token can be resolved before
+it runs the pre-flight, so a misconfigured `CARGO_HOME` fails with exit code 1
+before any build, staging, or packaging work instead of after it. The failure
+names every source it checked for the failing crate and the effective
+`CARGO_HOME`; a successful check logs the source and never the token. A
+configured credential provider that lading cannot check without invoking it is
+reported by name and deferred to Cargo, so a publish is not failed merely
+because a provider might supply the token. A relative `CARGO_HOME` cannot be
+proved absent before staging, so it warns, records the result as
+`indeterminate`, and continues. Dry runs are unchanged, and the check records a
+new `publish.credentials.check` counter labelled by `outcome` and `source`.
+
+See
+[Registry credentials for a live publish](users-guide.md#registry-credentials-for-a-live-publish)
+and [ADR-0013](adrs/adr-0013-check-live-publish-registry-credentials.md).
+
 ## Staying on 0.3.1
 
 The 0.3.1 wheel remains available from its tagged release and continues to work
@@ -454,5 +472,8 @@ version is no longer updated automatically; see
 - [ ] Review documentation TOML snippets for version rewrites that relied on
       the broader documentation pass.
 - [ ] Run `lading bump --dry-run` on the migrated workspace before bumping.
+- [ ] Ensure a live `lading publish` can resolve a registry token, or expect
+      the new pre-flight credential failure. A deferred credential provider is
+      not a failure: the check reports it and lets Cargo invoke it.
 
 The affected-reader table above lists the same work by workspace shape.
