@@ -30,6 +30,7 @@ _LOCKFILE_STUB_MODULES = frozenset({
     "test_bump_manifest_updates",
     "test_bump_documentation_updates",
     "test_bump_documentation_previews",
+    "test_bump_docs_exclusions_workflow",
     "test_bump_context_properties",
     "test_bump_result_formatting",
     "test_bump_lockfile_rebuild",
@@ -472,3 +473,4 @@ def prepare_workspace_fixtures(
 ) -> PrepareWorkspaceFixtures:
     """Pre-assemble fixtures for prepare-workspace integration tests."""
     return publish_fixtures
+# weave: run 'weave explain tests/unit/conftest.py' for per-hunk detail, 'weave check' to verify your resolution

@@ -5,6 +5,12 @@
 string, indentation, block-quote or list prefix, and line endings. The TOML
 version policy that decides what to transform lives in
 :mod:`lading.commands.bump_docs_fences`.
+
+A fence preceded by an ``html_block`` token run containing the
+:data:`NO_BUMP_MARKER` comment is left as its original source. The marker is
+associated only through contiguous comment tokens at the fence's own nesting
+level, so prose, a heading, another fence, or a container boundary ends the
+association.
 """
 
 import collections.abc as cabc
@@ -18,6 +24,7 @@ if typ.TYPE_CHECKING:  # pragma: no cover - typing helpers only
     from markdown_it.token import Token
 
 __all__ = [
+    "NO_BUMP_MARKER",
     "extract_fence_indent",
     "render_fence",
     "replace_markdown_fences",
@@ -26,6 +33,10 @@ __all__ = [
 ]
 
 
+NO_BUMP_MARKER: typ.Final[str] = "<!-- lading: no-bump -->"
+_NO_BUMP_MARKER_PATTERN: typ.Final[re.Pattern[str]] = re.compile(
+    r"<!--\s*lading:\s*no-bump\s*-->"
+)
 _SOURCE_LINE: typ.Final[re.Pattern[str]] = re.compile(
     r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$"
 )
@@ -78,8 +89,10 @@ def replace_markdown_fences(
     lines = source_lines(markdown_text)
     output: list[str] = []
     last_index = 0
-    for token in tokens:
+    for index, token in enumerate(tokens):
         if not token_matches_language(token, language) or token.map is None:
+            continue
+        if _is_fence_protected(tokens, index):
             continue
         start, end = token.map
         output.append("".join(lines[last_index:start]))
@@ -94,6 +107,32 @@ def replace_markdown_fences(
         last_index = end
     output.append("".join(lines[last_index:]))
     return "".join(output)
+
+
+def _is_fence_protected(tokens: cabc.Sequence[Token], fence_index: int) -> bool:
+    """Return whether the fence at ``fence_index`` carries the opt-out marker.
+
+    The marker is associated through the contiguous run of ``html_block``
+    tokens directly before the fence at the fence's own nesting level. The run
+    ends at any other token type or level, so prose, a heading, another fence,
+    or a container boundary breaks the association. A marker written inside a
+    fence body is fence content, not an ``html_block`` token.
+
+    Returns
+    -------
+    bool
+        ``True`` when the marker protects the fence.
+    """
+    level = tokens[fence_index].level
+    index = fence_index - 1
+    while index >= 0:
+        token = tokens[index]
+        if token.type != "html_block" or token.level != level:
+            return False
+        if _NO_BUMP_MARKER_PATTERN.search(token.content):
+            return True
+        index -= 1
+    return False
 
 
 def token_matches_language(token: Token, language: str) -> bool:
