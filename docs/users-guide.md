@@ -945,30 +945,36 @@ order.
 ##### Manual staged publishing
 
 `lading publish --live` has no per-crate selector: without exclusions, one live
-invocation publishes the whole plan in order, so it already uploads the
-foundational crate before any dependant and needs no split. Split a release
+invocation publishes the whole plan in its plan order. A dependency-derived
+plan, or an explicit `publish.order` that puts the foundational crate first,
+therefore uploads it before any dependant and needs no split. Split a release
 manually only when you deliberately want the foundational crate uploaded in an
 earlier live run, for example by temporarily adding the dependants to
-`publish.exclude`; then run `lading publish` (dry-run) or
-`lading publish --live` for the remaining workspace once the new version is
-indexed:
+`publish.exclude`. An explicit `publish.order` must then name only the crates
+that remain publishable, because the planner rejects an order that references
+an excluded crate or omits a publishable one. Restore both settings for the
+second run, then run `lading publish` (dry-run) or `lading publish --live` for
+the remaining workspace once the new version is indexed:
 
 <!-- tested-example: users-guide-example-30 -->
 
 ```bash
 
-# 1. With the dependants temporarily excluded, publish the foundational crate
-#    live. Without the exclusions this invocation publishes the whole plan in
-#    order, foundational crate first.
+# 1. With the dependants temporarily excluded, and publish.order naming only
+#    the crates that remain publishable, publish the foundational crate live.
+#    Without the exclusions this invocation publishes the whole plan in order.
 lading publish --live --workspace-root path/to/workspace
 
-# 2. Remove the exclusions. Once the new version is indexed, publish (or
-#    dry-run) the remaining crates.
+# 2. Restore publish.exclude and publish.order. Once the new version is
+#    indexed, publish (or dry-run) the remaining crates.
 lading publish --workspace-root path/to/workspace
 ```
 
-`lading` skips crates whose versions are already on crates.io, so the second
-invocation only acts on the remaining crates.
+An already-published version is not uploaded again. The pipeline still runs
+`cargo package` for every planned crate; in a live run, `cargo publish` reports
+the existing version as already published, and `lading` logs a warning and
+continues. The second invocation therefore uploads only the versions that are
+still missing.
 
 ##### `--allow-unpublished-workspace-deps` (dry-run only)
 
