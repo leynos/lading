@@ -7,12 +7,18 @@ a released-workspace default live here too; the workspace and configuration
 builders live in :mod:`tests.unit.publish.provenance_workspace_doubles`.
 """
 
+import collections.abc as cabc
 import dataclasses as dc
 import typing as typ
 
 RELEASE_TAG = "v0.1.0"
 HEAD_OID = "1" * 40
 OTHER_OID = "2" * 40
+
+# The port's lookup methods answer strings or nothing; the journaling helper
+# is generic over the answer and the key it is looked up by.
+_Answer = typ.TypeVar("_Answer")
+_Key = typ.TypeVar("_Key")
 
 __all__ = [
     "HEAD_OID",
@@ -69,6 +75,37 @@ class ProvenanceRepositoryDouble:
         if failure is not None:
             raise failure
 
+    def _lookup(
+        self,
+        method: str,
+        table: cabc.Mapping[_Key, _Answer],
+        key: _Key,
+        *arguments: str,
+    ) -> _Answer | None:
+        """Journal one lookup call and return its scripted answer, if any.
+
+        Parameters
+        ----------
+        method : str
+            Port method name, recorded in :attr:`calls`.
+        table : cabc.Mapping[_Key, _Answer]
+            Scripted answers keyed by the value being looked up.
+        key : _Key
+            Value to look up in ``table``.
+        *arguments : str
+            Arguments to record. ``key`` is a structure (a revision, or a
+            remote and tag pair) while the journal keeps the call's own
+            argument strings.
+
+        Returns
+        -------
+        _Answer | None
+            The scripted answer for ``key``, or :data:`None` when the table has
+            no entry — matching a revision or remote tag that does not resolve.
+        """
+        self._record(method, *arguments)
+        return table.get(key)
+
     def is_valid_tag_ref(self, tag: str) -> bool:
         """Return the scripted ref-validity answer.
 
@@ -99,6 +136,10 @@ class ProvenanceRepositoryDouble:
             :attr:`local_tag_name`, unchanged.
         """
         self._record("find_local_tag", tag)
+        # Answer only when the scripted ref actually names the queried tag;
+        # a double that answered regardless would hide a mismatched lookup.
+        if self.local_tag_name != f"refs/tags/{tag}":
+            return None
         return self.local_tag_name
 
     def resolve_commit(self, revision: str) -> str | None:
@@ -115,8 +156,7 @@ class ProvenanceRepositoryDouble:
             The OID scripted in :attr:`commits`, or :data:`None` when the
             revision has no entry.
         """
-        self._record("resolve_commit", revision)
-        return self.commits.get(revision)
+        return self._lookup("resolve_commit", self.commits, revision, revision)
 
     def is_configured_remote(self, remote: str) -> bool:
         """Return whether ``remote`` is in the scripted configured set.
@@ -150,8 +190,7 @@ class ProvenanceRepositoryDouble:
         str | None
             The OID scripted in :attr:`remote` for the pair, or :data:`None`.
         """
-        self._record("remote_tag_oid", remote, tag)
-        return self.remote.get((remote, tag))
+        return self._lookup("remote_tag_oid", self.remote, (remote, tag), remote, tag)
 
 
 class RepositoryOptions(typ.TypedDict, total=False):
