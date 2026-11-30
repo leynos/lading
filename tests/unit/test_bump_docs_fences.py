@@ -5,12 +5,17 @@ item's marker and continuation indentation when it changes, and align its line
 splicing with MarkdownIt's own line boundaries.
 """
 
+import typing as typ
+
 import hypothesis.strategies as st
 import pytest
 from hypothesis import given
 from markdown_it import MarkdownIt
 
 from lading.commands import bump_docs_fences, bump_docs_markdown
+
+if typ.TYPE_CHECKING:
+    from syrupy.assertion import SnapshotAssertion
 
 
 def _list_fence(version: str) -> str:
@@ -40,6 +45,23 @@ def test_an_unchanged_fence_is_copied_verbatim() -> None:
     assert not changed, "a same-version rewrite must report no change"
     assert updated == text, (
         "an unchanged fence must be copied byte-for-byte, including its closer"
+    )
+
+
+def test_a_changed_fence_preserves_a_trailing_blank_line(
+    snapshot: SnapshotAssertion,
+) -> None:
+    """A blank line before the closer survives a changed fence."""
+    text = '```toml\n[dependencies]\nalpha = "0.1.0"\n\n```\n'
+
+    updated, changed = bump_docs_fences.rewrite_markdown_toml_fences(
+        text, ("alpha",), "1.2.3"
+    )
+
+    assert changed, "the dependency version must be rewritten"
+    assert updated == snapshot, "the rewritten fence drifted from its snapshot"
+    assert updated.endswith("\n\n```\n"), (
+        "the blank line before the closing fence must be preserved"
     )
 
 

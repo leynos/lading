@@ -607,9 +607,6 @@ members = [
 ]
 reason = "Two exception classes in unrelated subsystems that each record one diagnostic attribute before delegating to Exception.__init__. The attributes differ (an upload Outcome, a filesystem Path) and so do the classes' contracts; a shared base would couple release tooling to workspace cleanup."
 
-[[tool.duplication_gate.allow]]
-unit = "lading/config.py"
-reason = "The 'absent table yields defaults' contract that four sibling dataclasses implement for their own TOML section. Each guard is followed by that section's key whitelist and constructor call, and the guard is what makes the section optional. A shared helper would need the key set and constructor injected, trading four readable lines for a generic factory. NOTE: this key covers the whole file, so a new family inside config.py would also be silenced; re-adjudicate if config.py is restructured."
 
 [[tool.duplication_gate.allow]]
 members = [
@@ -665,6 +662,8 @@ reason = "Both guard modules open with the same stdlib and lading.utils.process 
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/publish_cargo_config.py::CargoConfiguration", "lading/commands/publish_outcome_report.py::PublishOutcomeReport"]
 reason = "Independent frozen value objects with different domains: Cargo credential configuration and publish outcome reporting. They share only a dataclass field list, and a shared base or helper would couple unrelated boundaries without removing logic."
+members = ["lading/commands/bump_commands.py::_composed_version", "lading/commands/bump_commands.py::_is_rewritable"]
+reason = "The predicate decides whether a value is safe to compose; the composer applies the target version and compares the result. Keeping them separate leaves the safety rule independently testable, and an extraction would merge policy with transformation."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"

@@ -1,0 +1,11 @@
+# serializer version: 1
+# name: test_a_changed_fence_preserves_a_trailing_blank_line
+  '''
+  ```toml
+  [dependencies]
+  alpha = "1.2.3"
+  
+  ```
+  
+  '''
+# ---

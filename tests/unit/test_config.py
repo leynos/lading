@@ -1,16 +1,12 @@
 """Tests for ``lading.config``."""
 
 import textwrap
-import typing as typ
 from pathlib import Path
 
 import pytest
 
 from lading import config as config_module
 from lading import config_publish_preflight as publish_preflight_config
-
-if typ.TYPE_CHECKING:
-    from syrupy.assertion import SnapshotAssertion
 
 
 def _write_config(tmp_path: Path, body: str) -> Path:
@@ -32,7 +28,6 @@ def test_load_configuration_parses_values(tmp_path: Path) -> None:
 
         [bump.documentation]
         globs = ["README.md", "docs/**/*.md"]
-        command_languages = ["Console", "sh", "console"]
 
         [publish]
         exclude = ["examples"]
@@ -62,13 +57,6 @@ def test_load_configuration_parses_values(tmp_path: Path) -> None:
         "README.md",
         "docs/**/*.md",
     ), "bump.documentation.globs must preserve the configured glob order"
-    assert configuration.bump.documentation.command_languages == (
-        "console",
-        "sh",
-    ), (
-        "bump.documentation.command_languages must lower-case entries and keep "
-        "first-seen order while dropping case-insensitive duplicates"
-    )
     assert configuration.publish.exclude == ("examples",), (
         "publish.exclude must load as a tuple of excluded crate names"
     )
@@ -236,9 +224,6 @@ def test_load_configuration_applies_defaults(tmp_path: Path) -> None:
     assert not configuration.bump.documentation.globs, (
         "bump.documentation.globs must default to an empty tuple"
     )
-    assert not configuration.bump.documentation.command_languages, (
-        "bump.documentation.command_languages must default to an empty tuple"
-    )
     assert configuration.preflight.unit_tests_only is False, (
         "unit_tests_only must default to off"
     )
@@ -250,95 +235,6 @@ def test_load_configuration_defaults_without_file(tmp_path: Path) -> None:
 
     assert configuration == config_module.LadingConfig(), (
         "a missing lading.toml must yield the default configuration"
-    )
-
-
-def test_documentation_config_coerces_command_languages() -> None:
-    """A bare string is accepted and absent values default to empty."""
-    configuration = config_module.DocumentationConfig.from_mapping({
-        "command_languages": "console"
-    })
-
-    assert configuration.command_languages == ("console",), (
-        "a bare command_languages string must coerce to a one-element tuple"
-    )
-    assert not config_module.DocumentationConfig.from_mapping({}).command_languages, (
-        "an absent command_languages key must default to an empty tuple"
-    )
-
-
-@pytest.mark.parametrize(
-    ("value", "message"),
-    [
-        pytest.param(
-            [""],
-            "bump.documentation.command_languages[0] must be non-blank.",
-            id="blank",
-        ),
-        pytest.param(
-            ["   "],
-            "bump.documentation.command_languages[0] must be non-blank.",
-            id="whitespace-only",
-        ),
-        pytest.param(
-            ["co nsole"],
-            "bump.documentation.command_languages[0] must not contain whitespace.",
-            id="embedded-whitespace",
-        ),
-        pytest.param(
-            ["console "],
-            "bump.documentation.command_languages[0] must not contain whitespace.",
-            id="trailing-whitespace",
-        ),
-        pytest.param(
-            ["toml"],
-            'bump.documentation.command_languages[0] must not be "toml"; '
-            "TOML fences are always scanned.",
-            id="toml",
-        ),
-        pytest.param(
-            ["TOML"],
-            'bump.documentation.command_languages[0] must not be "toml"; '
-            "TOML fences are always scanned.",
-            id="toml-uppercase",
-        ),
-        pytest.param(
-            [1],
-            "bump.documentation.command_languages[0] must be a string; received int.",
-            id="non-string-entry",
-        ),
-        pytest.param(
-            123,
-            "bump.documentation.command_languages must be a string or a "
-            "sequence of strings; received int.",
-            id="non-sequence",
-        ),
-    ],
-)
-def test_documentation_config_rejects_invalid_command_languages(
-    value: object, message: str
-) -> None:
-    """Every rejected command-language shape names its indexed configuration path."""
-    with pytest.raises(config_module.ConfigurationError) as excinfo:
-        config_module.DocumentationConfig.from_mapping({"command_languages": value})
-
-    assert str(excinfo.value) == message, (
-        "the command-language diagnostic must name the offending entry"
-    )
-
-
-def test_documentation_config_command_language_errors(
-    snapshot: SnapshotAssertion,
-) -> None:
-    """Representative command-language errors stay stable and actionable."""
-    messages: list[str] = []
-    for value in ([""], ["co nsole"], ["toml"], [1]):
-        with pytest.raises(config_module.ConfigurationError) as excinfo:
-            config_module.DocumentationConfig.from_mapping({"command_languages": value})
-        messages.append(str(excinfo.value))
-
-    assert messages == snapshot, (
-        "the command-language diagnostics drifted from their recorded snapshot"
     )
 
 

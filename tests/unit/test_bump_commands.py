@@ -82,6 +82,31 @@ def _rewrite(
             id="quoted-flag-name",
         ),
         pytest.param(
+            "cargo install alpha --version '>=1'\n",
+            "cargo install alpha --version '>=2.0.0'\n",
+            id="greater-or-equal-comparator",
+        ),
+        pytest.param(
+            "cargo add 'alpha@>=1'\n",
+            "cargo add 'alpha@>=2.0.0'\n",
+            id="attached-greater-or-equal-comparator",
+        ),
+        pytest.param(
+            "cargo add alpha@1.0.0 > install.log\n",
+            "cargo add alpha@2.0.0 > install.log\n",
+            id="spaced-redirection",
+        ),
+        pytest.param(
+            "cargo install alpha --version 1.0.0 --\n",
+            "cargo install alpha --version 2.0.0 --\n",
+            id="terminator-with-one-positional",
+        ),
+        pytest.param(
+            "cargo install --version 1.0.0 -- alpha\n",
+            "cargo install --version 2.0.0 -- alpha\n",
+            id="positional-after-terminator",
+        ),
+        pytest.param(
             "cargo add beta@1.0.0 alpha@1.0.0\n",
             "cargo add beta@1.0.0 alpha@2.0.0\n",
             id="mixed-positionals",
@@ -129,6 +154,22 @@ def test_rewrite_recognised_command_forms(body: str, expected: str) -> None:
         pytest.param(
             "cargo add 'alpha@${VERSION:-1.0.0}'\n",
             id="attached-shell-expansion",
+        ),
+        pytest.param(
+            "cargo add alpha@1.0.0>install.log\n",
+            id="attached-redirection",
+        ),
+        pytest.param(
+            "cargo add 'alpha@1.0.0<install.log'\n",
+            id="quoted-redirection",
+        ),
+        pytest.param(
+            "cargo install alpha --version 1.0.0 -- beta\n",
+            id="shared-flag-with-two-positionals",
+        ),
+        pytest.param(
+            "cargo install alpha --version 1.0.0 > install.log\n",
+            id="spaced-redirection-makes-flag-ambiguous",
         ),
     ],
 )
@@ -224,6 +265,19 @@ def test_a_comment_is_not_a_command() -> None:
     ), updated
 
 
+def test_a_trailing_blank_line_survives_a_command_rewrite(
+    snapshot: SnapshotAssertion,
+) -> None:
+    """The shared fence reconstruction keeps a blank line before the closer."""
+    markdown = "```console\ncargo add alpha@1.0.0\n\n```\n"
+
+    updated, changed = _rewrite(markdown)
+
+    assert changed is True, "the command must be rewritten"
+    assert updated == snapshot, "the rewritten fence drifted from its snapshot"
+    assert updated.endswith("\n\n```\n"), "the blank line before the closer is gone"
+
+
 def test_an_apostrophe_in_a_comment_does_not_swallow_the_next_command() -> None:
     """A comment ends at the physical line even when it contains an apostrophe."""
     body = "# user's note\ncargo add alpha@1.0.0\n"
@@ -232,6 +286,18 @@ def test_an_apostrophe_in_a_comment_does_not_swallow_the_next_command() -> None:
 
     assert changed is True, "the command after the comment must be rewritten"
     assert updated == _fence("# user's note\ncargo add alpha@2.0.0\n"), updated
+
+
+def test_attached_versions_after_the_terminator_are_unchanged() -> None:
+    """A positional after ``--`` counts but is never edited itself."""
+    body = "cargo add alpha@1.0.0 -- beta@1.0.0\n"
+
+    updated, changed = _rewrite(_fence(body), targets=("alpha", "beta"))
+
+    assert changed is True, "the version before ``--`` must be rewritten"
+    assert updated == _fence("cargo add alpha@2.0.0 -- beta@1.0.0\n"), (
+        "the post-terminator crate must keep its version"
+    )
 
 
 def test_tokens_after_the_option_terminator_are_unchanged() -> None:

@@ -40,7 +40,8 @@ __all__ = ["rewrite_markdown_command_fences"]
 
 _SUBCOMMANDS: typ.Final[frozenset[str]] = frozenset({"add", "binstall", "install"})
 _VERSION_OPTIONS: typ.Final[frozenset[str]] = frozenset({"--vers", "--version"})
-_SHELL_EXPANSION_CHARACTERS: typ.Final[frozenset[str]] = frozenset("${}`")
+_UNSAFE_VERSION_CHARACTERS: typ.Final[frozenset[str]] = frozenset("${}`")
+_REDIRECTION_CHARACTERS: typ.Final[frozenset[str]] = frozenset("<>")
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -58,12 +59,16 @@ class _Positional:
         Offset of the attached version, when one was parsed.
     version_end : int
         Offset just past the attached version, when one was parsed.
+    is_eligible : bool
+        Whether the positional precedes ``--`` and may be edited. Positionals
+        after the terminator still count towards the single-positional rule.
     """
 
     crate: str
     version: str | None = None
     version_start: int = 0
     version_end: int = 0
+    is_eligible: bool = True
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -239,12 +244,19 @@ def _scan_arguments(
     options = VALUE_OPTIONS[subcommand]
     positionals: list[_Positional] = []
     version_token: ShellToken | None = None
+    after_terminator = False
     index = 0
     while index < len(tokens):
         token = tokens[index]
         text = _argument_text(token)
+        if after_terminator:
+            positionals.append(_parse_positional(token, is_eligible=False))
+            index += 1
+            continue
         if text == "--":
-            break
+            after_terminator = True
+            index += 1
+            continue
         if text in _VERSION_OPTIONS:
             version_token, index = _version_option(tokens, index)
             continue
@@ -281,19 +293,20 @@ def _option_step(text: str, options: frozenset[str]) -> int | None:
     return None
 
 
-def _parse_positional(token: ShellToken) -> _Positional:
+def _parse_positional(token: ShellToken, *, is_eligible: bool = True) -> _Positional:
     """Return the crate name and attached version of a positional token."""
     if not token.is_editable:
-        return _Positional(crate=token.text)
+        return _Positional(crate=token.text, is_eligible=is_eligible)
     crate, separator, version = token.value.partition("@")
     if not separator:
-        return _Positional(crate=token.value)
+        return _Positional(crate=token.value, is_eligible=is_eligible)
     version_start = token.value_start + len(crate) + 1
     return _Positional(
         crate=crate,
         version=version,
         version_start=version_start,
         version_end=version_start + len(version),
+        is_eligible=is_eligible,
     )
 
 
@@ -305,6 +318,8 @@ def _attached_edits(
     """Return edits for ``<crate>@<version>`` positionals that name targets."""
     edits: list[_Edit] = []
     for positional in positionals:
+        if not positional.is_eligible:
+            continue
         if positional.crate not in dependency_targets or positional.version is None:
             continue
         edit = _span_edit(
@@ -329,12 +344,18 @@ def _span_edit(
     existing: str, start: int, end: int, target_version: str
 ) -> _Edit | None:
     """Return an edit that composes ``existing`` with ``target_version``."""
-    if not _is_rewritable(existing):
-        return None
-    replacement = compose_requirement(existing, target_version)
-    if replacement == existing:
+    replacement = _composed_version(existing, target_version)
+    if replacement is None:
         return None
     return _Edit(start=start, end=end, replacement=replacement)
+
+
+def _composed_version(existing: str, target_version: str) -> str | None:
+    """Return the composed version, or ``None`` when it cannot be rewritten."""
+    replacement = compose_requirement(existing, target_version)
+    if replacement != existing and _is_rewritable(existing):
+        return replacement
+    return None
 
 
 def _has_digit(text: str) -> bool:
@@ -345,9 +366,20 @@ def _has_digit(text: str) -> bool:
 def _has_unsafe_character(text: str) -> bool:
     """Return whether ``text`` contains whitespace or shell expansion syntax."""
     return any(
-        character.isspace() or character in _SHELL_EXPANSION_CHARACTERS
+        character.isspace() or character in _UNSAFE_VERSION_CHARACTERS
         for character in text
     )
+
+
+def _has_embedded_redirection(version: str) -> bool:
+    """Return whether ``version`` contains a redirection after its first digit."""
+    digit_seen = False
+    for character in version:
+        if character.isdigit():
+            digit_seen = True
+        elif digit_seen and character in _REDIRECTION_CHARACTERS:
+            return True
+    return False
 
 
 def _is_rewritable(version: str) -> bool:
@@ -356,6 +388,7 @@ def _is_rewritable(version: str) -> bool:
         _has_digit(version)
         and "," not in version
         and not _has_unsafe_character(version)
+        and not _has_embedded_redirection(version)
     )
 
 

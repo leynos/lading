@@ -156,7 +156,26 @@ def render_fence(
     rendered = "".join(
         f"{continuation}{line}{ending}" for line in body_text.split("\n")
     )
+    # Reconstruction emits one line ending after the last body line. Preserve
+    # any blank lines the original fence carried before its closer.
+    rendered += ending * max(0, _trailing_line_breaks(token.content) - 1)
     return opener + rendered + closer
+
+
+def _trailing_line_breaks(text: str) -> int:
+    """Return the number of consecutive line breaks ending ``text``."""
+    count = 0
+    index = len(text)
+    while index > 0:
+        if text.endswith("\r\n", 0, index):
+            index -= 2
+            count += 1
+        elif text[index - 1] in "\r\n":
+            index -= 1
+            count += 1
+        else:
+            break
+    return count
 
 
 def _terminated_opener(opener: str, ending: str) -> str:

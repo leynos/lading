@@ -120,6 +120,7 @@ lading [--workspace-root <path>] <subcommand> [options]
   through every call. The CLI sets up this context before dispatching a
   subcommand and falls back to on-demand loading when commands are invoked
   programmatically. Table-specific records live beside it:
+  `lading.config_documentation` owns the `[bump.documentation]` table,
   `lading.config_manifest_rewrites` owns the configured non-member rewrite
   records and `lading.config_publish_preflight` owns the publish and preflight
   records, while `lading/config.py` re-exports them and assembles
@@ -515,8 +516,10 @@ lading bump <new_version> [--dry-run] [--diff]
   backslash continues a command onto the next line; a token beginning with `#`
   ends its physical line as a comment. Arguments are classified with
   per-subcommand sets of Cargo options that take a value; other options are
-  flags, `--opt=value` is one token, and `--` ends classification. Quoted
-  option names are classified by their unquoted value.
+  flags, `--opt=value` is one token, and `--` ends classified-option parsing.
+  Tokens after `--` are counted as positionals for the single-positional rule
+  but are never edited. Quoted option names are classified by their unquoted
+  value.
 - Rewrites are span edits applied from the last span to the first. A positional
   `<crate>@<version>` is rewritten when the crate is an exact, non-excluded
   target. A `--version` or `--vers` value is rewritten only when the command
@@ -524,9 +527,12 @@ lading bump <new_version> [--dry-run] [--diff]
   attached `@version`. Values are composed with
   `bump_toml_dependencies.compose_requirement`, which preserves an operator
   prefix such as `^`, `~`, or `=`. Values with no digit, a comma, whitespace,
-  or shell expansion syntax are skipped so an edit cannot remove text outside
-  the version. `--version=<version>`, the standalone `cargo-binstall`
-  executable, environment-variable prefixes, and `sudo` are not recognized.
+  shell expansion syntax, or a redirection after the first digit are skipped so
+  an edit cannot remove text outside the version. A spaced redirection still
+  counts as an argument, which can make a flag rewrite too ambiguous to apply.
+  `--version=<version>`, the standalone `cargo-binstall` executable,
+  environment-variable prefixes, and `sudo` are not recognized. A changed fence
+  keeps the original blank lines before its closing fence.
 - The command pass reports a semantic change flag rather than comparing text,
   and returns the original content object when there is no edit. The
   documentation stage ORs that flag with the TOML flag, so a file is proposed,
