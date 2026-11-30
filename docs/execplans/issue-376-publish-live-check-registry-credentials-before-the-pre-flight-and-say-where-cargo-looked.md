@@ -379,6 +379,10 @@ twice for a change of this shape; the nearest plan
     change's scope, and ADR-0013 places the subsystem in the command layer.
   - Gate round 20: all six gates green (2304 passed, 29 skipped, 123
     snapshots).
+  - CodeScene then flagged the three index-resolution tests as duplication in
+    new code (code health 9.39); they are now one parametrized case. Gate
+    round 21: all six gates green (2303 passed, 29 skipped, 123 snapshots),
+    and a local `cs delta` against the base reports no findings.
 - [ ] Delivery: push, draft PR, CodeRabbit convergence, merge.
 
 ## Surprises & discoveries
