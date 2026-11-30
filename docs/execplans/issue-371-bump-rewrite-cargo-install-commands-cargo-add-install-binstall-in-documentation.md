@@ -654,13 +654,14 @@ failed milestone can be reverted without disturbing the others.
   snapshot test passed.
 - Milestone 2: `make test` reported 2,149 passed and 29 skipped after the
   CodeRabbit hardening.
-- Final local gates at `a6ffc1c4`: `make check-fmt`, `make lint` (including
-  Ruff, Interrogate, Pylint, df12-pylint, ambrleaks, Skylos, and duplication),
-  `make typecheck`, `make test` (2,278 passed, 29 skipped),
+- Final local gates at code head `e38326f1`: `make check-fmt`, `make lint`
+  (including Ruff, Interrogate, Pylint, df12-pylint, ambrleaks, Skylos, and
+  duplication), `make typecheck`, `make test` (2,282 passed, 29 skipped),
   `make markdownlint`, and `make nixie` all pass.
 - Command-module coverage measured with `pytest --cov` is 99% overall:
   `bump_command_arguments.py` 100%, `bump_command_options.py` 100%,
-  `bump_command_tokens.py` 99%, and `bump_commands.py` 97%.
+  `bump_command_grouping.py` 99%, `bump_command_tokens.py` 99%, and
+  `bump_commands.py` 97%.
 - CodeScene reports 10.00 for every touched production file, including the
   final refactors. Hosted CodeScene and CI were green on the immediately
   preceding head; the final head is rechecked before merge.
