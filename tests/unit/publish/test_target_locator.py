@@ -68,7 +68,7 @@ def test_each_crate_root_is_asked_once_and_remembered() -> None:
 )
 def test_unusable_cargo_metadata_is_reported(stdout: str) -> None:
     """A target directory that cannot be read stops the run with a reason."""
-    locator = CargoTargetLocator(_Cargo(stdout, exit_code=101))
+    locator = CargoTargetLocator(_Cargo(stdout))
 
     with pytest.raises(ArchiveUnavailableError, match="target directory"):
         locator(Path("/ws/alpha"))
@@ -103,4 +103,19 @@ def test_locator_uses_the_supplied_redaction_outside_ambient_scope() -> None:
 
     assert str(failed.value).endswith("illustrative phrase"), (
         "only the supplied transform should determine the adapter's message"
+    )
+
+
+def test_failed_metadata_with_valid_output_cannot_supply_directories() -> None:
+    """A valid document only counts when Cargo reports success."""
+    crate = Path("/ws/alpha")
+    cargo = _Cargo(exit_code=101)
+    locator = CargoTargetLocator(cargo)
+
+    with pytest.raises(ArchiveUnavailableError, match="cargo metadata exited 101"):
+        locator(crate)
+
+    cargo.exit_code = 0
+    assert locator(crate).target == Path("/targets/alpha"), (
+        "a failed answer must not be cached"
     )

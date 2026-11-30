@@ -219,7 +219,7 @@ def _assert_nothing_ran(rig: _Rig, result: subprocess.CompletedProcess[str]) -> 
         (
             _digest_line("alpha") + _digest_line("beta") + _digest_line("delta"),
             {},
-            "delta-0.1.0.crate, which is not in the plan",
+            "1 digest entry outside the plan",
         ),
         (
             _digest_line("alpha") + _digest_line("beta"),

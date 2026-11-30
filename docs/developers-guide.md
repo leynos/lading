@@ -2256,17 +2256,16 @@ deliberately narrow and everything it needs is injected:
   records outcomes. `publish_digest_run` selects the registry adapter and
   `create_verifier` binds it with the target locator and outcome observer.
   Before packaging, `decide_published` invokes the network-capable
-  `lookup_published_digest`, compares the result and records the outcome.
-  Packaging precedes publishing for each crate in both pipeline modes, so
-  `is_already_published` reads the outcome of that crate's packaging step
-  before the publish step. Before each Cargo command, `snapshot_archive`
-  records the expected output's file identity and change times, so
-  `check_archive` refuses a pre-existing archive Cargo left alone. It compares
-  the fresh output with `PACKAGED` after `cargo package`, with
-  `DRY_RUN_PUBLISH` after `cargo publish --dry-run`, and with `UPLOADED` after
-  a live publish. The pipeline calls `mark_unverified` when a failed Cargo step
-  is downgraded to a warning and `confirm_already_published` compares a version
-  Cargo reports as taken.
+  `fetch_published_digest`, compares the result and records the outcome.
+  Packaging precedes publishing for each crate in both pipeline modes. Its
+  explicit decision tells the publish step whether to skip. Before each Cargo
+  command, `snapshot_archive` records the expected output's file identity and
+  change times, so `check_archive` refuses a pre-existing archive Cargo left
+  alone. It compares the fresh output with `PACKAGED` after `cargo package`,
+  with `DRY_RUN_PUBLISH` after `cargo publish --dry-run`, and with `UPLOADED`
+  after a live publish. The pipeline calls `mark_unverified` when a failed
+  Cargo step is downgraded to a warning and `confirm_already_published`
+  compares a version Cargo reports as taken.
 - `publish_target_dir.CargoTargetLocator` caches the directory query for
   each crate root and formats failures with the supplied redaction function.
   Archive hashing and file-stamp inspection are injected into the verifier.
@@ -3210,44 +3209,17 @@ observations.
 ### Per-crate publication helpers
 
 `lading.commands.publish_pipeline` owns `_package_crate`, `_publish_crate`,
-`_CrateAction`, `_for_each_publishable_crate`, `_PublicationPipelineState`, and
-`_dispatch_publication`. Tests patch these symbols at their canonical module;
-`publish.py` does not provide compatibility aliases.
+`_PublicationPipelineState`, and `_dispatch_publication`.
 
-`_package_crate` and `_publish_crate` are the atomic units of the publication
-pipeline. Both accept the crate entry, publication state, and command runner
-explicitly, then execute exactly one `cargo` invocation against the crate's
-staging root:
+`_package_crate` receives the crate, publication state and runner. It returns a
+`PublishedDecision` for the publish phase. A checked publish returns a skip
+when the registry already holds the matching archive. Otherwise it runs
+`cargo package` in the staged crate root and returns the decision to proceed.
+`_publish_crate` receives that decision with the same crate, state and runner.
 
-```python
-_package_crate(
-    crate: WorkspaceCrate,
-    state: _PublicationPipelineState,
-    *,
-    runner: _CommandRunner,
-) -> None
-_publish_crate(
-    crate: WorkspaceCrate,
-    state: _PublicationPipelineState,
-    *,
-    runner: _CommandRunner,
-) -> None
-```
-
-`_CrateAction` is the shared `typing.Protocol` for single-crate pipeline steps;
-its `__call__` signature is `(crate, state, *, runner) -> None`, matching
-`_package_crate` and `_publish_crate` exactly.
-`_for_each_publishable_crate(state, *, runner, action: _CrateAction) -> None`
-iterates `state.plan.publishable` in pipeline order and applies `action` to
-each crate; both `_package_publishable_crates` and `_publish_crates` delegate
-to it, passing `_package_crate` or `_publish_crate` as the action respectively.
-The live pipeline (`_execute_live_publication_pipeline`) deliberately bypasses
-this helper and manages its own loop, interleaving `_package_crate` and
-`_publish_crate` per crate so that a freshly packaged crate is uploaded before
-packaging begins for the next. New per-crate steps intended for the batched
-(dry-run) pipeline should therefore be written as `_CrateAction`-conforming
-functions dispatched through `_for_each_publishable_crate`; steps that must
-interleave packaging and publishing belong in the live pipeline instead.
+The dry-run pipeline collects decisions by crate during the packaging phase and
+passes them into the publish phase. The live pipeline passes each crate's
+decision directly between the two steps before it proceeds to the next crate.
 
 `_PublicationPipelineState` carries only publish-domain state: the resolved
 `PublishPlan`, the `PublishPreparation`, and `_PublishExecutionOptions`.

@@ -747,10 +747,9 @@ reason = "_recorded_stage calls this method through the StageRecorder protocol, 
 type = "method"
 full_name = [
     "lading.commands.publish_archive_check.ArchiveVerifier.check_archive",
-    "lading.commands.publish_archive_check.ArchiveVerifier.is_already_published",
     "lading.commands.publish_archive_check.ArchiveVerifier.outcome_of",
     "lading.commands.publish_archive_check.ArchiveVerifier.mark_unverified",
-    "lading.commands.publish_archive_check.ArchiveVerifier.lookup_published_digest",
+    "lading.commands.publish_archive_check.ArchiveVerifier.fetch_published_digest",
     "lading.commands.publish_archive_check.ArchiveVerifier.snapshot_archive",
     "lading.commands.publish_archive_check.ArchiveVerifier._archive_paths",
     "lading.commands.publish_archive_check.ArchiveVerifier.decide_published",

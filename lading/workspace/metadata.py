@@ -31,8 +31,7 @@ from lading.runtime import (
     subprocess_runner,
 )
 from lading.utils import normalize_workspace_root
-from lading.utils.process import command_detail
-from lading.utils.secret_scope import active_secrets
+from lading.utils.process import selected_command_output
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from pathlib import Path
@@ -53,9 +52,16 @@ class CargoExecutableNotFoundError(CargoMetadataError):
 class CargoMetadataInvocationError(CargoMetadataError):
     """Raised when ``cargo metadata`` exits with a failure code."""
 
-    def __init__(self, exit_code: int, stdout: str, stderr: str) -> None:
+    def __init__(
+        self,
+        exit_code: int,
+        stdout: str,
+        stderr: str,
+        *,
+        redact: cabc.Callable[[str], str] = str,
+    ) -> None:
         """Summarise the failing invocation for the caller."""
-        message = command_detail(stdout, stderr, secrets=active_secrets()) or (
+        message = redact(selected_command_output(stdout, stderr)).strip() or (
             f"cargo metadata exited with status {exit_code}"
         )
         super().__init__(message)
@@ -184,6 +190,7 @@ def load_cargo_metadata(
     *,
     runner: CommandRunner | None = None,
     query: MetadataQuery | None = None,
+    redact: cabc.Callable[[str], str] = str,
 ) -> cabc.Mapping[str, typ.Any]:
     """Execute ``cargo metadata`` and parse the resulting JSON payload.
 
@@ -195,6 +202,8 @@ def load_cargo_metadata(
         Explicit command runner to use instead of the ambient/default runner.
     query : MetadataQuery | None
         The flags to pass; ``None`` asks for the full dependency graph.
+    redact : Callable[[str], str]
+        Prepare captured Cargo diagnostics for display.
 
     Returns
     -------
@@ -225,5 +234,7 @@ def load_cargo_metadata(
         command_runner, root_path, MetadataQuery() if query is None else query
     )
     if exit_code != 0:
-        raise CargoMetadataInvocationError(exit_code, stdout_text, stderr_text)
+        raise CargoMetadataInvocationError(
+            exit_code, stdout_text, stderr_text, redact=redact
+        )
     return _parse_cargo_metadata(stdout_text)

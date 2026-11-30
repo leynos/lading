@@ -67,18 +67,16 @@ def _handle_package_failure(
 ) -> None:
     """Downgrade an in-plan index miss from ``cargo package``, else raise."""
     options = state.options
+    cargo_result = CargoSubprocessResult(result.exit_code, *result.streams)
     lookup_failure = parse_index_lookup_failure(
-        crate_name=crate.name,
-        subcommand="package",
-        result=CargoSubprocessResult(
-            exit_code=result.exit_code,
-            stdout=result.stdout,
-            stderr=result.stderr,
-        ),
+        crate_name=crate.name, subcommand="package", result=cargo_result
     )
     if lookup_failure is None:
         message = _format_cargo_failure_message(
-            "package", crate.name, result.exit_code, result.streams
+            "package",
+            crate.name,
+            cargo_result,
+            redact=options.redact,
         )
         LOGGER.error(message)
         raise PublishPreflightError(message)
@@ -115,9 +113,7 @@ def _handle_publish_failure(
     PublishError
         If Cargo reports a failure that cannot be downgraded.
     """
-    cargo_result = CargoSubprocessResult(
-        exit_code=result.exit_code, stdout=result.stdout, stderr=result.stderr
-    )
+    cargo_result = CargoSubprocessResult(result.exit_code, *result.streams)
     already_published: CargoAlreadyPublishedFailure | None = (
         parse_already_published_failure(cargo_result)
     )
@@ -136,7 +132,10 @@ def _handle_publish_failure(
         )
         return True
     message = _format_cargo_failure_message(
-        "publish", crate.name, result.exit_code, result.streams
+        "publish",
+        crate.name,
+        cargo_result,
+        redact=state.options.redact,
     )
     LOGGER.error(message)
     raise PublishError(message)

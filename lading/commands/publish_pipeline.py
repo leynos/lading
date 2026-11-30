@@ -13,7 +13,12 @@ import time
 import typing as typ
 
 from lading.commands import publish_failures
-from lading.commands.publish_archive_check import DRY_RUN_PUBLISH, PACKAGED, UPLOADED
+from lading.commands.publish_archive_check import (
+    DRY_RUN_PUBLISH,
+    PACKAGED,
+    UPLOADED,
+    PublishedDecision,
+)
 from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_execution import (
     _CargoInvocation,
@@ -48,6 +53,7 @@ class _PublishExecutionOptions:
     sccache_stats_json: Path | None = None
     locked: bool = False
     verifier: ArchiveVerifier | None = None
+    redact: cabc.Callable[[str], str] = str
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -65,37 +71,16 @@ class _PublicationPipelineState:
         return f"{self.plan.publishable.index(crate) + 1}/{len(self.plan.publishable)}"
 
 
-class _CrateAction(typ.Protocol):
-    """Action applied to each crate in the publication pipeline."""
-
-    def __call__(
-        self,
-        crate: WorkspaceCrate,
-        state: _PublicationPipelineState,
-        *,
-        runner: CommandRunner,
-    ) -> None:
-        """Process a single staged crate from the pipeline."""
-
-
-def _for_each_publishable_crate(
-    state: _PublicationPipelineState,
-    *,
-    runner: CommandRunner,
-    action: _CrateAction,
-) -> None:
-    """Apply *action* to every publishable crate in pipeline order."""
-    for crate in state.plan.publishable:
-        action(crate, state, runner=runner)
-
-
 def _package_publishable_crates(
     state: _PublicationPipelineState,
     *,
     runner: CommandRunner,
-) -> None:
-    """Package each publishable crate in order using the staged workspace."""
-    _for_each_publishable_crate(state, runner=runner, action=_package_crate)
+) -> dict[str, PublishedDecision]:
+    """Package crates in plan order and return their publication decisions."""
+    return {
+        crate.name: _package_crate(crate, state, runner=runner)
+        for crate in state.plan.publishable
+    }
 
 
 def _cargo_flags(options: _PublishExecutionOptions) -> tuple[str, ...]:
@@ -130,17 +115,26 @@ def _package_crate(
     state: _PublicationPipelineState,
     *,
     runner: CommandRunner,
-) -> None:
+) -> PublishedDecision:
     """Package one publishable crate using the staged workspace.
 
     Under ``--expect-digests`` a version already on crates.io is compared first
     and, when identical, not packaged at all: its published bytes are what
     matter, whatever a local build would produce.
+
+    Returns
+    -------
+    PublishedDecision
+        Whether the later publish step should proceed.
     """
     plan = state.plan
     options = state.options
-    if options.verifier is not None and options.verifier.decide_published(crate):
-        return
+    verifier = options.verifier
+    if (
+        verifier is not None
+        and verifier.decide_published(crate) is PublishedDecision.SKIP
+    ):
+        return PublishedDecision.SKIP
     package_args = _cargo_flags(options)
     crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
     position = state.position(crate)
@@ -161,7 +155,7 @@ def _package_crate(
             options.verifier.mark_unverified(
                 crate, "cargo package was downgraded to a warning; no archive built"
             )
-        return
+        return PublishedDecision.PROCEED
     LOGGER.info(
         "Successfully packaged crate %s (%s) in %.1fs",
         crate.name,
@@ -170,15 +164,19 @@ def _package_crate(
     )
     if options.verifier is not None:
         options.verifier.check_archive(crate, crate_root, PACKAGED, previous=previous)
+    return PublishedDecision.PROCEED
 
 
 def _publish_crates(
     state: _PublicationPipelineState,
     *,
     runner: CommandRunner,
+    decisions: cabc.Mapping[str, PublishedDecision],
 ) -> None:
-    """Publish each crate in order, respecting dry-run vs live mode."""
-    _for_each_publishable_crate(state, runner=runner, action=_publish_crate)
+    """Publish each crate in plan order using the packaging phase decisions."""
+    for crate in state.plan.publishable:
+        decision = decisions.get(crate.name, PublishedDecision.PROCEED)
+        _publish_crate(crate, state, runner=runner, decision=decision)
 
 
 def _publish_crate(
@@ -186,20 +184,15 @@ def _publish_crate(
     state: _PublicationPipelineState,
     *,
     runner: CommandRunner,
+    decision: PublishedDecision = PublishedDecision.PROCEED,
 ) -> None:
-    """Publish one crate after its packaging step has decided whether to skip.
-
-    Both live and dry-run dispatch finish packaging for this crate before
-    calling here, so an already-published outcome belongs to this run.
-    """
+    """Publish one crate unless its packaging step decided to skip it."""
+    if decision is PublishedDecision.SKIP:
+        return
     plan = state.plan
     options = state.options
     publish_args = (*_cargo_flags(options), *(() if options.live else ("--dry-run",)))
     crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
-    if options.verifier is not None and options.verifier.is_already_published(crate):
-        # Found identical on crates.io before packaging: nothing to upload, so
-        # a rerun of an interrupted release resumes safely.
-        return
     previous = (
         None
         if options.verifier is None
@@ -272,8 +265,8 @@ def _execute_live_publication_pipeline(
     for crate in plan.publishable:
         LOGGER.info("Live pipeline: starting crate %s", crate.name)
         try:
-            _package_crate(crate, state, runner=runner)
-            _publish_crate(crate, state, runner=runner)
+            decision = _package_crate(crate, state, runner=runner)
+            _publish_crate(crate, state, runner=runner, decision=decision)
         except PublishPreparationError as exc:
             # Preparation failures escape the preflight/publish error taxonomy;
             # normalize them so the live pipeline reports a single abort class.
@@ -304,13 +297,13 @@ def _live_pipeline_abort_log_args(
     )
 
 
-def _run_dry_run_phase(
+def _run_dry_run_phase[Result](
     phase_name: str,
-    action: cabc.Callable[[], None],
-) -> None:
+    action: cabc.Callable[[], Result],
+) -> Result:
     """Run one dry-run phase, normalising preparation errors at the boundary."""
     try:
-        action()
+        return action()
     except PublishPreparationError as exc:
         LOGGER.exception("Dry-run pipeline: %s phase failed", phase_name)
         raise PublishPreflightError(str(exc)) from exc
@@ -346,11 +339,14 @@ def _dispatch_publication(
             return
 
         LOGGER.info("Publication mode: dry-run (batched two-phase pipeline)")
-        _run_dry_run_phase(
+        decisions = _run_dry_run_phase(
             "packaging", lambda: _package_publishable_crates(state, runner=runner)
         )
         LOGGER.info("Dry-run pipeline: packaging complete; starting publish phase")
-        _run_dry_run_phase("publish", lambda: _publish_crates(state, runner=runner))
+        _run_dry_run_phase(
+            "publish",
+            lambda: _publish_crates(state, runner=runner, decisions=decisions),
+        )
     finally:
         if sccache is not None:
             sccache.finish()

@@ -136,7 +136,7 @@ def test_dry_run_skips_a_published_version_in_both_phases(
         ({"alpha": PLAIN_ARCHIVE, "beta": PLAIN_ARCHIVE}, "no entry for gamma"),
         (
             dict.fromkeys(("alpha", "beta", "gamma", "delta"), PLAIN_ARCHIVE),
-            "delta-0.1.0.crate, which is not in the plan",
+            "1 digest entry outside the plan",
         ),
     ],
     ids=["missing_entry", "extra_entry"],
@@ -278,9 +278,15 @@ def test_unfetched_workspace_is_discovered_locked_when_digests_are_expected(
     run(expect_digests=digest_rig.digests_file())
     run()
 
-    assert seen == [{"locked": True}, {"locked": True}, {}], (
-        "only a checked run rediscovers after pre-flight, and both reads are locked"
+    before, after, ordinary = seen
+    assert before["locked"] is after["locked"] is True, (
+        "both reads during a checked run must be locked"
     )
+    assert callable(before["redact"]), "checked discovery needs a display redactor"
+    assert before["redact"] == after["redact"], (
+        "checked discovery must receive the same live redactor both times"
+    )
+    assert not ordinary, "ordinary discovery must keep its default options"
 
 
 def test_programmatic_discovery_runs_through_the_redacting_runner(

@@ -1,12 +1,14 @@
 """Unit tests for :class:`~lading.commands.publish_archive_check.ArchiveVerifier`."""
 
 import typing as typ
+from unittest import mock
 
 import pytest
 
 from lading.commands.publish_archive_check import (
     PACKAGED,
     ArchiveVerifier,
+    PublishedDecision,
     create_verifier,
 )
 from lading.commands.publish_archive_outcomes import ArchiveOutcome, CrateOutcome
@@ -147,18 +149,30 @@ def _injected(
     return verifier, observer
 
 
-def test_looking_up_a_digest_does_not_decide_an_archive_outcome(
+def test_fetching_a_digest_does_not_decide_an_archive_outcome(
     tmp_path: Path,
 ) -> None:
     """The verifier leaves outcomes and notifications to its decision step."""
     crate = make_crate(tmp_path, "alpha")
     verifier, observer = _injected(tmp_path, digest(OTHER_ARCHIVE))
 
-    result = verifier.lookup_published_digest(crate)
+    result = verifier.fetch_published_digest(crate)
 
     assert result == digest(OTHER_ARCHIVE), "the lookup must return the registry digest"
     assert not verifier.outcomes, "no outcome may be recorded by a lookup"
     assert not observer.seen, "the observer must not be told"
+
+
+def test_outcome_query_does_not_fetch_or_notify(tmp_path: Path) -> None:
+    """Reading an outcome does not trigger comparison or transport work."""
+    crate = make_crate(tmp_path, "alpha")
+    verifier, observer = _injected(tmp_path, None)
+    fetch = mock.Mock()
+    verifier.fetch = fetch
+
+    assert verifier.outcome_of(crate) is None, "the crate has no recorded outcome"
+    fetch.assert_not_called()
+    assert not observer.seen, "a query cannot notify the archive observer"
 
 
 def test_settling_a_published_version_is_an_explicit_command(tmp_path: Path) -> None:
@@ -168,8 +182,12 @@ def test_settling_a_published_version_is_an_explicit_command(tmp_path: Path) -> 
 
     skipped = verifier.decide_published(crate)
 
-    assert skipped is True, "an identical archive means the crate is skipped"
-    assert verifier.is_already_published(crate), "the outcome must be recorded"
+    assert skipped is PublishedDecision.SKIP, (
+        "an identical archive means the crate is skipped"
+    )
+    assert verifier.outcome_of(crate) is ArchiveOutcome.ALREADY_PUBLISHED, (
+        "the outcome must be recorded"
+    )
     assert [item.outcome for item in observer.seen] == [
         ArchiveOutcome.ALREADY_PUBLISHED
     ], "the observer must be told exactly once"
@@ -180,7 +198,9 @@ def test_settling_an_unpublished_version_decides_nothing(tmp_path: Path) -> None
     crate = make_crate(tmp_path, "alpha")
     verifier, observer = _injected(tmp_path, None)
 
-    assert verifier.decide_published(crate) is False, "not published means proceed"
+    assert verifier.decide_published(crate) is PublishedDecision.PROCEED, (
+        "not published means proceed"
+    )
     assert not verifier.outcomes, "nothing may be recorded"
     assert not observer.seen, "nothing may be announced"
 
@@ -210,7 +230,7 @@ def test_failed_lookup_query_raises_without_recording(tmp_path: Path) -> None:
     verifier = create_verifier(expected, FakeCargo(), _unavailable_fetch)
 
     with pytest.raises(PublishedArchiveUnavailableError):
-        verifier.lookup_published_digest(crate)
+        verifier.fetch_published_digest(crate)
 
     assert not verifier.outcomes, "a query records no outcome"
 

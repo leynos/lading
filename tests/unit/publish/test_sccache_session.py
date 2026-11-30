@@ -431,7 +431,8 @@ def test_report_masks_string_values_and_preserves_counters(tmp_path: Path) -> No
     """Write valid JSON while retaining its numeric fields and structure."""
     report = tmp_path / "sample.json"
     session = _session(ScriptedRunner([]), tmp_path)
-    with use_secrets(("7",)):
+    with use_secrets(("7",)) as scope:
+        session.redact = scope.redact
         session._write_report(
             report,
             {

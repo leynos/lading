@@ -179,7 +179,7 @@ def test_different_published_archive_fails_as_a_conflict(
         ({"alpha": PLAIN_ARCHIVE, "beta": PLAIN_ARCHIVE}, "no entry for gamma-0.1.0"),
         (
             dict.fromkeys(("alpha", "beta", "gamma", "delta"), PLAIN_ARCHIVE),
-            "delta-0.1.0.crate, which is not in the plan",
+            "1 digest entry outside the plan",
         ),
     ],
     ids=["missing_entry", "extra_entry"],

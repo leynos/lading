@@ -9,6 +9,7 @@ readable outline of the run, and so this module can be tested apart from it.
 
 import collections.abc as cabc
 import contextlib
+import dataclasses as dc
 import functools
 import typing as typ
 
@@ -25,7 +26,7 @@ from lading.commands.publish_registry import fetch_crates_io_digest
 from lading.commands.publish_registry_telemetry import FetchTelemetry
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
 from lading.runtime.redacting_runner import redacting_runner
-from lading.utils.secret_scope import SecretScope, redact_active, use_secrets
+from lading.utils.secret_scope import SecretScope, use_secrets
 
 if typ.TYPE_CHECKING:
     import pathlib
@@ -131,11 +132,19 @@ def command_runner(options: PublishOptions, scope: SecretScope | None) -> Comman
     )
 
 
+@dc.dataclass(frozen=True, slots=True)
+class DigestCheckContext:
+    """Workspace and command dependencies for digest verification."""
+
+    workspace_root: pathlib.Path
+    runner: CommandRunner
+    redact: cabc.Callable[[str], str]
+
+
 def digest_checks(
     options: PublishOptions,
     plan_for: cabc.Callable[[], PublishPlan],
-    runner: CommandRunner,
-    workspace_root: pathlib.Path,
+    context: DigestCheckContext,
 ) -> ArchiveVerifier | None:
     """Validate the digests and registry before the pre-flight, if they are used.
 
@@ -146,7 +155,9 @@ def digest_checks(
     """
     # Read before the pre-flight, which builds the workspace: a typo in the
     # digest file should cost seconds, not a verify build.
-    expected = load_expected_digests(options, workspace_root)
+    expected = load_expected_digests(
+        options, context.workspace_root, redact=context.redact
+    )
     if expected is None or options.cargo_environment is None:
         return None
     plan = plan_for()
@@ -154,7 +165,7 @@ def digest_checks(
     fetch = options.published_digest_fetcher
     if fetch is None:
         fetch = functools.partial(fetch_crates_io_digest, observe=FetchTelemetry)
-    return create_verifier(expected, runner, fetch, redact=redact_active)
+    return create_verifier(expected, context.runner, fetch, redact=context.redact)
 
 
 def recheck_plan(
@@ -176,13 +187,16 @@ def recheck_plan(
 
 
 def load_expected_digests(
-    options: PublishOptions, workspace_root: pathlib.Path
+    options: PublishOptions,
+    workspace_root: pathlib.Path,
+    *,
+    redact: cabc.Callable[[str], str] = str,
 ) -> publish_digests.ExpectedDigests | None:
     """Read the ``--expect-digests`` file, if one was given, before any work."""
     if options.expect_digests is None:
         return None
     return publish_digest_files.load_expected_digests(
-        workspace_root / options.expect_digests
+        workspace_root / options.expect_digests, redact=redact
     )
 
 

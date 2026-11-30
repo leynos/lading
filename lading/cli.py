@@ -163,11 +163,6 @@ def _run_with_context(
     hidden: AbstractContextManager[SecretScope | None] = (
         nullcontext() if environment is None else use_secrets(environment.secrets)
     )
-    # Only a digest-checked publish locks discovery; every other command keeps
-    # the plain loader exactly as before.
-    loader = workspace_loader or (
-        load_workspace if environment is None else partial(load_workspace, locked=True)
-    )
     # Entered before the configuration is loaded: a configuration error can
     # quote `lading.toml`, which may hold a token, and leaving the scope
     # sanitizes it.
@@ -175,6 +170,11 @@ def _run_with_context(
         # The runner is given the open scope, which it extends with the tokens
         # each command brings, so they stay hidden from later messages.
         active_runner = _select_runner(scope, cargo_home=home)
+        loader = workspace_loader or (
+            load_workspace
+            if scope is None
+            else partial(load_workspace, locked=True, redact=scope.redact)
+        )
         configuration, configuration_scope = _command_configuration(workspace_root)
         with configuration_scope, metadata_module.use_command_runner(active_runner):
             workspace_model = loader(workspace_root)
@@ -352,9 +352,12 @@ def publish(
         ``--summary-json`` (the per-crate outcome report for release
         automation), and ``--keep-staging``, which retains the staged
         workspace copy and logs where it was left. The copy is removed when
-        the publish ends unless that flag is given (issue #269). ``--expect-digests PATH`` names a
-        ``sha256sum``-format file; every archive is then checked against it
-        before upload, and cargo runs with ``--locked`` (issue #419).
+        the publish ends unless that flag is given (issue #269).
+        ``--expect-digests PATH`` names a
+        ``sha256sum``-format file. Lading checks the ``cargo package`` archive
+        before upload. It compares the archive produced by ``cargo publish``
+        after that command finishes, so an upload mismatch is detected only
+        after upload. Cargo runs with ``--locked`` (issue #419).
 
     Returns
     -------

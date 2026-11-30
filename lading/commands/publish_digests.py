@@ -2,10 +2,12 @@ r"""Read, validate, and compare the archive digests behind ``--expect-digests``.
 
 A release workflow can package the workspace in a job that holds no registry
 credential, record each archive's SHA-256 with ``sha256sum``, and ask a later,
-credentialed ``lading publish`` to upload only those bytes. This module owns
-the pure half of that contract: parsing the ``sha256sum``-format file,
-checking it against the publish plan, and naming the archive files. The
-filesystem adapter is :mod:`lading.commands.publish_digest_files`.
+credentialed ``lading publish`` to check the ``cargo package`` archive before
+upload. Cargo packages again during ``cargo publish``. Lading compares that
+archive after Cargo returns, so an upload mismatch is detected after upload.
+This module parses the ``sha256sum``-format text, checks it against the plan,
+and names the archive files. The filesystem adapter is
+:mod:`lading.commands.publish_digest_files`.
 
 Every failure here is an :class:`~lading.commands.publish_errors.ExpectedDigestsError`
 raised before lading stages, packages, or uploads anything, so a typo in the
@@ -106,28 +108,28 @@ class ExpectedDigests:
         return self.digest_for_filename(crate_archive_filename(crate))
 
 
-def _describe_lines(prefix: str, lines: cabc.Sequence[tuple[int, str]]) -> str:
-    """Render offending ``(line number, text)`` pairs after ``prefix``."""
-    shown = "; ".join(f"line {number}: {text!r}" for number, text in lines)
+def _describe_lines(prefix: str, lines: cabc.Sequence[int]) -> str:
+    """Identify offending line numbers without quoting the input."""
+    shown = ", ".join(f"line {number}" for number in lines)
     return f"{prefix}: {shown}"
 
 
 def _scan_entries(
     text: str,
-) -> tuple[dict[str, str], list[tuple[int, str]], list[tuple[int, str]]]:
+) -> tuple[dict[str, str], list[int], list[int]]:
     """Split ``text`` into digests, malformed lines, and repeated names."""
     digests: dict[str, str] = {}
-    malformed: list[tuple[int, str]] = []
-    repeated: list[tuple[int, str]] = []
+    malformed: list[int] = []
+    repeated: list[int] = []
     for number, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.rstrip("\r")
         if not line.strip():
             continue
         entry = _ENTRY_PATTERN.fullmatch(line)
         if entry is None:
-            malformed.append((number, line))
+            malformed.append(number)
         elif entry["name"] in digests:
-            repeated.append((number, entry["name"]))
+            repeated.append(number)
         else:
             digests[entry["name"]] = entry["digest"].lower()
     return digests, malformed, repeated
@@ -166,7 +168,7 @@ def parse_digest_text(text: str, *, source: str) -> dict[str, str]:
     ...     parse_digest_text("not a digest", source="d.txt")
     ... except ExpectedDigestsError as exc:
     ...     print(str(exc).startswith("Malformed digest entries in d.txt"))
-    ...     print("line 1: 'not a digest'" in str(exc))
+    ...     print(str(exc).endswith("line 1"))
     True
     True
     """
@@ -223,9 +225,11 @@ def validate_against_plan(expected: ExpectedDigests, plan: PublishPlan) -> None:
     """
     planned = [crate_archive_filename(crate) for crate in plan.publishable]
     missing = [name for name in planned if name not in expected.digests]
-    extra = sorted(set(expected.digests) - set(planned))
+    extra_count = len(set(expected.digests) - set(planned))
     problems = [f"no entry for {name}" for name in missing]
-    problems += [f"entry for {name}, which is not in the plan" for name in extra]
+    if extra_count:
+        label = "entry" if extra_count == 1 else "entries"
+        problems.append(f"{extra_count} digest {label} outside the plan")
     if problems:
         message = (
             f"Expected digests in {expected.source} do not match the publish "

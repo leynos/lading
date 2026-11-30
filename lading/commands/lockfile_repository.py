@@ -25,7 +25,8 @@ import typing as typ
 from pathlib import Path
 
 from lading.commands.lockfile import (
-    discover_tracked_lockfiles,
+    LockfileDiscoveryOptions,
+    inspect_tracked_lockfiles,
     validate_lockfile_freshness,
 )
 
@@ -56,11 +57,14 @@ class CargoLockfileInspectionRepository:
     manifest_exists : Callable[[Path], bool], default Path.exists
         Predicate deciding whether a discovered lockfile has an adjacent
         ``Cargo.toml`` manifest; the default checks the filesystem.
+    redact : Callable[[str], str]
+        Prepare captured Git and Cargo diagnostics for display.
     """
 
     runner: CommandRunner
     env: cabc.Mapping[str, str] | None = None
     manifest_exists: _ManifestExists = Path.exists
+    redact: cabc.Callable[[str], str] = str
 
     def discover_tracked_lockfiles(self, workspace_root: Path) -> tuple[Path, ...]:
         """Return tracked Cargo.lock files with adjacent manifests.
@@ -77,11 +81,10 @@ class CargoLockfileInspectionRepository:
             that have an adjacent ``Cargo.toml`` manifest.
 
         """
-        return discover_tracked_lockfiles(
-            workspace_root,
-            self._bound_runner(),
-            manifest_exists=self.manifest_exists,
+        options = LockfileDiscoveryOptions(
+            manifest_exists=self.manifest_exists, redact=self.redact
         )
+        return inspect_tracked_lockfiles(workspace_root, self._bound_runner(), options)
 
     def validate_lockfile_freshness(self, manifest_path: Path) -> LockfileFreshness:
         """Return Cargo's locked-mode freshness result for ``manifest_path``.
@@ -99,7 +102,9 @@ class CargoLockfileInspectionRepository:
             another reason.
 
         """
-        return validate_lockfile_freshness(manifest_path, self._bound_runner())
+        return validate_lockfile_freshness(
+            manifest_path, self._bound_runner(), redact=self.redact
+        )
 
     def _bound_runner(self) -> CommandRunner:
         """Return ``runner`` with ``env`` applied when a call omits its own."""

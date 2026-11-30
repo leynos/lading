@@ -13,9 +13,8 @@ import typing as typ
 
 import pytest
 
-from lading.commands import publish_execution, publish_pipeline, publish_result
+from lading.commands import publish_execution, publish_pipeline
 from lading.commands.publish_errors import PublishError, PublishPreflightError
-from lading.commands.publish_outcomes import crate_label
 from lading.utils import metrics
 
 from .conftest import CallTrackingRunner, make_failing_runner
@@ -37,7 +36,7 @@ def _fixed_clock(*ticks: float) -> cabc.Callable[[], float]:
 class _TimingCase(typ.NamedTuple):
     """One timed publish action with its expected progress message."""
 
-    action: publish_pipeline._CrateAction
+    action: cabc.Callable[..., object]
     live: bool
     subcommand: str
     expected_message: str
@@ -49,7 +48,7 @@ _TIMING_CASES = (
             action=publish_pipeline._package_crate,
             live=False,
             subcommand="package",
-            expected_message="Successfully packaged crate alpha@0.1.0 (1/3) in 2.5s",
+            expected_message="Successfully packaged crate alpha (1/3) in 2.5s",
         ),
         id="package",
     ),
@@ -58,10 +57,7 @@ _TIMING_CASES = (
             action=publish_pipeline._publish_crate,
             live=False,
             subcommand="publish",
-            expected_message=(
-                "Dry-run publish succeeded for crate alpha@0.1.0 (1/3) "
-                "in 2.5s; registry unknown"
-            ),
+            expected_message="Dry-run publish succeeded for crate alpha (1/3) in 2.5s",
         ),
         id="publish-dry-run",
     ),
@@ -70,10 +66,7 @@ _TIMING_CASES = (
             action=publish_pipeline._publish_crate,
             live=True,
             subcommand="publish",
-            expected_message=(
-                "Successfully published crate alpha@0.1.0 to registry unknown "
-                "(1/3) in 2.5s"
-            ),
+            expected_message="Successfully published crate alpha (1/3) in 2.5s",
         ),
         id="publish-live",
     ),
@@ -120,7 +113,6 @@ def test_success_logs_elapsed_seconds_and_records_duration(
 ) -> None:
     """The success line carries the elapsed time and one duration is recorded."""
     caplog.set_level(logging.INFO, logger=publish_pipeline.LOGGER.name)
-    caplog.set_level(logging.INFO, logger=publish_result.LOGGER.name)
     state, alpha = _alpha_state(publish_plan_and_prep, live=case.live)
 
     case.action(alpha, state, runner=CallTrackingRunner())
@@ -140,7 +132,7 @@ def test_success_logs_elapsed_seconds_and_records_duration(
 class _FailureCase(typ.NamedTuple):
     """One publish action expected to fail with a specific exception type."""
 
-    action: publish_pipeline._CrateAction
+    action: cabc.Callable[..., object]
     subcommand: str
     error: type[Exception]
 
@@ -238,7 +230,6 @@ def test_publish_progress_lines_carry_position_and_elapsed_time(
 ) -> None:
     """Every crate's publish start and success lines carry n/total and seconds."""
     caplog.set_level(logging.INFO, logger=publish_pipeline.LOGGER.name)
-    caplog.set_level(logging.INFO, logger=publish_result.LOGGER.name)
     plan, preparation, _staging_root = publish_plan_and_prep
     state = publish_pipeline._PublicationPipelineState(
         plan,
@@ -247,28 +238,15 @@ def test_publish_progress_lines_carry_position_and_elapsed_time(
         clock=_fixed_clock(*(float(tick) for tick in range(0, 40, 5))),
     )
 
-    publish_pipeline._for_each_publishable_crate(
-        state,
-        runner=CallTrackingRunner(),
-        action=publish_pipeline._publish_crate,
-        phase="publish",
-    )
+    publish_pipeline._publish_crates(state, runner=CallTrackingRunner(), decisions={})
 
     total = len(plan.publishable)
     expected: list[str] = []
     for index, crate in enumerate(plan.publishable, start=1):
-        label = crate_label(crate)
-        expected.append(f"{lines.start_prefix} {label} ({index}/{total})")
-        if lines.live:
-            expected.append(
-                f"{lines.success_prefix} {label} to registry unknown "
-                f"({index}/{total}) in 5.0s"
-            )
-        else:
-            expected.append(
-                f"{lines.success_prefix} {label} ({index}/{total}) in 5.0s; "
-                "registry unknown"
-            )
+        expected.append(f"{lines.start_prefix} {crate.name} ({index}/{total})")
+        expected.append(
+            f"{lines.success_prefix} {crate.name} ({index}/{total}) in 5.0s"
+        )
     assert caplog.messages == expected, "one start and one success line per crate"
 
 

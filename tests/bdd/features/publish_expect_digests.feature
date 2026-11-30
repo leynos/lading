@@ -56,7 +56,7 @@ Feature: lading publish --expect-digests refuses unexpected archives
     Given a workspace whose crates package to their recorded digests
     And the digests file has an extra entry for "delta"
     When I run a live publish expecting those digests
-    Then the publish fails with "delta-0.1.0.crate, which is not in the plan"
+    Then the publish fails with "1 digest entry outside the plan"
     And nothing was staged and no command ran
 
   Scenario: Locked builds reach both cargo commands

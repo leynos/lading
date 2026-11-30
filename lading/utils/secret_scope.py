@@ -13,8 +13,10 @@ installed, so a record built without redaction is still hidden where it leaves
 lading, and an exception leaving a scope is sanitized on its way out. The hooks are
 process-wide and cover Python logging, including records created outside the
 active context. Direct writes to streams still need their own redaction.
-:func:`redact_active` serves the remaining sinks, such as the command line's
-error printer.
+The composition boundaries supply the live scope's redactor to checked
+publish formatters so they can redact before trimming. Global log and
+exception handling still uses the active scopes. :func:`redact_active`
+lets terminal sinks such as the command-line error printer use that context.
 
 Examples
 --------

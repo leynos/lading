@@ -98,7 +98,7 @@ class _CargoDirectoryFailure:
 
     exit_code: int
     detail: str = dc.field(repr=False)
-    cause: Exception = dc.field(repr=False)
+    cause: Exception | None = dc.field(default=None, repr=False)
 
 
 def _directory_failure_message(
@@ -119,6 +119,10 @@ def _query_cargo_directories(
     exit_code, stdout, stderr = runner(
         _METADATA_COMMAND, cwd=crate_root, env=None, echo_stdout=False
     )
+    if exit_code != 0:
+        return _CargoDirectoryFailure(
+            exit_code, selected_command_output(stdout, stderr)
+        )
     try:
         metadata = json.loads(stdout)
         target = Path(metadata["target_directory"])

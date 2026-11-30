@@ -14,7 +14,7 @@ from lading.commands import (
     publish_execution,
 )
 from lading.commands.publish_cargo_config import CargoEnvironment
-from lading.commands.publish_preflight import _AuxBuildContext
+from lading.commands.publish_preflight import _PreflightCommandContext
 from lading.runtime import subprocess_runner
 from lading.runtime.credentials import credential_file_tokens
 from lading.runtime.redacting_runner import redacting_runner
@@ -191,7 +191,7 @@ def test_longest_secret_wins_when_groups_are_combined(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A token in ``env`` that contains a known secret is replaced whole."""
-    context = _AuxBuildContext(
+    context = _PreflightCommandContext(
         runner=redacting_runner(SecretScope()),
         env={"CARGO_REGISTRY_TOKEN": "abcdef"},
         scope=SecretScope(("abc",)),
@@ -276,7 +276,7 @@ def test_auxiliary_context_reads_values_learned_after_it_was_created() -> None:
     """Collect diagnostics with the current scope, including inherited values."""
     parent = SecretScope((_FROM_NAMED,))
     child = SecretScope(parent=parent)
-    context = _AuxBuildContext(redacting_runner(parent), env=None, scope=child)
+    context = _PreflightCommandContext(redacting_runner(parent), env=None, scope=child)
     parent.hide((_FROM_FILE,))
 
     assert set(context.hidden()) == {_FROM_FILE, _FROM_NAMED}, (

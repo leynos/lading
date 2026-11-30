@@ -19,6 +19,7 @@ Examples
 
 import collections.abc as cabc
 import dataclasses as dc
+import enum
 import typing as typ
 from pathlib import Path
 
@@ -53,6 +54,13 @@ if typ.TYPE_CHECKING:
     )
     from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
+
+
+class PublishedDecision(enum.Enum):
+    """Whether the pipeline still needs to package and publish a version."""
+
+    PROCEED = enum.auto()
+    SKIP = enum.auto()
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -256,8 +264,8 @@ class ArchiveVerifier:
         """Record that no archive for ``crate`` could be compared."""
         self._record(crate, ArchiveOutcome.UNVERIFIED, reason)
 
-    def lookup_published_digest(self, crate: WorkspaceCrate) -> str | None:
-        """Look up the digest crates.io holds for ``crate``'s version.
+    def fetch_published_digest(self, crate: WorkspaceCrate) -> str | None:
+        """Fetch the digest crates.io holds for ``crate``'s version.
 
         The injected fetcher may contact crates.io and report transport
         telemetry. This method leaves the verifier's comparison outcomes alone.
@@ -276,7 +284,7 @@ class ArchiveVerifier:
         """  # ruff: ignore[docstring-extraneous-exception]  # raised by the injected fetcher
         return self.fetch(crate.name, crate.version)
 
-    def decide_published(self, crate: WorkspaceCrate) -> bool:
+    def decide_published(self, crate: WorkspaceCrate) -> PublishedDecision:
         """Decide, record and report an already-published version (a command).
 
         Fetches the published digest, compares it with the expectation, records
@@ -284,9 +292,8 @@ class ArchiveVerifier:
 
         Returns
         -------
-        bool
-            ``True`` when crates.io holds the identical archive, so the caller
-            skips the crate; ``False`` when the version is not yet published.
+        PublishedDecision
+            Skip an identical published version or proceed with publication.
 
         Raises
         ------
@@ -297,13 +304,13 @@ class ArchiveVerifier:
             recorded as unavailable first.
         """
         try:
-            published = self.lookup_published_digest(crate)
+            published = self.fetch_published_digest(crate)
         except PublishedArchiveUnavailableError:
             detail = "published archive lookup failed"
             self._record(crate, ArchiveOutcome.UNAVAILABLE, detail)
             raise
         if published is None:
-            return False
+            return PublishedDecision.PROCEED
         comparison = _Comparison(self.expected.digest_for(crate), published)
         if not comparison.is_match:
             self._record(crate, ArchiveOutcome.CONFLICT, "published archive differs")
@@ -319,16 +326,12 @@ class ArchiveVerifier:
             self._record(
                 crate, ArchiveOutcome.ALREADY_PUBLISHED, "skipping cargo publish"
             )
-        return True
+        return PublishedDecision.SKIP
 
     def outcome_of(self, crate: WorkspaceCrate) -> ArchiveOutcome | None:
         """Return the outcome decided so far for ``crate``, if any."""
         decided = self._outcomes.get(crate.name)
         return None if decided is None else decided.outcome
-
-    def is_already_published(self, crate: WorkspaceCrate) -> bool:
-        """Whether ``decide_published`` found the identical archive on crates.io."""
-        return self.outcome_of(crate) is ArchiveOutcome.ALREADY_PUBLISHED
 
     def confirm_already_published(self, crate: WorkspaceCrate) -> None:
         """Compare a version Cargo says exists, when the pre-publish check missed it.
@@ -343,7 +346,7 @@ class ArchiveVerifier:
         PublishedArchiveUnavailableError
             If the published archive cannot be fetched or hashed.
         """  # ruff: ignore[docstring-extraneous-exception]  # raised by decide_published
-        if not self.decide_published(crate):
+        if self.decide_published(crate) is PublishedDecision.PROCEED:
             self._record(
                 crate, ArchiveOutcome.UNAVAILABLE, "crates.io does not serve it"
             )

@@ -32,6 +32,8 @@ from lading.utils.path import normalize_workspace_root
 from lading.workspace import metadata as metadata_module
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
     from lading.commands.publish_archive_check import ArchiveVerifier
     from lading.commands.publish_cargo_config import CargoEnvironment
     from lading.commands.publish_skip import SkipPreflightDecision
@@ -82,8 +84,10 @@ class PublishOptions:
     expect_digests : Path | None
         Optional ``sha256sum``-format file of expected archive digests
         (``--expect-digests``). A relative path resolves against the workspace
-        root. When set, every archive is checked against it before upload,
-        ``--locked`` is passed to cargo, and the run is limited to crates.io.
+        root. Lading checks the ``cargo package`` archive before upload and
+        compares the archive from ``cargo publish`` afterwards. A mismatch
+        in uploaded bytes is detected after upload. Cargo receives
+        ``--locked`` and publication is limited to crates.io.
     cargo_environment : CargoEnvironment | None
         The Cargo environment resolved by the caller: ``CARGO_REGISTRY_DEFAULT``,
         Cargo's home directory, and the registry token values to hide from
@@ -125,7 +129,11 @@ def _ensure_configuration(
 
 
 def _ensure_workspace(
-    workspace: WorkspaceGraph | None, workspace_root: Path, *, locked: bool = False
+    workspace: WorkspaceGraph | None,
+    workspace_root: Path,
+    *,
+    locked: bool = False,
+    redact: cabc.Callable[[str], str] = str,
 ) -> WorkspaceGraph:
     """Return the workspace graph rooted at ``workspace_root``.
 
@@ -140,7 +148,11 @@ def _ensure_workspace(
         return workspace
     from lading.workspace import WorkspaceModelError, load_workspace
 
-    discover = partial(load_workspace, locked=True) if locked else load_workspace
+    discover = (
+        partial(load_workspace, locked=True, redact=redact)
+        if locked
+        else load_workspace
+    )
     try:
         return discover(workspace_root)
     except FileNotFoundError as exc:  # pragma: no cover - defensive
@@ -191,7 +203,10 @@ def _preflight_request(
 
 
 def _execution_options(
-    options: PublishOptions, verifier: ArchiveVerifier | None
+    options: PublishOptions,
+    verifier: ArchiveVerifier | None,
+    *,
+    redact: cabc.Callable[[str], str] = str,
 ) -> publish_pipeline._PublishExecutionOptions:
     """Translate the public options into the pipeline's execution flags."""
     return publish_pipeline._PublishExecutionOptions(
@@ -202,6 +217,7 @@ def _execution_options(
         sccache_stats_json=options.sccache_stats_json,
         locked=options.expect_digests is not None,
         verifier=verifier,
+        redact=redact,
     )
 
 
@@ -241,6 +257,7 @@ class _Planning:
     # Runs workspace discovery when this plan has to discover it, so metadata
     # output passes through the same redaction as every other command.
     runner: CommandRunner | None = None
+    redact: cabc.Callable[[str], str] = str
 
     def plan(self) -> PublishPlan:
         """Plan publication for the workspace (discovering it when needed)."""
@@ -251,7 +268,10 @@ class _Planning:
         )
         with scope:
             workspace = _ensure_workspace(
-                self.workspace, self.workspace_root, locked=self.locked
+                self.workspace,
+                self.workspace_root,
+                locked=self.locked,
+                redact=self.redact,
             )
         return plan_publication(
             workspace, self.configuration, workspace_root=self.workspace_root
@@ -345,17 +365,21 @@ def _publish(
         effective_options.configuration, root_path
     )
     command_runner = publish_digest_run.command_runner(effective_options, scope)
+    redact = str if scope is None else scope.redact
     planning = _Planning(
         effective_options.workspace,
         active_configuration,
         root_path,
         locked=effective_options.expect_digests is not None,
         runner=publish_digest_run.discovery_runner(effective_options, scope),
+        redact=redact,
     )
     # With digests, the plan is needed to validate them, and that must happen
     # before the pre-flight, whose auxiliary builds can package crates.
     verifier = publish_digest_run.digest_checks(
-        effective_options, planning.plan, command_runner, root_path
+        effective_options,
+        planning.plan,
+        publish_digest_run.DigestCheckContext(root_path, command_runner, redact),
     )
     publish_preflight._run_preflight_checks(
         root_path,
@@ -385,7 +409,7 @@ def _publish(
         _dispatch_reporting(
             plan,
             staged.preparation,
-            _execution_options(effective_options, verifier),
+            _execution_options(effective_options, verifier, redact=redact),
             command_runner,
         )
         plan_message = format_plan(

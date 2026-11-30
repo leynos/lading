@@ -12,12 +12,12 @@ import collections.abc as cabc
 import dataclasses as dc
 import json
 import typing as typ
+from functools import partial
 from pathlib import Path, PureWindowsPath
 
 from lading.exceptions import LadingError
 from lading.runtime import coerce_text
-from lading.utils.process import append_detail, command_detail
-from lading.utils.secret_scope import active_secrets
+from lading.utils.process import append_detail, selected_command_output
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
@@ -37,17 +37,21 @@ class SccacheQueryError(SccacheStatsError):
     """Raised when the sccache binary exits non-zero or cannot be spawned."""
 
     def __init__(
-        self, wrapper: Path, exit_code: int | None, stdout: str, stderr: str
+        self,
+        wrapper: Path,
+        exit_code: int | None,
+        streams: tuple[str, str],
+        *,
+        redact: cabc.Callable[[str], str] = str,
     ) -> None:
         """Capture the failed invocation's exit status and streams."""
         self.wrapper = wrapper
         self.exit_code = exit_code
-        self.stdout = stdout
-        self.stderr = stderr
+        self.stdout, self.stderr = streams
         status = "could not be run" if exit_code is None else f"exited {exit_code}"
         message = append_detail(
             f"{wrapper} --show-stats {status}",
-            command_detail(stdout, stderr, secrets=active_secrets()),
+            redact(selected_command_output(*streams)).strip(),
         )
         super().__init__(message)
 
@@ -221,24 +225,28 @@ def _query(
     wrapper: Path,
     arguments: tuple[str, ...],
     *,
-    runner: CommandRunner,
-    cwd: Path,
+    run: cabc.Callable[[tuple[str, ...]], tuple[int, str, str]],
+    redact: cabc.Callable[[str], str],
 ) -> str:
     """Run ``wrapper`` with ``arguments`` and return its stdout text."""
     try:
-        exit_code, stdout, stderr = runner(
-            (str(wrapper), *arguments), cwd=cwd, echo_stdout=False
-        )
+        exit_code, stdout, stderr = run((str(wrapper), *arguments))
     except LadingError as exc:
-        raise SccacheQueryError(wrapper, None, "", str(exc)) from exc
+        raise SccacheQueryError(wrapper, None, ("", str(exc)), redact=redact) from exc
     stdout_text = coerce_text(stdout)
     if exit_code != 0:
-        raise SccacheQueryError(wrapper, exit_code, stdout_text, coerce_text(stderr))
+        raise SccacheQueryError(
+            wrapper, exit_code, (stdout_text, coerce_text(stderr)), redact=redact
+        )
     return stdout_text
 
 
 def query_snapshot(
-    wrapper: Path, *, runner: CommandRunner, cwd: Path
+    wrapper: Path,
+    *,
+    runner: CommandRunner,
+    cwd: Path,
+    redact: cabc.Callable[[str], str] = str,
 ) -> SccacheSnapshot:
     """Query ``wrapper --show-stats --stats-format=json`` and parse the result.
 
@@ -250,6 +258,8 @@ def query_snapshot(
         Command runner used to execute the query.
     cwd : Path
         Working directory for the query.
+    redact : Callable[[str], str]
+        Prepare captured failure diagnostics for display.
 
     Returns
     -------
@@ -264,7 +274,8 @@ def query_snapshot(
     SccacheStatsParseError
         If the output is not a JSON object.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by _query
-    stdout = _query(wrapper, _SHOW_STATS_JSON_ARGS, runner=runner, cwd=cwd)
+    run = partial(runner, cwd=cwd, echo_stdout=False)
+    stdout = _query(wrapper, _SHOW_STATS_JSON_ARGS, run=run, redact=redact)
     try:
         payload = json.loads(stdout)
     except json.JSONDecodeError as exc:
@@ -274,7 +285,13 @@ def query_snapshot(
     return SccacheSnapshot(raw=payload, counters=parse_counters(payload))
 
 
-def query_text(wrapper: Path, *, runner: CommandRunner, cwd: Path) -> str:
+def query_text(
+    wrapper: Path,
+    *,
+    runner: CommandRunner,
+    cwd: Path,
+    redact: cabc.Callable[[str], str] = str,
+) -> str:
     """Return the human-readable ``wrapper --show-stats`` output.
 
     Parameters
@@ -285,6 +302,8 @@ def query_text(wrapper: Path, *, runner: CommandRunner, cwd: Path) -> str:
         Command runner used to execute the query.
     cwd : Path
         Working directory for the query.
+    redact : Callable[[str], str]
+        Prepare captured failure diagnostics for display.
 
     Returns
     -------
@@ -297,7 +316,8 @@ def query_text(wrapper: Path, *, runner: CommandRunner, cwd: Path) -> str:
         If the binary cannot be run or exits non-zero (propagated from
         :func:`_query`).
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by _query
-    return _query(wrapper, _SHOW_STATS_TEXT_ARGS, runner=runner, cwd=cwd)
+    run = partial(runner, cwd=cwd, echo_stdout=False)
+    return _query(wrapper, _SHOW_STATS_TEXT_ARGS, run=run, redact=redact)
 
 
 __all__ = [

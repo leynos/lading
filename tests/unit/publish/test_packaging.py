@@ -395,6 +395,7 @@ def test_publish_crates_run_in_order_for_execution_mode(
             publish_pipeline._PublishExecutionOptions(live=case.live, allow_dirty=True),
         ),
         runner=runner,
+        decisions={},
     )
 
     expected_roots = [
@@ -495,6 +496,7 @@ def test_publish_crates_continue_when_version_already_uploaded(
             publish_pipeline._PublishExecutionOptions(live=live, allow_dirty=True),
         ),
         runner=runner,
+        decisions={},
     )
 
     assert calls == ["alpha", "beta"], (
@@ -650,6 +652,7 @@ def test_publish_crates_raise_on_failure(
                 publish_pipeline._PublishExecutionOptions(live=False, allow_dirty=True),
             ),
             runner=failing_runner,
+            decisions={},
         )
 
     message = str(excinfo.value)

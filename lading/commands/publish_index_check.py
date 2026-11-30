@@ -10,11 +10,13 @@ import dataclasses as dc
 import logging
 import typing as typ
 
+from lading.commands.cargo_output_adapter import CargoSubprocessResult
 from lading.utils import metrics
-from lading.utils.process import append_detail, command_detail
-from lading.utils.secret_scope import active_secrets
+from lading.utils.process import append_detail, selected_command_output
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
     from lading.commands.cargo_output_adapter import CargoIndexLookupFailure
     from lading.commands.publish_pipeline import _PublishExecutionOptions
     from lading.commands.publish_plan import PublishPlan
@@ -61,14 +63,15 @@ class _MissingDependencyWording:
 def _format_cargo_failure_message(
     command: str,
     crate_name: str,
-    exit_code: int,
-    output: tuple[str, str],
+    result: CargoSubprocessResult,
+    *,
+    redact: cabc.Callable[[str], str] = str,
 ) -> str:
     """Format a human-readable error string for a failed cargo invocation."""
-    stdout, stderr = output
+    subject = f"cargo {command} failed for crate {crate_name}"
     return append_detail(
-        f"cargo {command} failed for crate {crate_name} with exit code {exit_code}",
-        command_detail(stdout, stderr, secrets=active_secrets()),
+        f"{subject} with exit code {result.exit_code}",
+        redact(selected_command_output(result.stdout, result.stderr)).strip(),
     )
 
 
@@ -321,8 +324,8 @@ def _handle_index_missing_version(
     failure_message = _format_cargo_failure_message(
         failure.subcommand,
         failure.crate_name,
-        failure.exit_code,
-        (failure.stdout, failure.stderr),
+        CargoSubprocessResult(failure.exit_code, failure.stdout, failure.stderr),
+        redact=handling.options.redact,
     )
     context = _IndexMissingVersionFailure(
         error_cls=error_cls,

@@ -20,8 +20,7 @@ def test_append_compiletest_diagnostics_includes_tail_lines(
 
     message = publish_diagnostics._append_compiletest_diagnostics(
         "Pre-flight failed",
-        stdout=str(artefact),
-        stderr="",
+        streams=(str(artefact), ""),
         tail_lines=1,
     )
 
@@ -38,8 +37,7 @@ def test_append_compiletest_diagnostics_handles_missing_artefact(
 
     message = publish_diagnostics._append_compiletest_diagnostics(
         "Failure",
-        stdout=str(artefact),
-        stderr="",
+        streams=(str(artefact), ""),
         tail_lines=2,
     )
 
@@ -51,7 +49,7 @@ def test_append_compiletest_diagnostics_handles_missing_artefact(
 def test_append_compiletest_diagnostics_no_matches_returns_message() -> None:
     """When no artefacts are present the original message should be returned."""
     message = publish_diagnostics._append_compiletest_diagnostics(
-        "Failure", stdout="", stderr="", tail_lines=2
+        "Failure", streams=("", ""), tail_lines=2
     )
 
     assert message == "Failure", (
@@ -66,7 +64,7 @@ def test_append_compiletest_diagnostics_deduplicates_artefacts(tmp_path: Path) -
     stdout = f"{artefact} {artefact})"
 
     message = publish_diagnostics._append_compiletest_diagnostics(
-        "Failure", stdout=stdout, stderr="", tail_lines=1
+        "Failure", streams=(stdout, ""), tail_lines=1
     )
 
     assert message.count("dupe.stderr") == 1, (
@@ -79,7 +77,7 @@ def test_read_tail_lines_handles_zero_and_errors(
 ) -> None:
     """Tail helper should handle zero counts and read failures."""
     bogus_path = Path("/nonexistent/nowhere.stderr")
-    assert not publish_diagnostics._read_tail_lines(bogus_path, 0), (
+    assert not publish_diagnostics._read_tail_lines(bogus_path, 0, str), (
         "a request for zero tail lines must yield no lines"
     )
 
@@ -89,7 +87,7 @@ def test_read_tail_lines_handles_zero_and_errors(
         raise OSError(message)
 
     monkeypatch.setattr(Path, "read_text", _raise)
-    assert not publish_diagnostics._read_tail_lines(bogus_path, 2), (
+    assert not publish_diagnostics._read_tail_lines(bogus_path, 2, str), (
         "an unreadable artefact must yield no tail lines rather than raising"
     )
 
@@ -99,7 +97,9 @@ def test_format_artefact_diagnostics_when_no_tail(tmp_path: Path) -> None:
     artefact = tmp_path / "empty.stderr"
     artefact.write_text("", encoding="utf-8")
 
-    lines = publish_diagnostics._format_artefact_diagnostics(artefact, tail_lines=2)
+    lines = publish_diagnostics._format_artefact_diagnostics(
+        artefact, tail_lines=2, redact=str
+    )
 
     assert lines == [f"- {artefact}"], (
         "an empty artefact must still be listed with its path"

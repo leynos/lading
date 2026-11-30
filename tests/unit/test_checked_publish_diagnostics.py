@@ -8,6 +8,7 @@ import pytest
 from cyclopts import CycloptsError
 
 from lading import cli_entrypoint
+from lading.commands.cargo_output_adapter import CargoSubprocessResult
 from lading.commands.lockfile import validate_lockfile_freshness
 from lading.commands.publish_cargo_config import CargoEnvironment
 from lading.commands.publish_errors import ArchiveUnavailableError
@@ -16,7 +17,7 @@ from lading.commands.publish_preflight import _build_cargo_error_message
 from lading.commands.publish_sccache_stats import SccacheQueryError
 from lading.commands.publish_target_dir import CargoTargetLocator
 from lading.utils.redaction import REDACTED
-from lading.utils.secret_scope import use_secrets
+from lading.utils.secret_scope import SecretScope, use_secrets
 from lading.workspace.metadata import CargoMetadataInvocationError
 
 if typ.TYPE_CHECKING:
@@ -58,22 +59,33 @@ def test_formatting_preserves_whitespace_until_the_display_value_is_replaced(
     result: str,
 ) -> None:
     """Formatting and exception display both use the complete marked value."""
-    with use_secrets((_DISPLAY_MARKER,)):
-        match result:
-            case "metadata":
-                error = CargoMetadataInvocationError(1, "example", _DISPLAY_MARKER)
-            case "package":
-                error = RuntimeError(
-                    _format_cargo_failure_message(
-                        "package", "example", 1, ("", _DISPLAY_MARKER)
-                    )
+    scope = SecretScope((_DISPLAY_MARKER,))
+    match result:
+        case "metadata":
+            error = CargoMetadataInvocationError(
+                1, "example", _DISPLAY_MARKER, redact=scope.redact
+            )
+        case "package":
+            error = RuntimeError(
+                _format_cargo_failure_message(
+                    "package",
+                    "example",
+                    CargoSubprocessResult(1, "", _DISPLAY_MARKER),
+                    redact=scope.redact,
                 )
-            case "preflight":
-                error = RuntimeError(
-                    _build_cargo_error_message("check", 1, "", _DISPLAY_MARKER)
+            )
+        case "preflight":
+            error = RuntimeError(
+                _build_cargo_error_message(
+                    "check",
+                    CargoSubprocessResult(1, "", _DISPLAY_MARKER),
+                    redact=scope.redact,
                 )
-            case _:
-                error = SccacheQueryError(Path("sccache"), 1, "", _DISPLAY_MARKER)
+            )
+        case _:
+            error = SccacheQueryError(
+                Path("sccache"), 1, ("", _DISPLAY_MARKER), redact=scope.redact
+            )
 
     with pytest.raises(type(error)) as raised:
         raise error
@@ -122,8 +134,10 @@ def test_lockfile_classifies_the_raw_diagnostic_and_formats_the_display(
         """Return a standard lockfile freshness diagnostic."""
         return 1, "", message
 
-    with use_secrets((phrase,)):
-        result = validate_lockfile_freshness(tmp_path / "Cargo.toml", metadata)
+    with use_secrets((phrase,)) as scope:
+        result = validate_lockfile_freshness(
+            tmp_path / "Cargo.toml", metadata, redact=scope.redact
+        )
 
     assert result.is_stale, "the classifier must inspect the raw wording"
     assert result.detail == f"lockfile{REDACTED}with --locked", (

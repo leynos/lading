@@ -85,8 +85,7 @@ def test_parse_rejects_malformed_lines(line: str) -> None:
     assert "Malformed digest entries in digests.txt" in message, (
         "the message must name the file"
     )
-    assert "line 2:" in message, "the message must name the offending line"
-    assert "line 1:" not in message, "the well-formed line must not be reported"
+    assert message.endswith("line 2"), "the message must identify the offending line"
 
 
 def test_parse_reports_every_malformed_line_not_only_the_first() -> None:
@@ -94,11 +93,8 @@ def test_parse_reports_every_malformed_line_not_only_the_first() -> None:
     with pytest.raises(ExpectedDigestsError) as excinfo:
         publish_digests.parse_digest_text("one\ntwo\n", source="digests.txt")
 
-    assert "line 1: 'one'" in str(excinfo.value), (
-        "the first malformed line must be listed"
-    )
-    assert "line 2: 'two'" in str(excinfo.value), (
-        "the second malformed line must be listed"
+    assert str(excinfo.value).endswith("line 1, line 2"), (
+        "both line numbers must be listed without quoting file contents"
     )
 
 
@@ -189,9 +185,10 @@ def test_validate_reports_missing_and_extra_entries_together(tmp_path: Path) -> 
     assert "no entry for beta-0.1.0.crate" in message, (
         "the missing entry must be listed"
     )
-    assert "entry for stray-9.9.9.crate, which is not in the plan" in message, (
+    assert "1 digest entry outside the plan" in message, (
         "the extra entry must be listed"
     )
+    assert "stray-9.9.9.crate" not in message, "unmatched file content stays private"
     assert "alpha-0.1.0.crate" not in message, "a matched entry is not a problem"
 
 
@@ -202,9 +199,7 @@ def test_validate_treats_an_excluded_crate_as_not_in_the_plan(tmp_path: Path) ->
         "d", {"alpha-0.1.0.crate": _DIGEST_A, "beta-0.1.0.crate": _DIGEST_B}
     )
 
-    with pytest.raises(
-        ExpectedDigestsError, match="beta-0\\.1\\.0\\.crate, which is not"
-    ):
+    with pytest.raises(ExpectedDigestsError, match="1 digest entry outside the plan"):
         publish_digests.validate_against_plan(expected, plan)
 
 
@@ -219,7 +214,7 @@ def test_validate_matches_on_version_as_well_as_name(tmp_path: Path) -> None:
     assert "no entry for alpha-0.1.0.crate" in str(excinfo.value), (
         "the planned version must be reported missing"
     )
-    assert "alpha-0.2.0.crate, which is not in the plan" in str(excinfo.value), (
+    assert "1 digest entry outside the plan" in str(excinfo.value), (
         "the other version must be reported extra"
     )
 

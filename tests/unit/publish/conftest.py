@@ -376,7 +376,7 @@ def invoke_phase(phase_name: str, ctx: PhaseContext) -> None:
         case "package":
             publish_pipeline._package_publishable_crates(state, runner=ctx.runner)
         case "publish":
-            publish_pipeline._publish_crates(state, runner=ctx.runner)
+            publish_pipeline._publish_crates(state, runner=ctx.runner, decisions={})
         case _:
             message = (
                 f"Unknown phase_name {phase_name!r}; expected 'package' or 'publish'."

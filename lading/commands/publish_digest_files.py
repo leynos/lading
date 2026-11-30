@@ -1,5 +1,6 @@
 """Read expected digests and hash local archives for checked publication."""
 
+import collections.abc as cabc
 import hashlib
 from pathlib import Path
 
@@ -46,13 +47,17 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def load_expected_digests(path: Path) -> ExpectedDigests:
+def load_expected_digests(
+    path: Path, *, redact: cabc.Callable[[str], str] = str
+) -> ExpectedDigests:
     r"""Read and parse the digest file at ``path``.
 
     Parameters
     ----------
     path : Path
         The ``--expect-digests`` file.
+    redact : Callable[[str], str]
+        Prepare the displayed path and filesystem error for diagnostics.
 
     Returns
     -------
@@ -73,9 +78,16 @@ def load_expected_digests(path: Path) -> ExpectedDigests:
     ...     sorted(load_expected_digests(target).digests)
     ['a-1.0.0.crate']
     """
+    source = redact(str(path))
     try:
         text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        message = f"Cannot read expected digests from {path}: {exc}"
+    except OSError as exc:
+        message = f"Cannot read expected digests from {source}: {redact(str(exc))}"
         raise ExpectedDigestsError(message) from exc
-    return ExpectedDigests(str(path), parse_digest_text(text, source=str(path)))
+    except UnicodeDecodeError as exc:
+        message = (
+            f"Cannot read expected digests from {source}: "
+            f"invalid UTF-8 at byte {exc.start + 1}"
+        )
+        raise ExpectedDigestsError(message) from None
+    return ExpectedDigests(source, parse_digest_text(text, source=source))

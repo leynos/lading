@@ -48,7 +48,6 @@ from lading.commands.publish_sccache_stats import (
     query_text,
 )
 from lading.utils import metrics
-from lading.utils.secret_scope import redact_active
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
@@ -60,22 +59,26 @@ QUERY_METRIC = "publish.sccache.query"
 
 
 def _redact_report_values(
-    value: object, *, redact_key: cabc.Callable[[str], str] = str
+    value: object,
+    redact: cabc.Callable[[str], str],
+    *,
+    redact_keys: bool,
 ) -> object:
     """Redact report text without transforming the JSON schema or counters."""
     match value:
         case str():
-            return redact_active(value)
+            return redact(value)
         case dict():
             return {
                 (
-                    redact_key(key) if isinstance(key, str) else key
-                ): _redact_report_values(item, redact_key=redact_key)
+                    redact(key) if redact_keys and isinstance(key, str) else key
+                ): _redact_report_values(item, redact, redact_keys=redact_keys)
                 for key, item in value.items()
             }
         case list():
             return [
-                _redact_report_values(item, redact_key=redact_key) for item in value
+                _redact_report_values(item, redact, redact_keys=redact_keys)
+                for item in value
             ]
         case _:
             return value
@@ -101,6 +104,8 @@ class SccacheSession:
     json_path : Path | None
         Where to write the JSON report (already resolved against the
         workspace root by :func:`create_session`), or :data:`None` to skip it.
+    redact : Callable[[str], str]
+        Redact captured output and report text before display or serialisation.
     """
 
     wrapper: Path
@@ -108,6 +113,7 @@ class SccacheSession:
     cwd: Path
     json_path: Path | None = None
     enabled: bool = True
+    redact: cabc.Callable[[str], str] = str
     _ledger: SccacheLedger | None = None
 
     @property
@@ -118,13 +124,15 @@ class SccacheSession:
     def _snapshot(self, purpose: str) -> SccacheSnapshot | None:
         """Take a snapshot, or disable the session with a WARNING on failure."""
         try:
-            snapshot = query_snapshot(self.wrapper, runner=self.runner, cwd=self.cwd)
+            snapshot = query_snapshot(
+                self.wrapper, runner=self.runner, cwd=self.cwd, redact=self.redact
+            )
         except SccacheStatsError as exc:
             metrics.increment_counter(QUERY_METRIC, outcome="failure")
             LOGGER.warning(
                 "Compiler cache statistics unavailable (%s); disabling: %s",
                 purpose,
-                redact_active(str(exc)),
+                self.redact(str(exc)),
             )
             self.enabled = False
             return None
@@ -189,18 +197,20 @@ class SccacheSession:
     def _mirror_text_statistics(self) -> None:
         """Log the human-readable statistics, labelled as server-cumulative."""
         try:
-            text = query_text(self.wrapper, runner=self.runner, cwd=self.cwd)
+            text = query_text(
+                self.wrapper, runner=self.runner, cwd=self.cwd, redact=self.redact
+            )
         except SccacheStatsError as exc:
             metrics.increment_counter(QUERY_METRIC, outcome="failure")
             LOGGER.warning(
                 "Compiler cache statistics text unavailable: %s",
-                redact_active(str(exc)),
+                self.redact(str(exc)),
             )
             return
         metrics.increment_counter(QUERY_METRIC, outcome="success")
         LOGGER.info(
             "sccache statistics (cumulative for the server's lifetime):\n%s",
-            redact_active(text).rstrip(),
+            self.redact(text).rstrip(),
         )
 
     def _write_report(self, json_path: Path, report: dict[str, object]) -> None:
@@ -209,7 +219,8 @@ class SccacheSession:
             clean = {
                 key: _redact_report_values(
                     value,
-                    redact_key=redact_active if key in {"baseline", "final"} else str,
+                    self.redact,
+                    redact_keys=key in {"baseline", "final"},
                 )
                 for key, value in report.items()
             }
@@ -218,18 +229,22 @@ class SccacheSession:
             LOGGER.warning(
                 "Could not write compiler cache report to %s: %s",
                 json_path,
-                redact_active(str(exc)),
+                self.redact(str(exc)),
             )
             return
         LOGGER.info("Compiler cache report written to %s", json_path)
 
 
 class _SccacheOptions(typ.Protocol):
-    """The two publish options this module reads."""
+    """Publication settings and diagnostics needed to make a session."""
 
     @property
     def sccache_stats(self) -> bool:
         """Whether compiler-cache statistics were requested."""
+
+    @property
+    def redact(self) -> cabc.Callable[[str], str]:
+        """Prepare compiler-cache diagnostics and report text for display."""
 
     @property
     def sccache_stats_json(self) -> Path | None:
@@ -285,6 +300,7 @@ def create_session(
         runner=runner,
         cwd=workspace_root,
         json_path=json_path,
+        redact=options.redact,
     )
 
 

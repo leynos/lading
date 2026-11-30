@@ -57,9 +57,9 @@ def test_compiletest_diagnostics_hide_paths_and_file_tails(tmp_path: Path) -> No
     artefact = artefact_dir / "ui.stderr"
     artefact.write_text(f"error: {_LEAK}\n", encoding="utf-8")
 
-    with use_secrets((_LEAK,)):
+    with use_secrets((_LEAK,)) as scope:
         message = publish_diagnostics._append_compiletest_diagnostics(
-            "tests failed", f"see {artefact}", "", tail_lines=5
+            "tests failed", (f"see {artefact}", ""), tail_lines=5, redact=scope.redact
         )
 
     assert "Compiletest stderr artefacts" in message, "the diagnostics must remain"
