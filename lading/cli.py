@@ -286,8 +286,9 @@ def publish(
 
     In dry-run mode it packages every publishable crate, then runs ``cargo
     publish --dry-run`` for each crate. With ``--live`` it packages and
-    publishes each crate in turn before the next crate is packaged, so an
-    earlier crate is uploaded before a later dependant is packaged.
+    publishes each crate in turn before the next crate is packaged, so
+    publication of an earlier crate is attempted before a later dependant is
+    packaged.
 
     The plan order is the configured ``publish.order`` when present, and the
     workspace dependency graph otherwise; dependency-derived order places a

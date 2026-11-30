@@ -136,7 +136,10 @@ def test_publish_help_describes_each_publication_order(
             "for each crate"
         ),
         "packages and publishes each crate in turn before the next crate is packaged",
-        "an earlier crate is uploaded before a later dependant is packaged",
+        (
+            "publication of an earlier crate is attempted before a later "
+            "dependant is packaged"
+        ),
         "publish.order when present, and the workspace dependency graph otherwise",
         "no separate registry wait",
     )
