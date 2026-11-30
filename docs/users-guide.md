@@ -1316,6 +1316,12 @@ unchanged copy from an earlier command cannot satisfy it.
 Both `cargo package` and `cargo publish` receive `--locked`. A lockfile that no
 longer matches the manifests stops the run before Cargo can update it.
 
+Use the same staging configuration when producing and checking the recorded
+digests. If the reference archive came from a Git checkout and depends on
+Cargo's Git-aware file selection, set `publish.stage_exclude = []` in the
+release configuration and stage from a workspace root with a `.git` directory.
+See [Staging exclusions](#staging-exclusions).
+
 Only crates.io is supported, because the comparison in step 1 downloads from
 it. Lading refuses `--expect-digests` early, with a clear error and before it
 stages anything, when the effective default registry is not `crates-io`. It
@@ -1529,11 +1535,11 @@ lading publish --live --workspace-root path/to/workspace
 lading publish --workspace-root path/to/workspace
 ```
 
-An already-published version is not uploaded again. The pipeline still runs
-`cargo package` for every planned crate; in a live run, `cargo publish` reports
-the existing version as already published, and `lading` logs a warning and
-continues. The second invocation therefore uploads only the versions that are
-still missing.
+An ordinary live run executes `cargo package` for every planned crate. When
+`cargo publish` reports an existing version, lading logs a warning and
+continues. With `--expect-digests`, lading checks the registry archive first
+and skips both Cargo steps if it matches. In either mode, the second invocation
+uploads only the versions still missing.
 
 ##### `--allow-unpublished-workspace-deps` (dry-run only)
 

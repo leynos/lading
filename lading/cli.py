@@ -325,7 +325,8 @@ def publish(
     publish --dry-run`` for each crate. With ``--live`` it packages and
     publishes each crate in turn before the next crate is packaged, so
     publication of an earlier crate is attempted before a later dependant is
-    packaged.
+    packaged. With ``--expect-digests``, an already-published version whose
+    archive matches the expected digest skips both Cargo steps.
 
     The plan order is the configured ``publish.order`` when present, and the
     workspace dependency graph otherwise; dependency-derived order places a
