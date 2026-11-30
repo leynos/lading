@@ -680,3 +680,23 @@ right about something:
 5. The descendant liveness assertions are skipped, with a reason, where
    `/proc` is unavailable, rather than falling back to a probe that cannot tell
    a zombie from a live process.
+
+## Nineteenth round: CodeScene on the eighteenth
+
+CodeScene measured two methods over its complexity threshold and the module
+over its line limit, all from the correctness work in the previous round.
+
+1. `_wait_with_deadline` is now three paths with one owner each:
+   `_await_timed_group` (POSIX, observe unreaped), `_terminate_then_report`
+   (cleanup and its cost), and a direct `process.wait` for everything else.
+2. `_drain_stdin_and_wait` split into `_drain_once` (join within the remaining
+   budget) and `_clean_up_after_drain` (signal only while reserved, then reap),
+   with `_DrainState` and `_DrainRequest` carrying their inputs.
+3. `subprocess_runner.py` had reached 823 lines. The wait/terminate/drain
+   machinery moved to `subprocess_wait.py`, and `SubprocessContext` to
+   `subprocess_types.py` so the new module can import it without a cycle. The
+   runner keeps spawning, relay construction, and stream helpers.
+
+The two modules now share a stdlib import preamble; a reasoned duplication
+exception records why extracting it would couple a primitive module to an
+orchestrator for no behavioural gain.

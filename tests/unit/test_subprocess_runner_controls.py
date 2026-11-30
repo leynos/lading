@@ -200,9 +200,11 @@ def test_a_real_timeout_reports_the_cleanup_it_actually_spent() -> None:
 
 def test_a_short_deadline_bounds_cleanup_rather_than_multiplying_it() -> None:
     """Termination grace is scaled to the deadline instead of always two seconds."""
-    runner_module = importlib.import_module("lading.runtime.subprocess_runner")
-    grant = runner_module._granted_grace
-    standard = runner_module.TERMINATE_GRACE_SECONDS
+    wait_module = importlib.import_module("lading.runtime.subprocess_wait")
+    grant = wait_module._granted_grace
+    standard = importlib.import_module(
+        "lading.runtime.deadline"
+    ).TERMINATE_GRACE_SECONDS
 
     short = grant(SubprocessContext(timeout=0.2))
     long = grant(SubprocessContext(timeout=60.0))
