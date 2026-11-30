@@ -11,8 +11,6 @@ from lading.commands import publish_preflight
 from .conftest import _real_preflight, make_config, make_preflight_config
 
 if typ.TYPE_CHECKING:
-    from syrupy.assertion import SnapshotAssertion
-
     from lading.runtime import CaptureControls, CommandRunner
 
 
@@ -299,80 +297,4 @@ def test_preflight_append_compiletest_externs(
     )
     assert str(artefact) in last_flags, (
         "the resolved extern artefact path must appear in RUSTFLAGS"
-    )
-
-
-def test_verify_clean_working_tree_detects_dirty_state(
-    snapshot: SnapshotAssertion, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Dirty workspaces cause preflight to abort unless allow-dirty is set."""
-    root = tmp_path.resolve()
-
-    def dirty_runner(
-        command: cabc.Sequence[str],
-        *,
-        cwd: Path | None = None,
-        env: cabc.Mapping[str, str] | None = None,
-        controls: CaptureControls | None = None,
-    ) -> tuple[int, str, str]:
-        """Report a dirty git status for the workspace root probe."""
-        assert cwd == root, "the dirty-tree probe must inspect the workspace root"
-        return 0, " M file\n", ""
-
-    with pytest.raises(publish_preflight.PublishPreflightError) as excinfo:
-        publish_preflight._verify_clean_working_tree(
-            root, allow_dirty=False, runner=dirty_runner
-        )
-
-    assert "uncommitted changes" in str(excinfo.value), (
-        "a dirty working tree must be reported as uncommitted changes"
-    )
-    # Lock the operator-facing dirty-tree message (issue #96 failure-message
-    # snapshot coverage) so its wording cannot drift silently.
-    assert str(excinfo.value) == snapshot(), (
-        "the operator-facing dirty-tree message must not drift"
-    )
-
-    # Allow dirty should bypass the runner entirely.
-    publish_preflight._verify_clean_working_tree(
-        root, allow_dirty=True, runner=dirty_runner
-    )
-
-
-def test_verify_clean_working_tree_reports_missing_repo(
-    snapshot: SnapshotAssertion,
-    tmp_path: Path,
-) -> None:
-    """A missing git repository surfaces a descriptive error."""
-
-    def missing_runner(
-        command: cabc.Sequence[str],
-        *,
-        cwd: Path | None = None,
-        env: cabc.Mapping[str, str] | None = None,
-        controls: CaptureControls | None = None,
-    ) -> tuple[int, str, str]:
-        """Simulate git status failing with a not-a-repository error."""
-        assert command == ("git", "status", "--porcelain"), (
-            "the repository probe must run git status --porcelain"
-        )
-        assert cwd == tmp_path, "the repository probe must run from the requested root"
-        return 128, "", "fatal: Not a git repository"
-
-    with pytest.raises(publish_preflight.PublishPreflightError) as excinfo:
-        publish_preflight._verify_clean_working_tree(
-            tmp_path, allow_dirty=False, runner=missing_runner
-        )
-
-    message = str(excinfo.value)
-    assert "git repository" in message, (
-        "a missing repository must be named in the error message"
-    )
-    assert "fatal" in message, (
-        "git's own diagnostic must be preserved in the error message"
-    )
-    # Lock the operator-facing missing-repository message (issue #96
-    # failure-message snapshot coverage) so its wording cannot drift silently.
-    assert message == snapshot(), (
-        "the operator-facing missing-repository message must not drift"
     )

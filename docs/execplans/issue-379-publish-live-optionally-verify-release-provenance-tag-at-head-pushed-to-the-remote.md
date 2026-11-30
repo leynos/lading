@@ -606,3 +606,25 @@ Resolution decisions:
    `_confirm_verified_head` share a shape with unrelated guards elsewhere; a
    file-level duplication exception records why extraction would couple
    independent publish stages.
+
+## Rebase onto #428 (forbid dirty live publishes)
+
+Issue #428 moved the working-tree guard out of the pre-flight and into the
+publish coordinator (`publish_worktree` plus
+`publish._verify_working_tree_policy`). The replay needed three kinds of
+reconciliation:
+
+1. `_prepare_publication` now runs **two** pre-staging guards. The dirty-tree
+   re-check and the moved-HEAD check both run after planning and immediately
+   before staging, because each protects against a different change that the
+   pre-flight itself can cause.
+2. `CaptureControls` is this branch's shape for the runner port, while #428's
+   new modules (`publish_worktree_index`, `worktree_guard_helpers`, and three
+   new test modules) still passed `echo_stdout=` directly. Those call sites now
+   build a `CaptureControls`, so the port has one calling convention.
+3. Two guard tests this branch had added at the pre-flight level became
+   unreachable when the guard moved. `test_worktree_guard.py` already covers
+   the dirty and missing-repository cases, so the duplicates were removed. The
+   guarantee they encoded — that skipping the pre-flight must not silence the
+   guard — was re-expressed at the `publish.run` level, where the guard now
+   lives.

@@ -473,36 +473,3 @@ def test_skipped_publish_still_fails_on_a_dirty_tree(
     ], "the tree guard must fail before the skipped pre-flight and publication"
 
 
-def test_skipped_preflight_still_fails_on_a_dirty_tree(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Skipping the build checks does not silence the working-tree guard.
-
-    The guard is what makes `--forbid-dirty` mean anything, so a skip must not
-    turn a dirty workspace into a successful publication.
-    """
-    calls: list[tuple[str, ...]] = []
-
-    def dirty_runner(
-        command: cabc.Sequence[str],
-        *,
-        cwd: Path | None = None,
-        env: cabc.Mapping[str, str] | None = None,
-        controls: CaptureControls | None = None,
-    ) -> tuple[int, str, str]:
-        """Report a modified file for git status and succeed otherwise."""
-        echo_stdout = True if controls is None else controls.echo_stdout
-        echo_stdout = True if controls is None else controls.echo_stdout
-        del cwd, env, echo_stdout
-        recorded = tuple(command)
-        calls.append(recorded)
-        if recorded[:2] == ("git", "status"):
-            return 0, " M lading/cli.py\n", ""
-        return 0, "", ""
-
-    with pytest.raises(publish_preflight.PublishPreflightError, match="uncommitted"):
-        _run_preflight(
-            tmp_path,
-            monkeypatch,
-            _Scenario(configured_skip=True, runner=dirty_runner),
-        )

@@ -16,6 +16,17 @@ from lading.commands import publish, publish_preflight
 from .conftest import _real_preflight, make_config, make_crate, make_workspace
 
 
+import typing as typ
+from lading.commands.publish_skip import (
+    SkipPreflightDecision,
+    SkipPreflightSource,
+)
+
+"""Dirty-tree policy tests for the publish command."""
+if typ.TYPE_CHECKING:
+    from lading.runtime import CaptureControls
+
+
 def test_dirty_workspace_allowed_by_default(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -34,7 +45,7 @@ def test_dirty_workspace_allowed_by_default(
         controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail the test if git status is invoked; succeed otherwise."""
-        del cwd, env
+        del cwd, env, controls
         normalized_cmd = tuple(command)
         if normalized_cmd[:2] == ("git", "status"):
             message = "git status should be skipped by default"
@@ -175,6 +186,50 @@ def test_dirty_live_warning_follows_mode_and_policy(
         )
         assert "may not match any commit" in warnings[0], (
             "the warning should explain the irreversibility risk"
+        )
+
+
+def test_skipping_the_preflight_does_not_silence_the_guard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A pre-flight skip must not turn a dirty live publish into a success.
+
+    The guard is what makes ``--forbid-dirty`` mean anything. It lives in the
+    publish coordinator rather than in the pre-flight, so ``--skip-preflight``
+    cannot bypass it.
+    """
+    root = tmp_path / "workspace"
+    root.mkdir()
+    workspace = make_workspace(root, make_crate(root, "alpha"))
+    configuration = make_config()
+
+    def dirty_invoke(
+        command: cabc.Sequence[str],
+        *,
+        cwd: Path | None = None,
+        env: cabc.Mapping[str, str] | None = None,
+        controls: CaptureControls | None = None,
+    ) -> tuple[int, str, str]:
+        """Return dirty git output; succeed for all other commands."""
+        echo_stdout = True if controls is None else controls.echo_stdout
+        del cwd, env, echo_stdout
+        if command[0] == "git":
+            return 0, " M Cargo.toml\0", ""
+        return 0, "", ""
+
+    monkeypatch.setattr(publish_pipeline, "_invoke", dirty_invoke)
+
+    with pytest.raises(publish.PublishPreflightError, match="uncommitted changes"):
+        publish.run(
+            root,
+            configuration,
+            workspace,
+            options=publish.PublishOptions(
+                allow_dirty=False,
+                skip_preflight=SkipPreflightDecision(
+                    skip=True, source=SkipPreflightSource.COMMAND_LINE
+                ),
+            ),
         )
 
 
