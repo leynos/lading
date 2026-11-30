@@ -82,7 +82,14 @@ def then_cheap_guards_ran(
     git_invocations = [args for args, _env in preflight_recorder.by_label("git")]
     cargo_invocations = [args for args, _env in preflight_recorder.by_label("cargo")]
     _require(
-        condition=("status", "--porcelain") in git_invocations,
+        condition=(
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        )
+        in git_invocations,
         message=f"Expected a working-tree check, recorded: {git_invocations}",
     )
     _require(

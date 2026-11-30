@@ -68,6 +68,16 @@ def git_commit(repo_path: Path, message: str) -> None:
     _run_git_checked(repo_path, "commit", "-m", message)
 
 
+def git_mv(repo_path: Path, source: str, destination: str) -> None:
+    """Move ``source`` to ``destination`` and stage the rename."""
+    _run_git_checked(repo_path, "mv", source, destination)
+
+
+def git_update_index_flag(repo_path: Path, flag: str, path: str) -> None:
+    """Set an index flag such as ``assume-unchanged`` on ``path``."""
+    _run_git_checked(repo_path, "update-index", f"--{flag}", path)
+
+
 def git_status_porcelain(repo_path: Path) -> str:
     """Return `git status --porcelain` output.
 

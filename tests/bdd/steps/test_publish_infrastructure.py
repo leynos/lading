@@ -59,6 +59,7 @@ class _StubSettings:
 
     allow_dirty: bool = True
     include_credentials: bool = True
+    live: bool = False
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -70,6 +71,7 @@ class _PreflightStubConfig:
     recorder: _PreflightInvocationRecorder | None = None
     allow_dirty: bool = True
     include_credentials: bool = True
+    live: bool = False
 
 
 @dc.dataclass(slots=True)
@@ -96,7 +98,9 @@ class PreflightTestContext:
         default_factory=CargoCredentialState
     )
 
-    def create_stub_config(self, *, allow_dirty: bool = True) -> _PreflightStubConfig:
+    def create_stub_config(
+        self, *, allow_dirty: bool = True, live: bool = False
+    ) -> _PreflightStubConfig:
         """Create stub configuration from this context.
 
         Parameters
@@ -104,6 +108,9 @@ class PreflightTestContext:
         allow_dirty : bool
             When ``True``, register cargo package/publish doubles that expect
             the ``--allow-dirty`` flag; otherwise omit it.
+        live : bool
+            When ``True``, the doubles expect live cargo publish without
+            ``--dry-run``; otherwise they expect the dry-run flag.
 
         Returns
         -------
@@ -117,6 +124,7 @@ class PreflightTestContext:
             settings=_StubSettings(
                 allow_dirty=allow_dirty,
                 include_credentials=self.credential_state.include_credentials,
+                live=live,
             ),
         )
 
@@ -348,15 +356,39 @@ def _create_stub_config(
         recorder=preflight_recorder,
         allow_dirty=settings.allow_dirty,
         include_credentials=settings.include_credentials,
+        live=settings.live,
     )
 
 
-def _normalize_preflight_responses(
+def _resolved_publish_args(config: _PreflightStubConfig) -> tuple[str, ...]:
+    """Return the flags cargo publish should carry for the stub policy."""
+    arguments: list[str] = []
+    if config.allow_dirty:
+        arguments.append("--allow-dirty")
+    if not config.live:
+        arguments.append("--dry-run")
+    return tuple(arguments)
+
+
+def _default_preflight_responses(
     config: _PreflightStubConfig,
 ) -> dict[tuple[str, ...], ResponseProvider]:
-    """First publish override wins; package/publish --allow-dirty follows config."""
-    defaults: dict[tuple[str, ...], ResponseProvider] = {
-        ("git", "status", "--porcelain"): _CommandResponse(exit_code=0),
+    """Return the standard pre-flight command responses for ``config``."""
+    return {
+        (
+            "git",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ): _CommandResponse(exit_code=0),
+        ("git", "rev-parse", "--show-toplevel"): _CommandResponse(
+            exit_code=0,
+            stdout="/",
+        ),
+        ("git", "ls-files", "-v", "-z"): _CommandResponse(exit_code=0),
+        ("git", "ls-files", "-s", "-z"): _CommandResponse(exit_code=0),
         ("git", "ls-files", "**/Cargo.lock", "Cargo.lock"): _CommandResponse(
             exit_code=0
         ),
@@ -378,41 +410,76 @@ def _normalize_preflight_responses(
         ): _CommandResponse(exit_code=0),
     }
 
-    publish_command: tuple[str, ...]
-    publish_response: ResponseProvider
-    normalized_overrides: dict[tuple[str, ...], ResponseProvider] = {}
-    publish_command_found = False
+
+def _publish_override(
+    config: _PreflightStubConfig,
+) -> tuple[tuple[str, ...], ResponseProvider] | None:
+    """Return the first cargo publish override with the scenario's flags."""
     for command, response in config.overrides.items():
         if _is_cargo_publish_command(command):
-            # Only the first cargo publish override wins; later ones are ignored.
-            if publish_command_found:
-                continue
-            # Replace any caller-supplied --allow-dirty to match config.allow_dirty.
-            base_args = tuple(arg for arg in command[2:] if arg != "--allow-dirty")
-            publish_args = ("--allow-dirty",) if config.allow_dirty else ()
-            publish_command = ("cargo", "publish", *publish_args, *base_args)
-            publish_response = response
-            publish_command_found = True
-        else:
-            if command[:2] == ("cargo", "package"):
-                # Replace any caller-supplied --allow-dirty to match config.allow_dirty.
-                base_args = tuple(arg for arg in command[2:] if arg != "--allow-dirty")
-                package_args = ("--allow-dirty",) if config.allow_dirty else ()
-                command = ("cargo", "package", *package_args, *base_args)
-            normalized_overrides[command] = response
+            base_args = tuple(
+                arg for arg in command[2:] if arg not in {"--allow-dirty", "--dry-run"}
+            )
+            normalized = (
+                "cargo",
+                "publish",
+                *_resolved_publish_args(config),
+                *base_args,
+            )
+            return normalized, response
+    return None
 
-    if not publish_command_found:
-        publish_command = (
-            "cargo",
-            "publish",
-            *(("--allow-dirty",) if config.allow_dirty else ()),
-            "--dry-run",
+
+def _normalize_package_command(
+    command: tuple[str, ...], config: _PreflightStubConfig
+) -> tuple[str, ...]:
+    """Return a package command whose --allow-dirty matches the policy."""
+    if command[:2] != ("cargo", "package"):
+        return command
+    base_args = tuple(arg for arg in command[2:] if arg != "--allow-dirty")
+    package_args = ("--allow-dirty",) if config.allow_dirty else ()
+    return ("cargo", "package", *package_args, *base_args)
+
+
+def _normalized_overrides(
+    config: _PreflightStubConfig,
+) -> dict[tuple[str, ...], ResponseProvider]:
+    """Return every non-publish override with package flags normalized."""
+    return {
+        _normalize_package_command(command, config): response
+        for command, response in config.overrides.items()
+        if not _is_cargo_publish_command(command)
+    }
+
+
+def _normalize_preflight_responses(
+    config: _PreflightStubConfig,
+) -> dict[tuple[str, ...], ResponseProvider]:
+    """First publish override wins; package/publish flags follow config."""
+    publish = _publish_override(config)
+    if publish is None:
+        publish = (
+            ("cargo", "publish", *_resolved_publish_args(config)),
+            _CommandResponse(exit_code=0),
         )
-        publish_response = _CommandResponse(exit_code=0)
-
-    defaults |= normalized_overrides
-    defaults[publish_command] = publish_response
+    defaults = _default_preflight_responses(config)
+    defaults |= _normalized_overrides(config)
+    defaults[publish[0]] = publish[1]
     return defaults
+
+
+def _check_policy(
+    program: str, args: tuple[str, ...], config: _PreflightStubConfig
+) -> None:
+    """Assert the invocation carries the scenario's resolved policy flags."""
+    if program not in {"cargo::package", "cargo::publish"}:
+        return
+    if ("--allow-dirty" in args) != config.allow_dirty:
+        message = f"{program} --allow-dirty mismatch: {args!r}"
+        raise AssertionError(message)
+    if program == "cargo::publish" and ("--dry-run" in args) == config.live:
+        message = f"{program} --dry-run mismatch: {args!r}"
+        raise AssertionError(message)
 
 
 def _register_preflight_commands(
@@ -447,14 +514,23 @@ def _register_preflight_commands(
         if existing is not None:
             entries.insert(0, existing)
         fallback = _existing_stub_fallback(config.cmd_mox, expectation_program)
-        config.cmd_mox.stub(expectation_program).runs(
-            _make_preflight_dispatch_handler(
-                entries,
-                config.recorder,
-                expectation_program,
-                fallback,
-            )
+        base_handler = _make_preflight_dispatch_handler(
+            entries,
+            config.recorder,
+            expectation_program,
+            fallback,
         )
+
+        def checked_handler(
+            invocation: Invocation,
+            _base: cabc.Callable[[Invocation], tuple[str, str, int]] = base_handler,
+            _program: str = expectation_program,
+        ) -> tuple[str, str, int]:
+            """Reject a policy-flag mismatch before dispatching the stub."""
+            _check_policy(_program, tuple(invocation.args), config)
+            return _base(invocation)
+
+        config.cmd_mox.stub(expectation_program).runs(checked_handler)
 
 
 def _register_git_preflight_commands(

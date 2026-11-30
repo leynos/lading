@@ -1608,9 +1608,13 @@ When invoking `lading.commands.publish_staging.staged_workspace`
 programmatically, callers can customize behaviour via `PublishOptions`. The
 defaults are:
 
-- `allow_dirty=True` — skip the git cleanliness guard. **Security note:** this
-  means uncommitted changes are permitted by default; pass `allow_dirty=False`
-  to enforce a clean working tree before staging.
+- `allow_dirty=True` — skip the git cleanliness guard. The library default is
+  deliberately unchanged: direct callers keep the permissive behaviour they had
+  before issue #378. The CLI is stricter, resolving `--live` to
+  `allow_dirty=False` and dry runs to `allow_dirty=True`. The guard itself runs
+  in `publish.run()`; `staged_workspace` accepts `PublishOptions` but does not
+  read `allow_dirty`, so a direct caller of `staged_workspace` receives no
+  clean-tree check.
 - `live=False` — run `cargo publish --dry-run` rather than uploading crates.
 - `build_directory=None` — create a fresh temporary directory for staging.
 - `preserve_symlinks=True` — preserve symbolic links in the staged workspace.
@@ -1639,7 +1643,11 @@ Examples:
   instead of removing it, and log where it was left. Removing it is then the
   caller's responsibility; `lading publish --keep-staging` sets this.
 - `PublishOptions(allow_dirty=False)` — require a clean git working tree before
-  proceeding with publish preparation.
+  proceeding with publish preparation. The CLI resolves this for `--live`
+  unless the operator passes `--no-forbid-dirty`.
+- `PublishOptions(live=True, allow_dirty=True)` — a direct caller that uploads
+  from a dirty tree gets one WARNING from `run()`; the CLI does not add a
+  second warning at its own layer.
 
 ### Staging exclusions (`stage_exclude`)
 
@@ -2107,7 +2115,7 @@ signature:
 
 | Field                              | Option                                     | Default | Environment default         |
 | ---------------------------------- | ------------------------------------------ | ------- | --------------------------- |
-| `forbid_dirty`                     | `--forbid-dirty`                           | `False` | —                           |
+| `forbid_dirty`                     | `--forbid-dirty` / `--no-forbid-dirty`     | `None`  | —                           |
 | `live`                             | `--live`                                   | `False` | —                           |
 | `allow_unpublished_workspace_deps` | `--allow-unpublished-workspace-deps`       | `None`  | —                           |
 | `skip_preflight`                   | `--skip-preflight` / `--no-skip-preflight` | `None`  | `LADING_SKIP_PREFLIGHT`     |
@@ -2115,14 +2123,17 @@ signature:
 | `sccache_stats_json`               | `--sccache-stats-json`                     | `None`  | `LADING_SCCACHE_STATS_JSON` |
 
 `_publish_options(flags, command_runner)` translates the bundle into
-`PublishOptions`: `allow_dirty` is the negation of `forbid_dirty`, the tri-state
-`allow_unpublished_workspace_deps` is resolved against `live` by
-`_resolve_allow_unpublished_workspace_deps`, and the two sccache fields are
-forwarded unresolved because a report path implying the measurement is the
-publish command's decision (`create_session`). The `Annotated` aliases
-`SccacheStatsFlag` and `SccacheStatsJsonOption`, and the `SCCACHE_STATS_*`
-parameters and environment-variable names, stay exported from `cli_options` for
-integrations that import CLI annotations, as do `SkipPreflightFlag`,
+`PublishOptions`: the tri-state `forbid_dirty` is resolved against `live` by
+`_resolve_allow_dirty`, the tri-state `allow_unpublished_workspace_deps` is
+resolved against `live` by `_resolve_allow_unpublished_workspace_deps`, and the
+two sccache fields are forwarded unresolved because a report path implying the
+measurement is the publish command's decision (`create_session`).
+`_resolve_allow_dirty` returns `not forbid_dirty` for an explicit value and
+`not live` when the flag is omitted, so live publication forbids a dirty tree
+while a dry run allows one. The `Annotated` aliases `SccacheStatsFlag` and
+`SccacheStatsJsonOption`, and the `SCCACHE_STATS_*` parameters and
+environment-variable names, stay exported from `cli_options` for integrations
+that import CLI annotations, as do `SkipPreflightFlag`,
 `SKIP_PREFLIGHT_PARAMETER`, and `SKIP_PREFLIGHT_ENV_VAR`.
 
 `skip_preflight` is the one field `_publish_options` labels rather than
@@ -2161,6 +2172,17 @@ public `PublishOptions` dataclass, which `run()` converts before dispatching.
 staging begins. Today that means `live=True` cannot be combined with
 `allow_unpublished_workspace_deps=True`, because the sibling-dependency
 index-lookup downgrade is only valid for dry-run workflows.
+
+`_stage_and_dispatch(plan, configuration, *, options, runner)` owns the staged
+half of `run()`. It opens `publish_staging.staged_workspace` with the configured
+`stage_exclude`, applies the strip-patch strategy, builds the
+`_PublishExecutionOptions` from `PublishOptions`, dispatches
+`publish_pipeline._dispatch_publication`, and returns a `_StagedPublication`
+carrying the formatted plan message, the `PublishPreparation`, and the
+`retained` flag. `retained` is read after the staging block exits, because
+removal happens on exit; `run()` formats the preparation summary from those
+values. The helper exists so `run()` stays below CodeScene's Large Method
+threshold after the worktree guard was added.
 
 `_execute_live_publication_pipeline(plan, preparation, *, options, runner)` is
 the live-mode dispatcher. It walks `PublishPlan.publishable` in order and runs
@@ -2613,29 +2635,30 @@ Configured manifest rewrites follow the same split in
 crate is packaged or published. It is the canonical (and only) home of
 `_run_preflight_checks` and its helpers. `publish.py` calls the module directly
 and holds no aliases or wrappers for its names; tests that patch or invoke
-pre-flight helpers must target `publish_preflight` itself. The entry point is:
+pre-flight helpers must target `publish_preflight` itself. The worktree guard
+is a separate stage in `lading.commands.publish_worktree`, called by
+`publish.run()` before this module; `publish_preflight` never probes the tree
+itself. The entry point is:
 
 ```python
 _run_preflight_checks(workspace_root: Path, request: PreflightRequest) -> None
 
 PreflightRequest(
-    allow_dirty: bool,
     configuration: LadingConfig,
     runner: CommandRunner | None = None,
     skip: SkipPreflightDecision | None = None,
 )
 ```
 
-The inputs travel as one frozen `PreflightRequest` rather than four keyword
-arguments: the policy (`allow_dirty`, `skip`), the configuration, and the
-injected runner are constructed together at each call site, and the bundle
-keeps the entry point inside the repository's argument-count ceiling.
+The inputs travel as one frozen `PreflightRequest` rather than separate keyword
+arguments: the skip policy, the configuration, and the injected runner are
+constructed together at each call site, and the bundle keeps the entry point
+inside the repository's argument-count ceiling.
 
-The function verifies the git working tree is clean (unless `allow_dirty` is
-set), then executes `cargo check` and `cargo test` in a temporary
-`--target-dir` to keep preflight artefacts separate from the workspace's own
-target directory. A non-zero exit from any step raises `PublishPreflightError`
-with a descriptive message.
+The function verifies the tracked lockfiles are fresh, then executes
+`cargo check` and `cargo test` in a temporary `--target-dir` to keep preflight
+artefacts separate from the workspace's own target directory. A non-zero exit
+from any step raises `PublishPreflightError` with a descriptive message.
 
 | Helper                         | Purpose                                                                                       |
 | ------------------------------ | --------------------------------------------------------------------------------------------- |
@@ -2643,7 +2666,95 @@ with a descriptive message.
 | `_preflight_argument_sets`     | Returns `(check_args, test_args)` tuples adapted for unit-test-only mode.                     |
 | `_run_cargo_build_checks`      | Runs the `cargo check`/`cargo test` pair inside the throwaway target directory.               |
 | `_run_cargo_preflight`         | Executes a single `cargo check` or `cargo test` invocation and raises on failure.             |
-| `_verify_clean_working_tree`   | Runs `git status --porcelain` and raises if the tree is dirty and `allow_dirty` is `False`.   |
+
+#### Working-tree guard (`publish_worktree`)
+
+`lading.commands.publish_worktree` owns the dirty-tree stage. `publish.run()`
+calls `_verify_clean_working_tree()` after option validation, configuration
+resolution, and runner selection, before `_run_preflight_checks()` and before
+workspace loading for direct callers. The guard runs whenever
+`PublishOptions.allow_dirty` is `False`, regardless of `--skip-preflight`.
+
+The guard runs
+`git status --porcelain=v1 -z --untracked-files=normal --ignore-submodules=none`
+with `echo_stdout=False` in the workspace root. The explicit untracked mode
+overrides `status.showUntrackedFiles`, and the submodule mode overrides
+`submodule.<name>.ignore`, so a repository display preference cannot hide dirty
+content. The guard removes `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+`GIT_OBJECT_DIRECTORY`, and `GIT_COMMON_DIR` from the environment, so inherited
+selectors cannot point Git at another repository. It parses NUL-delimited
+records, keeps the two status columns intact, consumes the following record as
+the source of a rename or copy, and renders paths relative to the repository
+root. The report lists at most 20 entries plus a remainder count, then raises
+`PublishPreflightError`. A non-zero `git status` preserves `command_detail`,
+and a missing repository is named specially. The configured `[preflight].env`
+overlay reaches the git invocation through the same environment helper the
+pre-flight uses.
+
+The guard runs once before `_run_preflight_checks()` and once after workspace
+discovery, immediately before staging copies the workspace. Both the pre-flight
+and `cargo metadata` run in the live workspace and can rewrite a tracked file
+or generate a lockfile, so the second check is what keeps such a mutation out
+of the staged copy.
+
+Git status hides changes to tracked files marked `assume-unchanged` or
+`skip-worktree`. When the status snapshot is otherwise clean, the guard asks
+Git for the repository root, then reads `git ls-files -v -z` and
+`git ls-files -s -z` from that root, so flags anywhere in the repository are
+considered even when the workspace is a subdirectory. No pathspec is used, so
+an inherited `GIT_LITERAL_PATHSPECS` cannot disable the probe. For every
+non-normal tag it compares the stage-zero mode and blob with the working tree:
+
+- A missing `assume-unchanged` path is a deletion; a missing `skip-worktree`
+  path is a sparse-checkout entry and is not reported.
+- A regular file must match the index blob with `git hash-object -- <path>`.
+  When `core.fileMode` is enabled (the default), its owner-executable bit must
+  also match; a `0755` to `0654` change is real. When `core.fileMode` is false,
+  the mode is not compared.
+- A symlink's raw `os.readlink` target must match the blob content from
+  `git cat-file -p`. When `core.symlinks` is false, a regular file's raw bytes
+  must match the link text instead.
+- A type change is a difference.
+
+The stage is split by concern, and `publish_worktree` imports the other two:
+
+| Module                                    | Responsibility                                                                                                                                                                                                                      |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lading.commands.publish_worktree`        | Stage entry point `_verify_clean_working_tree`, the NUL-delimited porcelain v1 parser (`_parse_dirty_paths`, `_DirtyPath`), failure classification, and the dirty-path report assembly. Imports the other two modules.              |
+| `lading.commands.publish_worktree_index`  | Repository-wide index probing: `_GuardGit` (runner plus scrubbed environment), `_scrubbed_environment`, `_hidden_index_changes`, `_initialized_submodules`, and the gitlink, symlink, and mode comparisons. Exported via `__all__`. |
+| `lading.commands.publish_worktree_report` | `_bounded_report`, the generic renderer that limits a report to 20 entries and adds a remainder count. Both sibling modules import it.                                                                                              |
+
+`publish.run()` composes them and owns the mode-dependent policy. The
+dependency direction is one-way: both guard modules depend on
+`publish_worktree_report`, and `publish_worktree` depends on
+`publish_worktree_index`; the reverse never holds.
+
+The repository root keeps trailing spaces; only Git's line terminator is
+removed. Initialized submodules are found from gitlink entries (mode `160000`)
+and verified recursively with the same guard. A clean flagged gitlink is
+compared with the submodule's `HEAD` and accepted. A gitlink whose path is
+absent, or holds an empty directory, has no working content and is skipped,
+matching an uninitialized checkout; a non-empty directory without a `.git`
+entry, or a non-directory at the gitlink path, is reported because the guard
+cannot tell what it holds.
+
+An index-flagged path whose name is not valid UTF-8 fails closed, because the
+runner's UTF-8 replacement decoding cannot identify it safely. `git ls-files`,
+`git hash-object`, or `git cat-file` failures also fail the guard closed with
+Git's diagnostic.
+
+The subprocess runner decodes output as UTF-8 with replacement, so a visible
+status path containing non-UTF-8 bytes cannot be rendered faithfully. When a
+parsed path contains the replacement character, the guard fails closed with a
+message asking the operator to rename the paths or use `--no-forbid-dirty`; it
+takes no second snapshot and prints no lossy path. A filename containing a
+literal U+FFFD is indistinguishable after decoding and also fails closed, a
+safe false positive that the message describes.
+
+When `allow_dirty` is `True` and `live` is also `True`, `publish.run()` logs
+one WARNING before the pre-flight; ordinary dry runs stay silent. The guard is
+a separate stage, so the `publish.preflight` counter and duration observation
+exclude its time and its failures. No guard-specific metric is recorded.
 
 #### Skipping the build checks (`publish_skip`)
 
@@ -2657,12 +2768,12 @@ when it skips, so a publish log never reads as though the checks ran.
 The split of what a skip removes is deliberate and is a contract, not an
 implementation detail:
 
-| Step                           | Skipped | Why                                                                             |
-| ------------------------------ | ------- | ------------------------------------------------------------------------------- |
-| `preflight.aux_build` commands | Yes     | They exist to prepare the cargo checks that no longer run.                      |
-| `cargo check` and `cargo test` | Yes     | This is the duplicated work: 883 s of a 936 s warm-cache Linux publish step.    |
-| `git status --porcelain` guard | No      | One process; a dirty tree still produces a wrong publication.                   |
-| `Cargo.lock` freshness guard   | No      | One `cargo metadata` call; a stale lockfile still produces a wrong publication. |
+| Step                                                                                   | Skipped           | Why                                                                                  |
+| -------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------ |
+| `preflight.aux_build` commands                                                         | Yes               | They exist to prepare the cargo checks that no longer run.                           |
+| `cargo check` and `cargo test`                                                         | Yes               | This is the duplicated work: 883 s of a 936 s warm-cache Linux publish step.         |
+| `git status --porcelain=v1 -z --untracked-files=normal --ignore-submodules=none` guard | Not in this stage | Runs from `publish.run` before and after the pre-flight, so a skip cannot remove it. |
+| `Cargo.lock` freshness guard                                                           | No                | One `cargo metadata` call; a stale lockfile still produces a wrong publication.      |
 
 Provenance is resolved in the CLI adapter rather than the command layer,
 because only the adapter can distinguish `--skip-preflight` from
@@ -2675,7 +2786,9 @@ Every pre-flight records two metrics, whether it skips or not:
 `publish.preflight` counts the run with `mode` (`skipped` or `executed`) and
 `source`, and `publish.preflight.duration` observes the elapsed time with
 `mode`. Both are recorded in a `finally` block, so a pre-flight that raises is
-still counted.
+still counted. Neither includes the working-tree guard: that stage runs before
+`_run_preflight_checks()` and its time and failures are outside these
+observations.
 
 ### Per-crate publication helpers
 

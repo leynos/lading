@@ -306,7 +306,8 @@ def publish(
         directory when :data:`None`.
     flags : PublishFlags
         The publish flags, each surfaced by Cyclopts as its own option:
-        ``--forbid-dirty``, ``--live``,
+        ``--forbid-dirty`` (tri-state, resolved against the publish mode when
+        omitted), ``--live``,
         ``--allow-unpublished-workspace-deps`` (tri-state, resolved against
         the publish mode when omitted), ``--skip-preflight`` (tri-state,
         labelled with its source here and resolved against
@@ -342,12 +343,30 @@ def publish(
     )
 
 
+def _resolve_allow_dirty(flags: PublishFlags) -> bool:
+    """Resolve ``--forbid-dirty`` against the publish mode.
+
+    An explicit flag wins in both directions. When omitted, live publication
+    forbids a dirty working tree and a dry run allows one, where rehearsing
+    uncommitted work is useful.
+
+    Returns
+    -------
+    bool
+        ``True`` when a dirty working tree is allowed, ``False`` when it is
+        forbidden.
+    """
+    if flags.forbid_dirty is not None:
+        return not flags.forbid_dirty
+    return not flags.live
+
+
 def _publish_options(
     flags: PublishFlags, command_runner: CommandRunner
 ) -> commands.publish.PublishOptions:
     """Translate the CLI flag bundle into the publish command's options."""
     return commands.publish.PublishOptions(
-        allow_dirty=not flags.forbid_dirty,
+        allow_dirty=_resolve_allow_dirty(flags),
         live=flags.live,
         allow_unpublished_workspace_deps=_resolve_allow_unpublished_workspace_deps(
             live=flags.live,

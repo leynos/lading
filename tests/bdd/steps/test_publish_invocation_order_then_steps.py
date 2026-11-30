@@ -130,3 +130,28 @@ def then_publish_interleaves_live_package_and_publish(
             f"observed={observed_sequence!r}, expected={expected_sequence!r}"
         )
         raise AssertionError(message)
+
+
+@then("the publish command invoked no cargo package or publish")
+def then_no_package_or_publish_invoked(
+    preflight_recorder: _PreflightInvocationRecorder,
+) -> None:
+    """Assert neither phase of publication ran."""
+    recorded = [
+        label
+        for label in ("cargo::package", "cargo::publish")
+        if preflight_recorder.by_label(label)
+    ]
+    if recorded:
+        message = f"Expected no publication commands, recorded: {recorded}"
+        raise AssertionError(message)
+
+
+@then("the publish command passes --allow-dirty to live cargo publish")
+def then_live_publish_uses_allow_dirty(
+    preflight_recorder: _PreflightInvocationRecorder,
+) -> None:
+    """Assert live cargo publish opted into a dirty tree explicitly."""
+    invocations = _publish_invocations(preflight_recorder)
+    _assert_invocations_lack_flag(invocations, "--dry-run", "cargo publish")
+    _assert_invocations_have_flag(invocations, "--allow-dirty", "cargo publish")

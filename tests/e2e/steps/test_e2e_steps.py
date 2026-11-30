@@ -153,14 +153,10 @@ def given_cargo_commands_stubbed(
         ("cargo::check", (("--workspace", "--all-targets"),), True),
         ("cargo::test", (("--workspace", "--all-targets"),), True),
         ("cargo::package", (), False),
-        (
-            "cargo::publish",
-            (
-                ("--dry-run",),
-                ("--allow-dirty", "--dry-run"),
-            ),
-            False,
-        ),
+        # The publish flags are asserted by the scenario's own then steps;
+        # accepting any arguments here keeps one stub serving dry-run, live,
+        # and explicit dirty-tree opt-outs.
+        ("cargo::publish", (), False),
     ]
 
     for cmd_name, prefixes, requires_target in stub_configs:

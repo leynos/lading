@@ -706,20 +706,21 @@ The flag overrides the configuration in both directions, so
 
 The `Cargo.lock` freshness guard is unaffected: it costs one `cargo metadata`
 call rather than a rebuild, and a stale lockfile would still produce a wrong
-publication. The working-tree cleanliness guard is likewise unaffected, but it
-is opt-in, so it runs only when `--forbid-dirty` is also passed. Those two
-guards decide whether the publication would be correct rather than repeat the
-caller's build, which is why a skip never removes them. Every skipped run logs
-one line naming whichever input asked for it: the setting, the flag, the
-environment variable, or an in-process caller.
+publication. The working-tree cleanliness guard also runs before the
+pre-flight, independently of any skip, but its default depends on the mode. A
+live publish forbids a dirty tree because an uploaded crate version cannot be
+replaced and would not match any commit; a dry run allows one, where rehearsing
+uncommitted work is useful. Pass `--forbid-dirty` to require a clean tree in
+either mode, or `--no-forbid-dirty` to allow one in live mode. Every skipped
+run logs one line naming whichever input asked for it: the setting, the flag,
+the environment variable, or an in-process caller.
 
 <!-- tested-example: users-guide-example-19 -->
 
 ```plaintext
 INFO: Skipping the publish pre-flight auxiliary builds, cargo check and cargo
 test at the request of the --skip-preflight command-line flag. The Cargo.lock
-freshness check still ran; the working-tree check remains opt-in through
---forbid-dirty.
+freshness check still ran.
 ```
 
 Skip the pre-flight only when the same commit has already been checked. What
@@ -727,7 +728,27 @@ remains is `cargo package`'s own per-crate verification build, which compiles
 each packaged crate from its `.crate` archive; nothing else checks the
 workspace as a whole and no test runs at all.
 
-To require a clean working tree before running the pre-flight checks, pass
+To perform a real publish (no `--dry-run`), pass `--live`. A live publish from
+a dirty working tree fails before the pre-flight and lists every dirty path
+relative to the repository root, up to twenty entries followed by a remainder
+count:
+
+<!-- tested-example: users-guide-example-21 -->
+
+```bash
+lading publish --live
+```
+
+```plaintext
+ERROR: Workspace has uncommitted changes; commit or stash them before
+publishing, or use --no-forbid-dirty (PublishOptions(allow_dirty=True)) when
+the dirty state is deliberate.
+Dirty paths (relative to the repository root):
+-  M Cargo.toml
+- ?? notes and plans.txt
+```
+
+To require a clean working tree before publishing in either mode, pass
 `--forbid-dirty`:
 
 <!-- tested-example: users-guide-example-20 -->
@@ -736,13 +757,56 @@ To require a clean working tree before running the pre-flight checks, pass
 lading publish --forbid-dirty
 ```
 
-To perform a real publish (no `--dry-run`), pass `--live`:
-
-<!-- tested-example: users-guide-example-21 -->
+To allow a live publish from a dirty tree deliberately, pass
+`--no-forbid-dirty`. Lading logs one WARNING and passes `--allow-dirty` to
+`cargo package` and `cargo publish`, so the uploaded crate versions may not
+match any commit or tag:
 
 ```bash
-lading publish --live
+lading publish --live --no-forbid-dirty
 ```
+
+```plaintext
+WARNING: Live publish is allowed from a dirty working tree; Lading skips the
+working-tree check and passes --allow-dirty to cargo. Uploaded crate versions
+may not match any commit or tag.
+```
+
+The guard runs
+`git status --porcelain=v1 -z --untracked-files=normal --ignore-submodules=none`
+in the workspace root, once before the pre-flight and again after the
+pre-flight and workspace discovery, immediately before staging copies the tree.
+Those commands run in the live workspace and can rewrite a tracked file or
+generate a lockfile. The explicit untracked mode overrides a
+`status.showUntrackedFiles` preference that could otherwise hide an untracked
+change, and `--ignore-submodules=none` overrides a `submodule.<name>.ignore`
+setting that could hide modified submodule content. Inherited `GIT_DIR`,
+`GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, and `GIT_COMMON_DIR`
+values are removed so the guard cannot inspect a different repository. A
+workspace that is not a Git repository fails a guarded publish with git's own
+diagnostic, because there is no commit history against which to prove the tree
+clean. Dry runs are unaffected unless `--forbid-dirty` is also passed.
+
+Tracked files marked `assume-unchanged` or `skip-worktree` are verified against
+their stage-zero index entry across the whole repository, because Git status
+hides their changes. Content, file type, and existence are always compared, and
+the owner-executable bit is compared when `core.fileMode` is enabled (the
+default); a difference fails the publish, while a `skip-worktree` path absent
+from the working tree is treated as a sparse-checkout entry and is not a
+change. Initialized submodules are verified recursively; a clean flagged
+gitlink is accepted. An index-flagged path whose name is not valid UTF-8 fails
+closed because the guard cannot verify it safely. When a visible dirty path
+contains bytes that are not valid UTF-8, lading also fails closed with a
+message asking the operator to rename the path or opt out; it does not print
+lossy replacement characters. A filename that literally contains U+FFFD is
+indistinguishable through the string-based runner and also fails closed.
+
+Before this release, `lading publish --live` allowed a dirty working tree by
+default. Add `--no-forbid-dirty` to keep that behaviour, or commit or stash the
+outstanding changes. When the dirty paths include untracked files, use
+`git stash --include-untracked`; a plain `git stash` leaves them in place and
+the guard still fails. See
+[the 0.4.0 migration guide](v0-4-0-migration-guide.md#7-pass---no-forbid-dirty-when-a-live-release-must-run-from-a-dirty-tree).
 
 Dry-run publishing packages every publishable crate first, then runs
 `cargo publish --dry-run` for every crate. Live publishing follows
@@ -1615,8 +1679,9 @@ names, paths, provider names, and token values never become labels:
 
 - `skip`: boolean, default `false`. Skip the pre-flight auxiliary builds,
   `cargo check`, and `cargo test` because the caller has already verified the
-  workspace. The `Cargo.lock` freshness check always runs, and the working-tree
-  cleanliness check runs whenever `--forbid-dirty` opted into it. See
+  workspace. The `Cargo.lock` freshness check always runs. The working-tree
+  guard is a separate stage before the pre-flight and is not disabled by a
+  skip; it follows the mode-dependent `--forbid-dirty` default described in
   [Skipping a pre-flight the caller has already run](#skipping-a-pre-flight-the-caller-has-already-run).
 - `test_exclude`: array of strings, default `[]`. Crate names to exclude from
   `cargo test` by passing `--exclude`.

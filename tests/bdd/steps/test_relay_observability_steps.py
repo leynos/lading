@@ -57,7 +57,9 @@ def when_cli_relays_utf8_cargo_output(
     monkeypatch.setenv("CMOX_REAL_COMMAND_cargo::package", str(producer))
     preflight_test_context.cmd_mox.spy("cargo::package").passthrough()
     preflight_test_context.overrides["cargo", "publish"] = _CommandResponse(exit_code=0)
-    stub_config = preflight_test_context.create_stub_config()
+    stub_config = preflight_test_context.create_stub_config(
+        allow_dirty=False, live=True
+    )
     return _invoke_publish_with_options(
         repo_root,
         workspace_directory,

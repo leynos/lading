@@ -202,10 +202,14 @@ occur.
 - [x] **Implement Pre-Publish Checks:**
 
 - **Outcome:** The command executes `cargo check` and `cargo test` against the
-    workspace after verifying the working tree is clean before proceeding.
+    workspace, and applies the resolved working-tree policy before the
+    pre-flight.
   - **Completion Criteria:** A test confirms that the publish command fails if
-    either of the pre-flight checks fails. The `--forbid-dirty` flag restores
-    the cleanliness guard when operators need to enforce it.
+    either of the pre-flight checks fails. A live publish forbids a dirty
+    working tree by default, fails before the pre-flight, and lists the dirty
+    paths; a dry run allows one. Explicit `--forbid-dirty` and
+    `--no-forbid-dirty` override the mode default, and the live opt-out logs a
+    WARNING (closes `#378`).
     - Tracked `Cargo.lock` files are validated for freshness under `--locked`
       before the `cargo check`/`cargo test` pre-flight; stale lockfiles surface
       an actionable `cargo generate-lockfile` repair command (closes `#61`).
