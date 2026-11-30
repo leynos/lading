@@ -13,10 +13,7 @@ process streams here means that change cannot silently turn a machine-read
 stdout into an error message.
 """
 
-import importlib.metadata
 import subprocess
-import sys
-import sysconfig
 from pathlib import Path
 
 import pytest
@@ -204,6 +201,3 @@ def test_a_successful_summary_is_printed_once_and_unwrapped(
     assert result.stdout == expected, (
         f"stdout must be the summary exactly once: {result.stdout!r}"
     )
-
-
-# weave: run 'weave explain tests/e2e/test_cli_entrypoint_contract.py' for per-hunk detail, 'weave check' to verify your resolution
