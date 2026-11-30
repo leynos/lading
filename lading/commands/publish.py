@@ -339,6 +339,56 @@ def _stage_and_dispatch(request: _StageRequest) -> str:
     return f"{plan_message}\n\n" + "\n".join(summary_lines)
 
 
+def _execute_publication(
+    root_path: Path,
+    configuration: LadingConfig | None,
+    workspace: WorkspaceGraph | None,
+    options: PublishOptions,
+) -> str:
+    """Execute the publication once the entry point has normalized its inputs."""
+    summary_json = _resolve_summary_json(root_path, options.summary_json)
+    command_runner = options.command_runner or publish_pipeline._invoke
+    plan: PublishPlan | None = None
+    ledger: PublishLedger | None = None
+    error: BaseException | None = None
+    rendered = ""
+    try:
+        planned = _prepare_publication(
+            _PlanRequest(
+                root_path=root_path,
+                configuration=configuration or options.configuration,
+                workspace=workspace or options.workspace,
+                options=options,
+                runner=command_runner,
+            )
+        )
+        plan, ledger = planned.plan, planned.ledger
+        rendered = _stage_and_dispatch(
+            _StageRequest(
+                plan=plan,
+                configuration=planned.configuration,
+                options=options,
+                runner=command_runner,
+                ledger=ledger,
+            )
+        )
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        _finalize_publication(
+            _FinalReport(
+                plan=plan,
+                ledger=ledger,
+                live=options.live,
+                summary_json=summary_json,
+                error=error,
+            )
+        )
+    LOGGER.info("Publish workflow completed successfully for workspace %s", root_path)
+    return rendered
+
+
 def run(
     workspace_root: Path,
     configuration: LadingConfig | None = None,
@@ -378,44 +428,4 @@ def run(
     root_path = normalize_workspace_root(workspace_root)
     LOGGER.info("Starting publish workflow for workspace %s", root_path)
     effective_options = PublishOptions() if options is None else options
-    summary_json = _resolve_summary_json(root_path, effective_options.summary_json)
-    command_runner = effective_options.command_runner or publish_pipeline._invoke
-    plan: PublishPlan | None = None
-    ledger: PublishLedger | None = None
-    error: BaseException | None = None
-    rendered = ""
-    try:
-        planned = _prepare_publication(
-            _PlanRequest(
-                root_path=root_path,
-                configuration=configuration or effective_options.configuration,
-                workspace=workspace or effective_options.workspace,
-                options=effective_options,
-                runner=command_runner,
-            )
-        )
-        plan, ledger = planned.plan, planned.ledger
-        rendered = _stage_and_dispatch(
-            _StageRequest(
-                plan=plan,
-                configuration=planned.configuration,
-                options=effective_options,
-                runner=command_runner,
-                ledger=ledger,
-            )
-        )
-    except BaseException as exc:
-        error = exc
-        raise
-    finally:
-        _finalize_publication(
-            _FinalReport(
-                plan=plan,
-                ledger=ledger,
-                live=effective_options.live,
-                summary_json=summary_json,
-                error=error,
-            )
-        )
-    LOGGER.info("Publish workflow completed successfully for workspace %s", root_path)
-    return rendered
+    return _execute_publication(root_path, configuration, workspace, effective_options)
