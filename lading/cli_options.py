@@ -134,13 +134,14 @@ SUMMARY_JSON_PARAMETER = Parameter(
 EXPECT_DIGESTS_PARAMETER = Parameter(
     name="expect-digests",
     help=(
-        "Refuse to upload an archive that differs from the SHA-256 digests in "
-        "this sha256sum-format file ('<64 hex digits>  <name>-<version>.crate' "
-        "per line). Every publishable crate needs exactly one entry. Each "
-        "archive is checked after cargo package and before cargo publish, "
-        "again after a live publish, and against the archive already on "
-        "crates.io when the version is published. Implies --locked for both "
-        "cargo commands and supports crates.io only. A relative path "
+        "Compare crate archives with this sha256sum-format file "
+        "('<64 hex digits>  <name>-<version>.crate' per line). Every "
+        "publishable crate needs exactly one entry. A mismatch in the cargo "
+        "package archive stops publication for that crate and all later "
+        "crates. Cargo packages again during publish. Lading detects a mismatch "
+        "in that archive only after a live upload. If the version is already "
+        "published, Lading compares the archive on crates.io. Implies --locked "
+        "for both Cargo commands and supports crates.io only. A relative path "
         "resolves against the workspace root."
     ),
 )
