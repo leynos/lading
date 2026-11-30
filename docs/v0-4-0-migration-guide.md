@@ -6,15 +6,19 @@ dependency rendered on stdout are now written to stderr, and command summaries
 are printed once, unwrapped and without colour. Existing flags and
 `lading.toml` keys keep their meaning; the release adds the opt-in
 `[[bump.manifest_rewrites]]` allowlist and `publish.stage_exclude`, plus
-additive Python modules. `publish.stage_exclude` changes what a staged publish
-tree contains and therefore which files `cargo package` may publish. On the
-published Python surface, `staged_workspace` and `prepare_workspace` gain a
-keyword-only `stage_exclude` parameter that defaults to `(".git",)`, so
-programmatic staging no longer copies `.git` unless the caller passes
-`stage_exclude=()`. An environment already running 3.14 that only reads
-successful output needs no action beyond the version bump itself, unless a
-published crate relies on the old Git-aware file selection; see
-[Publish staging exclusions](#publish-staging-exclusions).
+additive Python modules and per-crate publish outcome reporting.
+`publish.stage_exclude` changes what a staged publish tree contains and
+therefore which files `cargo package` may publish. On the published Python
+surface, `staged_workspace` and `prepare_workspace` gain a keyword-only
+`stage_exclude` parameter that defaults to `(".git",)`, so programmatic staging
+no longer copies `.git` unless the caller passes `stage_exclude=()`. An
+environment already running 3.14 that only reads successful output needs no
+action beyond the version bump itself, unless a published crate relies on the
+old Git-aware file selection; see
+[Publish staging exclusions](#publish-staging-exclusions). A script that parses
+`lading publish` log lines should review
+[Publish outcome reporting](#publish-outcome-reporting) for the new per-crate
+text.
 
 When 0.4.0 is released, its tagged build will also be published to PyPI as a
 source distribution and pure-Python wheel. GitHub Releases will retain both
@@ -407,6 +411,39 @@ staging begins.
 
 See [Staging exclusions](users-guide.md#staging-exclusions) for the pattern
 rules.
+
+## Publish outcome reporting
+
+`lading publish` now reports one outcome per planned crate. The behaviour is
+additive: Cargo arguments, exception types, and the publish result are
+unchanged, and a run that records no metrics still emits no metrics summary.
+
+Scripts that parse `lading publish` log lines should note the new text. Each
+per-crate line now carries `name@version` instead of a bare crate name, and
+names a registry only when Cargo's own success line reports one:
+
+<!-- tested-example: migration-publish-outcome-log-lines -->
+
+```plaintext
+INFO: Successfully published crate ortho_l10n@0.10.0 to registry crates-io (1/5) in 3.8s
+WARNING: Crate alpha@0.1.0 is already published at registry unknown; skipping
+```
+
+A dry run, an already-published skip, and a failure say `registry unknown`,
+because lading never passes `--registry` and none of those paths carries
+trustworthy evidence of the target. Do not infer `crates-io` from the previous
+omission.
+
+Each run also ends with a summary, at `INFO` on success and `ERROR` on failure,
+and records one `publish.crate` counter per planned crate. Pass
+`--summary-json PATH`, or set `LADING_SUMMARY_JSON`, to write the same summary
+as a JSON report for release automation. See
+[The end-of-run outcome summary](users-guide.md#the-end-of-run-outcome-summary)
+and [Writing the summary as JSON](users-guide.md#writing-the-summary-as-json).
+
+`SIGTERM` and hard termination stop the process before the summary is written,
+and a CLI workspace-discovery failure happens before the publish command runs;
+neither can produce a summary or `publish.crate` series.
 
 ## Live publish registry credentials
 

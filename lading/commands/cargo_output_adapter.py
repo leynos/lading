@@ -15,6 +15,9 @@ entirely; both shapes are recognized. The adapter likewise recognizes Cargo's
 already-published registry diagnostic as ``CargoAlreadyPublishedFailure``.
 Non-matching or successful invocations return ``None``.
 
+Registry extraction lives in :mod:`lading.commands.cargo_registry_output`; it
+is display data only and publication behaviour never depends on it.
+
 Example
 -------
 ```python

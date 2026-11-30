@@ -1,0 +1,12 @@
+# serializer version: 1
+# name: test_summary_lists_each_outcome_group_and_skips
+  tuple(
+    'Publish outcome summary (dry-run): status=succeeded published=0 dry_run_ok=1 already_published=1 dry_run_downgraded=0 failed=1 not_attempted=1',
+    'Dry-run OK (1): alpha@0.1.0',
+    'Already published (1): beta@0.1.0',
+    'Failed (1): gamma@0.1.0 (registry unknown): cargo publish failed',
+    'Not attempted (1): delta@0.1.0',
+    'Skipped (publish = false) (1): skipped_manifest@0.1.0',
+    'Skipped via publish.exclude (1): skipped_configuration@0.1.0',
+  )
+# ---

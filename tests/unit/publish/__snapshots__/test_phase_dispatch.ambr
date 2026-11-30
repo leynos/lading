@@ -2,11 +2,12 @@
 # name: test_missing_dep_in_plan_and_flag_continues[package-absent-package]
   tuple(
     tuple(
-      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io; continuing because the unpublished workspace dependency override is enabled',
+      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io (%s); continuing because the unpublished workspace dependency override is enabled',
       tuple(
         'package',
-        'beta',
+        'beta@0.1.0',
         'alpha',
+        'registry unknown',
       ),
     ),
   )
@@ -14,11 +15,12 @@
 # name: test_missing_dep_in_plan_and_flag_continues[package-version-selection]
   tuple(
     tuple(
-      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io; continuing because the unpublished workspace dependency override is enabled',
+      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io (%s); continuing because the unpublished workspace dependency override is enabled',
       tuple(
         'package',
-        'beta',
+        'beta@0.1.0',
         'alpha',
+        'registry unknown',
       ),
     ),
   )
@@ -26,11 +28,12 @@
 # name: test_missing_dep_in_plan_and_flag_continues[publish-absent-package]
   tuple(
     tuple(
-      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io; continuing because the unpublished workspace dependency override is enabled',
+      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io (%s); continuing because the unpublished workspace dependency override is enabled',
       tuple(
         'publish',
-        'beta',
+        'beta@0.1.0',
         'alpha',
+        'registry unknown',
       ),
     ),
   )
@@ -38,11 +41,12 @@
 # name: test_missing_dep_in_plan_and_flag_continues[publish-version-selection]
   tuple(
     tuple(
-      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io; continuing because the unpublished workspace dependency override is enabled',
+      'cargo %s for crate %s could not resolve sibling dependency %s from crates.io (%s); continuing because the unpublished workspace dependency override is enabled',
       tuple(
         'publish',
-        'beta',
+        'beta@0.1.0',
         'alpha',
+        'registry unknown',
       ),
     ),
   )

@@ -1,9 +1,9 @@
 # serializer version: 1
 # name: test_crate_helper_error_message_snapshot[package]
-  'cargo package failed for crate alpha with exit code 1: packaging failed'
+  'cargo package failed for crate alpha@0.1.0 (registry unknown) with exit code 1: packaging failed'
 # ---
 # name: test_crate_helper_error_message_snapshot[publish]
-  'cargo publish failed for crate alpha with exit code 1: publish failed'
+  'cargo publish failed for crate alpha@0.1.0 (registry unknown) with exit code 1: publish failed'
 # ---
 # name: test_execute_live_publication_pipeline_stops_after_partial_publish[calls]
   list([

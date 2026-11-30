@@ -103,9 +103,15 @@ def test_package_and_publish_dispatch_through_shared_helper(
         *,
         runner: object,
         action: publish_pipeline._CrateAction,
+        phase: str,
     ) -> None:
         """Record each dispatch instead of iterating over crates."""
-        calls.append({"state": state, "runner": runner, "action": action})
+        calls.append({
+            "state": state,
+            "runner": runner,
+            "action": action,
+            "phase": phase,
+        })
 
     monkeypatch.setattr(publish_pipeline, "_for_each_publishable_crate", fake_for_each)
 
@@ -130,6 +136,9 @@ def test_package_and_publish_dispatch_through_shared_helper(
     )
     assert calls[1]["runner"] is runner, (
         "the injected runner must be forwarded to the publishing dispatch"
+    )
+    assert [call["phase"] for call in calls] == ["package", "publish"], (
+        "each wrapper must tell the shared helper which phase it records"
     )
 
 

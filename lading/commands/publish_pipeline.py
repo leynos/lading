@@ -9,20 +9,17 @@ subprocess adapter used by the default runner.
 import collections.abc as cabc
 import dataclasses as dc
 import logging
-import os
 import time
 import typing as typ
 
 from lading.commands.cargo_output_adapter import (
-    CargoAlreadyPublishedFailure,
-    CargoIndexLookupFailure,
     CargoSubprocessResult,
-    is_missing_registry_token_failure,
-    parse_already_published_failure,
     parse_index_lookup_failure,
 )
-from lading.commands.publish_credential_report import format_missing_token_hint
-from lading.commands.publish_errors import PublishError, PublishPreflightError
+from lading.commands.publish_errors import (
+    PublishError as PublishError,
+)
+from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_execution import (
     _CargoInvocation,
     _run_timed_cargo,
@@ -30,14 +27,30 @@ from lading.commands.publish_execution import (
 from lading.commands.publish_execution import (
     _invoke as _invoke,
 )
-from lading.commands.publish_index_check import (
-    _format_cargo_failure_message,
-    _IndexMissingVersionHandling,
-)
-from lading.commands.publish_index_check import (
-    _handle_index_missing_version as _raw_handle_index_missing_version,
-)
+from lading.commands.publish_failure_message import format_cargo_failure_message
 from lading.commands.publish_manifest import PublishPreparationError
+from lading.commands.publish_outcomes import (
+    PhaseName,
+    PhaseResult,
+    PublishLedger,
+    crate_label,
+    registry_label,
+)
+from lading.commands.publish_result import (
+    PhaseCompletion as _PhaseCompletion,
+)
+from lading.commands.publish_result import (
+    PublishExecutionOptions as _PublishExecutionOptions,
+)
+from lading.commands.publish_result import (
+    PublishResultRequest,
+)
+from lading.commands.publish_result import (
+    handle_index_missing_version as _handle_index_missing_version,
+)
+from lading.commands.publish_result import (
+    handle_publish_result as _handle_publish_result_impl,
+)
 from lading.commands.publish_sccache import SccacheSession, create_session
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
 
@@ -54,23 +67,18 @@ LOGGER = logging.getLogger(__name__)
 
 
 @dc.dataclass(frozen=True, slots=True)
-class _PublishExecutionOptions:
-    """Runtime flags that affect cargo package/publish invocations.
+class _DispatchRequest:
+    """Inputs for one publication dispatch.
 
-    Attributes
-    ----------
-    environ : cabc.Mapping[str, str] | None
-        Environment the ``cargo publish`` subprocess inherits, used to explain
-        the effective ``CARGO_HOME`` in a missing-token hint. :data:`None`
-        captures the process environment at the point the hint is built.
+    Bundling them keeps the dispatcher's signature small and lets the
+    run-owned outcome ledger travel with the execution handles it belongs to.
     """
 
-    live: bool
-    allow_dirty: bool
-    allow_unpublished_workspace_deps: bool = False
-    sccache_stats: bool = False
-    sccache_stats_json: Path | None = None
-    environ: cabc.Mapping[str, str] | None = None
+    plan: PublishPlan
+    preparation: PublishPreparation
+    options: _PublishExecutionOptions
+    runner: CommandRunner
+    ledger: PublishLedger | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -82,31 +90,11 @@ class _PublicationPipelineState:
     options: _PublishExecutionOptions
     clock: cabc.Callable[[], float] = time.perf_counter
     sccache: SccacheSession | None = None
+    ledger: PublishLedger | None = None
 
     def position(self, crate: WorkspaceCrate) -> str:
         """Return the crate's ``n/total`` position in publish order."""
         return f"{self.plan.publishable.index(crate) + 1}/{len(self.plan.publishable)}"
-
-
-def _handle_index_missing_version(
-    failure: CargoIndexLookupFailure,
-    *,
-    plan: PublishPlan,
-    options: _PublishExecutionOptions,
-) -> None:
-    """Delegate using the phase-appropriate error class."""
-    error_cls = (
-        PublishError if failure.subcommand == "publish" else PublishPreflightError
-    )
-    _raw_handle_index_missing_version(
-        failure,
-        handling=_IndexMissingVersionHandling(
-            plan=plan,
-            options=options,
-            logger=LOGGER,
-        ),
-        error_cls=error_cls,
-    )
 
 
 class _CrateAction(typ.Protocol):
@@ -118,7 +106,7 @@ class _CrateAction(typ.Protocol):
         state: _PublicationPipelineState,
         *,
         runner: CommandRunner,
-    ) -> None:
+    ) -> _PhaseCompletion:
         """Process a single staged crate from the pipeline."""
 
 
@@ -127,10 +115,18 @@ def _for_each_publishable_crate(
     *,
     runner: CommandRunner,
     action: _CrateAction,
+    phase: PhaseName,
 ) -> None:
     """Apply *action* to every publishable crate in pipeline order."""
     for crate in state.plan.publishable:
-        action(crate, state, runner=runner)
+        ledger = state.ledger
+        if ledger is not None:
+            ledger.begin_phase(crate, phase)
+        completion = action(crate, state, runner=runner)
+        if ledger is not None:
+            ledger.complete_phase(
+                crate, phase, completion.result, registry=completion.registry
+            )
 
 
 def _package_publishable_crates(
@@ -139,7 +135,9 @@ def _package_publishable_crates(
     runner: CommandRunner,
 ) -> None:
     """Package each publishable crate in order using the staged workspace."""
-    _for_each_publishable_crate(state, runner=runner, action=_package_crate)
+    _for_each_publishable_crate(
+        state, runner=runner, action=_package_crate, phase="package"
+    )
 
 
 def _package_crate(
@@ -147,14 +145,15 @@ def _package_crate(
     state: _PublicationPipelineState,
     *,
     runner: CommandRunner,
-) -> None:
+) -> _PhaseCompletion:
     """Package one publishable crate using the staged workspace."""
     plan = state.plan
     options = state.options
     package_args: tuple[str, ...] = ("--allow-dirty",) if options.allow_dirty else ()
     crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
     position = state.position(crate)
-    LOGGER.info("Running cargo package for crate %s (%s)", crate.name, position)
+    label = crate_label(crate)
+    LOGGER.info("Running cargo package for crate %s (%s)", label, position)
     result = _run_timed_cargo(
         _CargoInvocation(("cargo", "package", *package_args), crate_root, crate.name),
         runner=runner,
@@ -165,11 +164,11 @@ def _package_crate(
     if result.exit_code == 0:
         LOGGER.info(
             "Successfully packaged crate %s (%s) in %.1fs",
-            crate.name,
+            label,
             position,
             result.elapsed_seconds,
         )
-        return
+        return _PhaseCompletion(PhaseResult.SUCCEEDED)
     lookup_failure = parse_index_lookup_failure(
         crate_name=crate.name,
         subcommand="package",
@@ -180,10 +179,15 @@ def _package_crate(
         ),
     )
     if lookup_failure is not None:
-        _handle_index_missing_version(lookup_failure, plan=plan, options=options)
-        return
-    message = _format_cargo_failure_message(
-        "package", crate.name, result.exit_code, result.streams
+        _handle_index_missing_version(
+            lookup_failure,
+            plan=plan,
+            options=options,
+            crate_display=label,
+        )
+        return _PhaseCompletion(PhaseResult.DOWNGRADED)
+    message = format_cargo_failure_message(
+        "package", label, result.exit_code, result.streams
     )
     LOGGER.error(message)
     raise PublishPreflightError(message)
@@ -195,7 +199,9 @@ def _publish_crates(
     runner: CommandRunner,
 ) -> None:
     """Publish each crate in order, respecting dry-run vs live mode."""
-    _for_each_publishable_crate(state, runner=runner, action=_publish_crate)
+    _for_each_publishable_crate(
+        state, runner=runner, action=_publish_crate, phase="publish"
+    )
 
 
 def _publish_crate(
@@ -203,7 +209,7 @@ def _publish_crate(
     state: _PublicationPipelineState,
     *,
     runner: CommandRunner,
-) -> None:
+) -> _PhaseCompletion:
     """Publish one crate from the staged workspace."""
     plan = state.plan
     options = state.options
@@ -217,7 +223,7 @@ def _publish_crate(
     LOGGER.info(
         "Running cargo publish%s for crate %s (%s)",
         "" if options.live else " --dry-run",
-        crate.name,
+        crate_label(crate),
         state.position(crate),
     )
     result = _run_timed_cargo(
@@ -229,7 +235,7 @@ def _publish_crate(
     )
     if state.sccache is not None:
         state.sccache.record(crate.name, "publish", result.elapsed_seconds)
-    _handle_publish_result(crate, result, state=state, crate_root=crate_root)
+    return _handle_publish_result(crate, result, state=state, crate_root=crate_root)
 
 
 def _handle_publish_result(
@@ -238,56 +244,18 @@ def _handle_publish_result(
     *,
     state: _PublicationPipelineState,
     crate_root: Path,
-) -> None:
-    """Handle a completed ``cargo publish`` invocation."""
-    plan = state.plan
-    options = state.options
-    exit_code, stdout, stderr = result.exit_code, result.stdout, result.stderr
-    if exit_code == 0:
-        success_message = (
-            "Successfully published crate %s (%s) in %.1fs"
-            if options.live
-            else "Dry-run publish succeeded for crate %s (%s) in %.1fs"
+) -> _PhaseCompletion:
+    """Delegate publish-result classification for one completed invocation."""
+    return _handle_publish_result_impl(
+        PublishResultRequest(
+            crate=crate,
+            result=result,
+            options=state.options,
+            position=state.position(crate),
+            plan=state.plan,
+            crate_root=crate_root,
         )
-        LOGGER.info(
-            success_message, crate.name, state.position(crate), result.elapsed_seconds
-        )
-        return
-    cargo_result = CargoSubprocessResult(
-        exit_code=exit_code,
-        stdout=stdout,
-        stderr=stderr,
     )
-    already_published_failure: CargoAlreadyPublishedFailure | None = (
-        parse_already_published_failure(cargo_result)
-    )
-    if already_published_failure is not None:
-        LOGGER.warning(
-            "Crate %s @ %s is already published; skipping",
-            crate.name,
-            crate.version,
-        )
-        return
-    lookup_failure = parse_index_lookup_failure(
-        crate_name=crate.name,
-        subcommand="publish",
-        result=cargo_result,
-    )
-    if lookup_failure is not None:
-        # cargo publish --dry-run packages internally and hits the same
-        # crates.io index lookup as cargo package, so honour the override
-        # consistently across both phases.
-        _handle_index_missing_version(lookup_failure, plan=plan, options=options)
-        return
-
-    message = _format_cargo_failure_message(
-        "publish", crate.name, exit_code, (stdout, stderr)
-    )
-    if options.live and is_missing_registry_token_failure(cargo_result):
-        environ = os.environ if options.environ is None else options.environ
-        message = f"{message}\n\n{format_missing_token_hint(crate_root, environ)}"
-    LOGGER.error(message)
-    raise PublishError(message)
 
 
 def _execute_live_publication_pipeline(
@@ -299,10 +267,23 @@ def _execute_live_publication_pipeline(
     plan = state.plan
     completed: list[str] = []
     for crate in plan.publishable:
-        LOGGER.info("Live pipeline: starting crate %s", crate.name)
+        label = crate_label(crate)
+        LOGGER.info("Live pipeline: starting crate %s", label)
         try:
-            _package_crate(crate, state, runner=runner)
-            _publish_crate(crate, state, runner=runner)
+            _begin_phase(state, crate, "package")
+            _record_phase(
+                state,
+                crate,
+                "package",
+                _package_crate(crate, state, runner=runner),
+            )
+            _begin_phase(state, crate, "publish")
+            _record_phase(
+                state,
+                crate,
+                "publish",
+                _publish_crate(crate, state, runner=runner),
+            )
         except PublishPreparationError as exc:
             # Preparation failures escape the preflight/publish error taxonomy;
             # normalize them so the live pipeline reports a single abort class.
@@ -311,19 +292,42 @@ def _execute_live_publication_pipeline(
         except PublishPreflightError:
             LOGGER.exception(*_live_pipeline_abort_log_args(crate, completed, plan))
             raise
-        LOGGER.info("Live pipeline: completed crate %s", crate.name)
-        completed.append(crate.name)
+        LOGGER.info("Live pipeline: completed crate %s", label)
+        completed.append(label)
+
+
+def _begin_phase(
+    state: _PublicationPipelineState, crate: WorkspaceCrate, phase: PhaseName
+) -> None:
+    """Mark a live phase in progress when the pipeline owns a ledger."""
+    ledger = state.ledger
+    if ledger is not None:
+        ledger.begin_phase(crate, phase)
+
+
+def _record_phase(
+    state: _PublicationPipelineState,
+    crate: WorkspaceCrate,
+    phase: PhaseName,
+    completion: _PhaseCompletion,
+) -> None:
+    """Record a live phase result when the pipeline owns a ledger."""
+    ledger = state.ledger
+    if ledger is None:
+        return
+    ledger.complete_phase(crate, phase, completion.result, registry=completion.registry)
 
 
 def _live_pipeline_abort_log_args(
     crate: WorkspaceCrate,
     completed: cabc.Sequence[str],
     plan: PublishPlan,
-) -> tuple[str, str, int, int, str]:
+) -> tuple[str, str, str, int, int, str]:
     """Return structured log arguments for a live-pipeline abort."""
     return (
-        "Live pipeline: aborted on crate %s — %d/%d crates completed (%s)",
-        crate.name,
+        "Live pipeline: aborted on crate %s (%s) — %d/%d crates completed (%s)",
+        crate_label(crate),
+        registry_label(None),
         len(completed),
         len(plan.publishable),
         ", ".join(completed) if completed else "none",
@@ -345,13 +349,7 @@ def _run_dry_run_phase(
         raise
 
 
-def _dispatch_publication(
-    plan: PublishPlan,
-    preparation: PublishPreparation,
-    *,
-    options: _PublishExecutionOptions,
-    runner: CommandRunner,
-) -> None:
+def _dispatch_publication(request: _DispatchRequest) -> None:
     """Route to the live or dry-run publication pipeline.
 
     Design note (issue #72): this helper is more than a relocated branch.
@@ -360,11 +358,23 @@ def _dispatch_publication(
     everything), and gives tests a single seam to exercise mode dispatch
     without driving ``run()`` end to end. Inlining it would push ``run()``
     back toward the complexity ceiling that prompted the extraction.
+
+    The request's ``ledger`` is the run-owned outcome ledger; when supplied,
+    every attempted phase is recorded exactly once.
     """
+    plan = request.plan
+    options = request.options
+    runner = request.runner
     sccache = create_session(options, runner=runner, workspace_root=plan.workspace_root)
     if sccache is not None:
         sccache.begin()
-    state = _PublicationPipelineState(plan, preparation, options, sccache=sccache)
+    state = _PublicationPipelineState(
+        plan,
+        request.preparation,
+        options,
+        sccache=sccache,
+        ledger=request.ledger,
+    )
     try:
         if options.live:
             LOGGER.info("Publication mode: live (interleaved per-crate pipeline)")

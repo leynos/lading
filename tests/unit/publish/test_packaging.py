@@ -65,7 +65,7 @@ from .conftest import (
 class _SnapshotCase(typ.NamedTuple):
     """A packaging snapshot expectation and the command that produces it."""
 
-    fn: cabc.Callable[..., None]
+    fn: cabc.Callable[..., object]
     options: publish_pipeline._PublishExecutionOptions
     exc_type: type[Exception]
     stderr_text: str
@@ -74,7 +74,7 @@ class _SnapshotCase(typ.NamedTuple):
 class _FailureCase(typ.NamedTuple):
     """A packaging failure scenario: live mode, subcommand, and expectation."""
 
-    fn: cabc.Callable[..., None]
+    fn: cabc.Callable[..., object]
     live: bool
     exc_type: type[Exception]
     runner_kwargs: dict[str, str]
@@ -159,12 +159,12 @@ def test_package_publishable_crates_runs_in_plan_order(
         (("cargo", "package", "--allow-dirty"), root) for root in expected_roots
     ], "cargo package should run once per publishable crate in order"
     assert caplog.messages == [
-        "Running cargo package for crate alpha (1/3)",
-        "Successfully packaged crate alpha (1/3) in 0.0s",
-        "Running cargo package for crate beta (2/3)",
-        "Successfully packaged crate beta (2/3) in 0.0s",
-        "Running cargo package for crate gamma (3/3)",
-        "Successfully packaged crate gamma (3/3) in 0.0s",
+        "Running cargo package for crate alpha@0.1.0 (1/3)",
+        "Successfully packaged crate alpha@0.1.0 (1/3) in 0.0s",
+        "Running cargo package for crate beta@0.1.0 (2/3)",
+        "Successfully packaged crate beta@0.1.0 (2/3) in 0.0s",
+        "Running cargo package for crate gamma@0.1.0 (3/3)",
+        "Successfully packaged crate gamma@0.1.0 (3/3) in 0.0s",
     ], "the progress log must report each crate in plan order"
 
 
@@ -189,7 +189,7 @@ def test_single_crate_helper_invokes_correct_cargo_command(
     publish_plan_and_prep: tuple[
         publish_plan.PublishPlan, publish_staging.PublishPreparation, Path
     ],
-    fn: cabc.Callable[..., None],
+    fn: cabc.Callable[..., object],
     options: publish_pipeline._PublishExecutionOptions,
     expected_cmd: tuple[str, ...],
 ) -> None:
@@ -627,7 +627,8 @@ def test_execute_live_publication_pipeline_wraps_preparation_errors(
         "expected alpha to be packaged and published before beta preparation aborted"
     )
     assert any(
-        "Live pipeline: aborted on crate beta" in message for message in caplog.messages
+        "Live pipeline: aborted on crate beta@0.1.0" in message
+        for message in caplog.messages
     ), "the abort must be logged against the crate that failed"
 
 

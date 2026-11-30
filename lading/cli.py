@@ -79,6 +79,9 @@ from .cli_options import (
     SkipPreflightFlag as SkipPreflightFlag,
 )
 from .cli_options import (
+    SummaryJsonOption as SummaryJsonOption,
+)
+from .cli_options import (
     VersionArgument as VersionArgument,
 )
 from .cli_options import (
@@ -309,10 +312,11 @@ def publish(
         labelled with its source here and resolved against
         ``[preflight] skip`` by the publish command), ``--sccache-stats``,
         ``--sccache-stats-json`` (issue #252; a report path implies the
-        measurement, resolved by the publish command), and
-        ``--keep-staging``, which retains the staged workspace copy and logs
-        where it was left. The copy is removed when the publish ends unless
-        that flag is given (issue #269).
+        measurement, resolved by the publish command),
+        ``--summary-json`` (the per-crate outcome report for release
+        automation), and ``--keep-staging``, which retains the staged
+        workspace copy and logs where it was left. The copy is removed when
+        the publish ends unless that flag is given (issue #269).
 
     Returns
     -------
@@ -359,6 +363,7 @@ def _publish_options(
         # publish command's decision, so library callers behave the same.
         sccache_stats=flags.sccache_stats,
         sccache_stats_json=flags.sccache_stats_json,
+        summary_json=flags.summary_json,
         # --keep-staging is the negative of the option it sets: retaining the
         # staged copy is the exception, so the flag names the exception.
         cleanup=not flags.keep_staging,

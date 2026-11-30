@@ -112,6 +112,16 @@ SCCACHE_STATS_JSON_PARAMETER = Parameter(
     ),
 )
 
+SUMMARY_JSON_ENV_VAR = "LADING_SUMMARY_JSON"
+SUMMARY_JSON_PARAMETER = Parameter(
+    name="summary-json",
+    env_var=SUMMARY_JSON_ENV_VAR,
+    help=(
+        "Write the per-crate publish outcome summary to this JSON file. A "
+        "relative path resolves against the workspace root."
+    ),
+)
+
 
 CLEAN_LOCATION_PARAMETER = Parameter(
     name="location",
@@ -172,6 +182,7 @@ class PublishFlags:
     sccache_stats: typ.Annotated[bool, SCCACHE_STATS_PARAMETER] = False
     sccache_stats_json: typ.Annotated[Path | None, SCCACHE_STATS_JSON_PARAMETER] = None
     keep_staging: typ.Annotated[bool, KEEP_STAGING_PARAMETER] = False
+    summary_json: typ.Annotated[Path | None, SUMMARY_JSON_PARAMETER] = None
 
 
 # These aliases remain public for integrations that import CLI annotations.
@@ -190,6 +201,7 @@ type AllowUnpublishedWorkspaceDepsFlag = typ.Annotated[
 type SkipPreflightFlag = typ.Annotated[bool | None, SKIP_PREFLIGHT_PARAMETER]
 type SccacheStatsFlag = typ.Annotated[bool, SCCACHE_STATS_PARAMETER]
 type SccacheStatsJsonOption = typ.Annotated[Path | None, SCCACHE_STATS_JSON_PARAMETER]
+type SummaryJsonOption = typ.Annotated[Path | None, SUMMARY_JSON_PARAMETER]
 
 
 __all__ = [
@@ -204,6 +216,8 @@ __all__ = [
     "SCCACHE_STATS_PARAMETER",
     "SKIP_PREFLIGHT_ENV_VAR",
     "SKIP_PREFLIGHT_PARAMETER",
+    "SUMMARY_JSON_ENV_VAR",
+    "SUMMARY_JSON_PARAMETER",
     "VERSION_PARAMETER",
     "WORKSPACE_PARAMETER",
     "WORKSPACE_ROOT_ENV_VAR",
@@ -217,6 +231,7 @@ __all__ = [
     "SccacheStatsFlag",
     "SccacheStatsJsonOption",
     "SkipPreflightFlag",
+    "SummaryJsonOption",
     "VersionArgument",
     "WorkspaceRootOption",
 ]

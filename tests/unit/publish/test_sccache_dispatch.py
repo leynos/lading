@@ -94,7 +94,12 @@ def _run_instrumented_dispatch(
         live=live, allow_dirty=True, sccache_stats=True, sccache_stats_json=report
     )
     publish_pipeline._dispatch_publication(
-        plan, preparation, options=options, runner=runner
+        publish_pipeline._DispatchRequest(
+            plan=plan,
+            preparation=preparation,
+            options=options,
+            runner=runner,
+        )
     )
     return _DispatchRun(plan=plan, runner=runner, report=report)
 
@@ -195,7 +200,12 @@ def test_dispatch_without_wrapper_warns_and_still_publishes(
     )
 
     publish_pipeline._dispatch_publication(
-        plan, preparation, options=options, runner=runner
+        publish_pipeline._DispatchRequest(
+            plan=plan,
+            preparation=preparation,
+            options=options,
+            runner=runner,
+        )
     )
 
     assert all(call[0] == "cargo" for call in runner.calls), (
@@ -253,7 +263,12 @@ def test_dispatch_reports_what_it_measured_when_a_crate_fails(
 
     with pytest.raises(PublishPreflightError):
         publish_pipeline._dispatch_publication(
-            plan, preparation, options=options, runner=_failing_second_package
+            publish_pipeline._DispatchRequest(
+                plan=plan,
+                preparation=preparation,
+                options=options,
+                runner=_failing_second_package,
+            )
         )
 
     written = json.loads(report.read_text(encoding="utf-8"))
@@ -286,10 +301,14 @@ def test_dispatch_without_flag_never_queries(
     runner = ScriptedRunner([])
 
     publish_pipeline._dispatch_publication(
-        plan,
-        preparation,
-        options=publish_pipeline._PublishExecutionOptions(live=False, allow_dirty=True),
-        runner=runner,
+        publish_pipeline._DispatchRequest(
+            plan=plan,
+            preparation=preparation,
+            options=publish_pipeline._PublishExecutionOptions(
+                live=False, allow_dirty=True
+            ),
+            runner=runner,
+        )
     )
 
     assert all(call[0] == "cargo" for call in runner.calls), (

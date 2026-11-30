@@ -57,6 +57,14 @@ Feature: lading publish --allow-unpublished-workspace-deps flag
     Then the publish progress lines report crates "alpha, beta, gamma" with their positions and elapsed times
     And no PublishPreflightError should be raised
 
+  Scenario: A dry run reports per-crate outcomes in logs and metrics
+    Given a valid lading workspace
+    When I run "lading publish"
+    Then an INFO log should be emitted containing "Publish outcome summary (dry-run): status=succeeded published=0 dry_run_ok=3"
+    And an INFO log should be emitted containing "Dry-run OK (3): alpha@0.1.0, beta@0.1.0, gamma@0.1.0"
+    And the metrics summary should record publish.crate outcomes "alpha=dry_run_ok, beta=dry_run_ok, gamma=dry_run_ok"
+    And no PublishPreflightError should be raised
+
   Scenario: Compiler-cache statistics are collected around the packaged builds
     Given a valid lading workspace
     And RUSTC_WRAPPER names a stub sccache

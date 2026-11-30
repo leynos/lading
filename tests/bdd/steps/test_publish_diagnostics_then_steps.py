@@ -6,6 +6,7 @@ surface, the error and log lines it carries, and the per-crate progress lines
 a successful run emits.
 """
 
+import json
 import re
 
 from pytest_bdd import parsers, then
@@ -76,7 +77,7 @@ _PROGRESS_LINE = re.compile(
     r"(?:(?P<packaged>Successfully packaged)|(?P<published>Dry-run publish "
     r"succeeded for)) crate) "
     r"(?P<crate>\S+) \((?P<index>\d+)/(?P<total>\d+)\)"
-    r"(?P<elapsed> in \d+\.\ds)?$"
+    r"(?P<elapsed> in \d+\.\ds)?(?:; registry unknown)?$"
 )
 
 
@@ -102,7 +103,7 @@ def then_publish_progress_lines(cli_run: CliRunResult, crate_names: str) -> None
     publish success. Start lines carry the position; success lines carry the
     position and the elapsed seconds.
     """
-    expected_crates = _split_names(crate_names)
+    expected_crates = [f"{name}@0.1.0" for name in _split_names(crate_names)]
     total = len(expected_crates)
     observed = [
         (
@@ -124,4 +125,34 @@ def then_publish_progress_lines(cli_run: CliRunResult, crate_names: str) -> None
     assert observed == expected, (
         f"expected {expected} progress records, observed {observed}\n"
         f"--- stderr ---\n{cli_run['stderr']}"
+    )
+
+
+@then(
+    parsers.parse(
+        'the metrics summary should record publish.crate outcomes "{outcomes}"'
+    )
+)
+def then_publish_crate_metrics(cli_run: CliRunResult, outcomes: str) -> None:
+    """Assert one ``publish.crate`` series per planned crate in the exit summary."""
+    expected = dict(pair.split("=", 1) for pair in _split_names(outcomes))
+    summary_line = next(
+        (
+            line
+            for line in cli_run["stderr"].splitlines()
+            if "lading metrics summary: " in line
+        ),
+        None,
+    )
+    assert summary_line is not None, (
+        f"the child process must emit a metrics summary:\n{cli_run['stderr']}"
+    )
+    payload = json.loads(summary_line.partition("lading metrics summary: ")[2])
+    observed = {
+        entry["labels"]["crate"]: entry["labels"]["outcome"]
+        for entry in payload
+        if entry.get("metric") == "publish.crate"
+    }
+    assert observed == expected, (
+        f"expected publish.crate outcomes {expected}, observed {observed}"
     )

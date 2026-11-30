@@ -5,6 +5,9 @@ import re
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from lading.commands.cargo_output_adapter import CargoSubprocessResult
+from lading.commands.cargo_registry_output import extract_published_registry
+
 from .adapter_test_helpers import parse_publish_failure
 
 _MARKER_VERSION = "failed to select a version for the requirement"
@@ -13,6 +16,12 @@ _MARKER_INDEX = "location searched: crates.io index"
 _VALID_CRATE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
 _crate_names = st.from_regex(r"[A-Za-z_][A-Za-z0-9_-]*", fullmatch=True)
+_versions = st.from_regex(r"[0-9]+\.[0-9]+\.[0-9]+", fullmatch=True)
+_registries = st.from_regex(r"[A-Za-z0-9_.-]+", fullmatch=True)
+_status_forms = st.sampled_from([
+    ("Published", "at"),
+    ("Uploaded", "to"),
+])
 _quote_pairs = st.sampled_from([
     ("backtick", "`", "`"),
     ("single", "'", "'"),
@@ -184,3 +193,82 @@ def test_parse_index_lookup_failure_absent_package_matches_case_insensitively(
     assert result.missing_dependency_name == name, (
         "the dependency name must be extracted despite marker casing"
     )
+
+
+@st.composite
+def _registry_status_line(
+    draw: st.DrawFn,
+) -> tuple[str, str, str, str]:
+    """Generate a Cargo publish status line and the evidence it carries."""
+    status, preposition = draw(_status_forms)
+    name = draw(_crate_names)
+    version = draw(_versions)
+    registry = draw(_registries)
+    backticks = draw(st.booleans())
+    rendered_registry = f"`{registry}`" if backticks else registry
+    line = f"    {status} {name} v{version} {preposition} registry {rendered_registry}"
+    return name, version, registry, line
+
+
+@given(case=_registry_status_line())
+@settings(max_examples=80)
+def test_extract_published_registry_matches_current_crate(
+    case: tuple[str, str, str, str],
+) -> None:
+    """A generated status line yields its registry for the matching crate."""
+    name, version, registry, line = case
+    result = CargoSubprocessResult(exit_code=0, stdout="", stderr=line)
+
+    assert (
+        extract_published_registry(
+            crate_name=name, crate_version=version, result=result
+        )
+        == registry
+    ), "Cargo's status line is authoritative for the current crate and version"
+
+
+@given(
+    case=_registry_status_line(),
+    other_name=_crate_names,
+    other_version=_versions,
+)
+@settings(max_examples=80)
+def test_extract_published_registry_ignores_mismatched_crate(
+    case: tuple[str, str, str, str],
+    other_name: str,
+    other_version: str,
+) -> None:
+    """A line for another crate or version is never attributed to this one."""
+    name, version, _registry, line = case
+    if other_name == name:
+        other_name = f"{name}_other"
+    if other_version == version:
+        other_version = f"{version}-other"
+    result = CargoSubprocessResult(exit_code=0, stdout="", stderr=line)
+
+    assert (
+        extract_published_registry(
+            crate_name=other_name, crate_version=other_version, result=result
+        )
+        is None
+    ), "mismatched crate evidence must not name a registry"
+
+
+@given(case=_registry_status_line(), registry=_registries)
+@settings(max_examples=80)
+def test_extract_published_registry_rejects_conflicting_lines(
+    case: tuple[str, str, str, str], registry: str
+) -> None:
+    """Conflicting registry reports for one crate produce no answer."""
+    name, version, original_registry, line = case
+    if registry == original_registry:
+        registry = f"{registry}-other"
+    stderr = f"{line}\n    Uploaded {name} v{version} to registry `{registry}`"
+    result = CargoSubprocessResult(exit_code=0, stdout="", stderr=stderr)
+
+    assert (
+        extract_published_registry(
+            crate_name=name, crate_version=version, result=result
+        )
+        is None
+    ), "conflicting registries must be reported as unknown, not guessed"

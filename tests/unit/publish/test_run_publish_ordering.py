@@ -76,8 +76,9 @@ def test_run_logs_when_unpublished_workspace_dependency_override_is_enabled(
         in caplog.messages
     ), "override-enabled banner should be logged"
     assert any(
-        "cargo package for crate beta could not resolve sibling dependency alpha"
+        "cargo package for crate beta@0.1.0 could not resolve sibling dependency alpha"
         in message
+        and "registry unknown" in message
         and "unpublished workspace dependency override is enabled" in message
         for message in caplog.messages
     ), "downgraded index-miss warning should mention the enabled override"
