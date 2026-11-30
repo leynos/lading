@@ -578,3 +578,31 @@ of the fourteenth and fifteenth rounds' commits:
    validator asks them in declaration order. Skylos cannot follow the
    dataclass-generated initializer into that chain, so the two predicates join
    `_control_error` in one entrypoint rule with a reason naming the caller.
+
+## Rebase onto #430 (per-crate outcome reporting)
+
+Main's #430 restructured the publish coordinator around `PublishLedger`,
+`_PlanRequest`, a reporting `finally` block, and a `summary_json` option. A
+per-commit replay of this branch would have had to re-derive that structure 17
+times, and weave's first attempt merged the *first* commit's older provenance
+API into the new file rather than the final one. The branch therefore landed as
+a single squashed integration commit, `c3973a8a`, whose content is the branch
+tip's work expressed against main's structure.
+
+Resolution decisions:
+
+1. `PublishOptions` stays in `publish.py`, where main keeps it, and gains
+   `require_tag` beside `summary_json`. The interim `publish_options.py` module
+   this branch had introduced was deleted: main never moved the class out, and
+   keeping both copies failed the duplication gate.
+2. `require_tag` is appended to `PublishFlags` rather than inserted before
+   `sccache_stats`. The compatibility test pins the legacy positional order,
+   and main had appended `summary_json` for the same reason.
+3. Provenance slots into `_prepare_publication`, which main now owns: the tag
+   checks run before the pre-flight and read no graph, the graph is discovered
+   after it only when provenance ran, the advisory crate-version check runs on
+   that fresh graph, and the HEAD guard runs immediately before staging.
+4. The two-line absence guards in `_verify_crate_versions` and
+   `_confirm_verified_head` share a shape with unrelated guards elsewhere; a
+   file-level duplication exception records why extraction would couple
+   independent publish stages.
