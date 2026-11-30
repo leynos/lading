@@ -1,6 +1,7 @@
 """Run-level tests for publish outcome reporting (issue #380)."""
 
 import collections.abc as cabc
+import json
 import logging
 import typing as typ
 from pathlib import Path
@@ -197,3 +198,31 @@ def test_dry_run_success_names_the_dry_run_outcome(
         and message.endswith("; registry unknown")
         for message in caplog.messages
     ), "dry-run success must not imply a registry it never observed"
+
+
+def test_live_success_reports_each_crates_observed_registry(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Every published crate reports the non-default registry Cargo observed."""
+    caplog.set_level(logging.INFO)
+    report = tmp_path / "summary.json"
+
+    run_publish(
+        tmp_path,
+        runner=cargo_runner(CargoScript(), registry="internal"),
+        live=True,
+        options=RunOptions(summary_json=report),
+    )
+
+    for crate in ("alpha", "beta", "gamma"):
+        assert any(
+            f"Successfully published crate {crate}@0.1.0 to registry internal "
+            in message
+            for message in caplog.messages
+        ), f"{crate} must report the registry Cargo observed"
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert {entry["crate"]: entry["registry"] for entry in payload["crates"]} == {
+        "alpha": "internal",
+        "beta": "internal",
+        "gamma": "internal",
+    }, "the JSON report must carry the observed registry for every crate"
