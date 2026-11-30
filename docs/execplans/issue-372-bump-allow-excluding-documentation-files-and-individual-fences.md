@@ -177,10 +177,14 @@ order does not change the reported summary.
 - [x] EP-M4: Update the users' guide, design notes, migration guide, roadmap,
   and contents index; run the documentation gates.
 - [x] EP-M5: Run the complete commit gates and request CodeRabbit review. All
-  six gates and hosted CI passed; the completeness assessment then required
-  CRLF byte preservation, a stronger property test, and a file-size response,
-  which are repaired in the assessment-repair commit.
+  six gates and hosted CI passed. The ExecPlan completeness assessment then
+  required CRLF byte preservation, a stronger property test, and a file-size
+  response; commit `364ea431` repairs those findings and all gates pass again.
+  The original-issue assessment repeated the property and size findings, which
+  the same commit repairs, and asked for the narrower marker contract to be
+  explicitly accepted, which is recorded above.
 - [ ] EP-M6: Push, open a draft pull request, and merge after equilibrium.
+  Follow-up assessment confirmations are pending for head `364ea431`.
 
 ## Surprises & discoveries
 
@@ -258,6 +262,16 @@ order does not change the reported summary.
   file-size concern without a broad refactor: `test_config.py` returns to its
   base size, `conftest.py` shrinks, and `lading/config.py` returns below 400
   lines.
+- Accept the comment-only marker run in place of the Coding Plan's broader
+  wording ("the `html_block` run directly before it"). The approved plan's
+  EP-M2 contract already says that prose, a heading, other fences, and a
+  container boundary break the association; a non-comment HTML block is other
+  HTML and must break it as well, or a `<div>` separator could silently disable
+  a bump. CodeRabbit's formal review of the marker implementation raised this
+  exact case and required the comment-only rule. The module docstring, users'
+  guide, migration guide, design notes, and marker tests record the narrower
+  contract, so the Coding Plan's broader wording is superseded rather than
+  unimplemented.
 
 ## Outcomes & retrospective
 
