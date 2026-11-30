@@ -10,7 +10,7 @@ Status: IN PROGRESS
 Branch:
 `issue-372-bump-allow-excluding-documentation-files-and-individual-fences`
 
-Pull request: to be opened after the first milestone is pushed.
+Pull request: <https://github.com/leynos/lading/pull/433>
 
 Issue: <https://github.com/leynos/lading/issues/372>
 
