@@ -20,7 +20,10 @@ from .worktree_guard_helpers import _init_repo, _run_git
 
 def _changes(workspace_root: Path) -> tuple[str, ...]:
     """Return the hidden changes for a real repository."""
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
     return publish_worktree_index._hidden_index_changes(workspace_root, git=git)
 
 
@@ -57,7 +60,10 @@ def test_real_git_nested_workspace_flagged_change(tmp_path: Path) -> None:
     workspace.mkdir()
     _prepare_flagged_repo(tmp_path, "workspace/inside.txt", flag="skip-worktree")
 
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
 
     changes = publish_worktree_index._hidden_index_changes(workspace, git=git)
     assert changes == ("workspace/inside.txt",), changes
@@ -76,7 +82,10 @@ def test_real_git_both_flags_absent_path_is_sparse(tmp_path: Path) -> None:
     _run_git(tmp_path, "update-index", "--assume-unchanged", "tracked")
     tracked.unlink()
 
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
 
     changes = publish_worktree_index._hidden_index_changes(tmp_path, git=git)
     assert not changes, (
@@ -91,7 +100,10 @@ def test_real_git_invalid_utf8_flagged_name_fails_closed(
     name = os.fsdecode(b"bad \xff.txt")
     _prepare_flagged_repo(tmp_path, name, flag="assume-unchanged")
 
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
 
     with pytest.raises(PublishPreflightError, match="not valid UTF-8"):
         publish_worktree_index._hidden_index_changes(tmp_path, git=git)
@@ -103,7 +115,10 @@ def test_real_git_literal_replacement_name_fails_closed(
     """A literal U+FFFD is indistinguishable and also fails closed."""
     _prepare_flagged_repo(tmp_path, "valid �.txt", flag="assume-unchanged")
 
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
 
     with pytest.raises(PublishPreflightError, match="not valid UTF-8"):
         publish_worktree_index._hidden_index_changes(tmp_path, git=git)
@@ -113,7 +128,10 @@ def test_real_git_trailing_space_root_is_preserved(tmp_path: Path) -> None:
     """A repository root ending in a space is not confused with a sibling."""
     workspace = _flagged_root_with_sibling(tmp_path, "repo ", "repo")
 
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
 
     changes = publish_worktree_index._hidden_index_changes(workspace, git=git)
     assert changes == ("tracked",), changes
@@ -130,7 +148,10 @@ def test_real_git_group_executable_change_is_reported(tmp_path: Path) -> None:
     _run_git(tmp_path, "update-index", "--assume-unchanged", "script")
     script.chmod(0o654)
 
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
 
     changes = publish_worktree_index._hidden_index_changes(tmp_path, git=git)
     assert changes == ("script",), changes
@@ -140,7 +161,10 @@ def test_real_git_newline_root_is_preserved(tmp_path: Path) -> None:
     """A repository root ending in a newline is not confused with a sibling."""
     workspace = _flagged_root_with_sibling(tmp_path, "repo\n", "repo")
 
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
 
     changes = publish_worktree_index._hidden_index_changes(workspace, git=git)
     assert changes == ("tracked",), changes
@@ -150,7 +174,10 @@ def test_real_git_carriage_return_root_is_preserved(tmp_path: Path) -> None:
     """A root ending in a carriage return keeps that path character."""
     workspace = _flagged_root_with_sibling(tmp_path, "repo\r", "repo")
 
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
 
     changes = publish_worktree_index._hidden_index_changes(workspace, git=git)
     assert changes == ("tracked",), changes
@@ -162,7 +189,10 @@ def test_real_git_non_utf8_root_fails_closed(tmp_path: Path) -> None:
         tmp_path, os.fsdecode(b"repo \xff"), "repo \ufffd"
     )
 
-    git = publish_worktree_index._GuardGit(runner=subprocess_runner, env={})
+    git = publish_worktree_index._GuardGit(
+        runner=subprocess_runner,
+        env=publish_worktree_index._scrubbed_environment(None),
+    )
 
     with pytest.raises(PublishPreflightError, match="not valid UTF-8"):
         publish_worktree_index._hidden_index_changes(workspace, git=git)
