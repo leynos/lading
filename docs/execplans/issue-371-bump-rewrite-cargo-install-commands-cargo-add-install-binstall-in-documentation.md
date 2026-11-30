@@ -1,0 +1,525 @@
+# Rewrite Cargo install commands in bump documentation
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-371-bump-rewrite-cargo-install-commands-cargo-add-install-binstall-in-documentation`
+
+Issue: <https://github.com/leynos/lading/issues/371>
+
+Roadmap item: "Rewrite Cargo install commands in documentation" in
+`docs/roadmap.md`, Step 2.2.
+
+## Purpose / big picture
+
+`lading bump` rewrites a workspace's crate versions and then rewrites the TOML
+code fences in configured Markdown files. Installation instructions are also
+written as shell commands, and those kept the old version after a bump:
+
+```console
+cargo add alpha@1.0.0
+cargo install alpha --version 1.0.0
+cargo binstall alpha@1.0.0
+```
+
+Prose such as "pin at least 1.0.0" is intentionally left alone. A command a
+reader copies and runs is not. After this change a user can opt fence languages
+into a second pass:
+
+```toml
+[bump.documentation]
+globs = ["README.md", "docs/**/*.md"]
+command_languages = ["console", "sh", "bash", "shell"]
+```
+
+A bump to `1.2.3` then renders the three commands as `cargo add alpha@1.2.3`,
+`cargo install alpha --version 1.2.3`, and `cargo binstall alpha@1.2.3`. Only
+crates the bump updates are changed; excluded and non-target crates keep their
+versions. TOML fences, dry-run reporting, atomic writes, and the
+`(documentation)` output suffix are unchanged.
+
+## Constraints
+
+- `command_languages` is opt-in and defaults to `()`. An existing
+  configuration must produce byte-identical output.
+- Only fences whose first info-string word matches a configured language are
+  scanned. TOML fences are always scanned by the existing pass and must not be
+  named in `command_languages`.
+- Only crates in the bump's updated set are rewrite targets. `bump.exclude`
+  must therefore exclude a crate from command rewrites automatically.
+- Rewrites edit only the version substring. Quoting, whitespace, comments,
+  line continuations, and every other byte of a fence must survive.
+- The change flag is semantic. A fence that already carries the target version
+  must report no change, and the documentation file must be proposed, written,
+  and reported once.
+- No new runtime or development dependency. `markdown-it-py` and `tomlkit`
+  are already available.
+- No single code file may exceed 400 lines. `bump_commands.py` and the new
+  tokenizer module must stay under the limit.
+- Comments and documentation use en-GB-oxendict ("-ize"/"-yse"/"-our")
+  spelling, with 80-column prose wrapping.
+- The existing preparation and commit split is not changed: documentation
+  preparation computes content, and the plan commits writes after every stage
+  passes validation.
+- No compatibility alias is needed for the new private modules or helpers.
+
+## Tolerances (exception triggers)
+
+The ExecPlan file is excluded from every size count below.
+
+- Files: more than 10 non-ExecPlan files changed would breach the estimate.
+- Code: more than 1,000 net lines of production and test code would breach the
+  estimate.
+- Configuration: more than 10 net lines of configuration would breach the
+  estimate.
+- Documentation: more than 350 net lines of prose, excluding this ExecPlan,
+  would breach the estimate.
+- Interface: a public API change beyond `DocumentationConfig` gaining
+  `command_languages` and the new module-level function would require
+  escalation.
+- Dependencies: any new dependency would require escalation.
+- Iterations: three failed fix attempts on one milestone require escalation.
+- Ambiguity: if the users' guide and the implementation disagree about a
+  rewrite rule, stop and escalate rather than choosing silently.
+
+The estimates come from surveying the existing documentation pass, its tests,
+and the comparable issue #370 ExecPlan. No history of repeated budget increases
+exists for this area.
+
+## Risks
+
+- Risk: a shell tokenizer is easy to make lossy.
+  Severity: high. Likelihood: medium. Mitigation: record source spans, edit
+  from last to first, return the original content object when no edit exists,
+  and assert byte-exact output in unit and integration tests.
+- Risk: a comment can contain quotes or control operators.
+  Severity: medium. Likelihood: medium. Mitigation: comments are consumed to
+  the physical line break before word scanning; a regression test uses an
+  apostrophe in a comment.
+- Risk: a version value can be shell syntax rather than a version.
+  Severity: high. Likelihood: medium. Mitigation: skip values containing `${`,
+  `}`, or a backtick, and test parameter expansion.
+- Risk: an option value is mistaken for a crate specification.
+  Severity: medium. Likelihood: medium. Mitigation: per-subcommand value-taking
+  option sets from Cargo's own help, plus the single-positional rule for
+  `--version`/`--vers`.
+- Risk: the documentation pass grows past 400 lines.
+  Severity: low. Likelihood: high. Mitigation: split the lossless tokenizer into
+  `bump_command_tokens.py`.
+
+## Progress
+
+- [x] (2026-11-30 03:00Z) Reconnaissance of `bump_docs`, the fence scanner,
+  configuration validation, and the bump plan.
+- [x] (2026-11-30 03:20Z) `EP-M1`: configuration field, validation, tests, and
+  user-guide key documentation; milestone gates and CodeRabbit review passed.
+- [x] (2026-11-30 03:50Z) `EP-M2`: tokenizer, command rewriter, documentation
+  integration, unit and `bump.run` tests, and snapshots; milestone gates passed.
+- [x] (2026-11-30 04:10Z) CodeRabbit hardening: comment boundaries, quoted
+  option names, and shell expansion values.
+- [x] (2026-11-30 04:20Z) `EP-M3`: BDD scenario, design and user documentation,
+  roadmap item, and this ExecPlan.
+- [ ] Final gates, CodeRabbit confirmation, draft pull request, and merge.
+
+## Surprises & discoveries
+
+- Observation: the issue's plan was written against an older tree where
+  `bump_docs.py` held the Markdown-it scanner and `update_documentation_files`
+  wrote files directly. Current `main` already extracted the scanner to
+  `lading/commands/bump_docs_markdown.py`, and documentation preparation now
+  returns a tuple of proposed writes consumed by `PlanBuilder`. Evidence:
+  `lading/commands/bump_docs.py` is 151 lines and exports
+  `prepare_documentation_updates`; no `update_documentation_files` exists.
+  Impact: the plan's scanner-extraction task is already satisfied under a
+  different name, and the command pass integrates in
+  `prepare_documentation_updates` instead of a removed updater. No module
+  rename was performed; the existing names are clearer and avoid churn.
+- Observation: the new rewriter initially exceeded the 400-line limit at 604
+  lines. Evidence: `wc -l lading/commands/bump_commands.py`. Impact: the
+  lossless tokenizer and command grouping moved to
+  `lading/commands/bump_command_tokens.py`, leaving both modules under the
+  limit.
+- Observation: the unit-test conftest stubs lockfile planning by module name.
+  Evidence: an initial `bump.run` test attempted real `cargo metadata` against
+  fixture manifests without targets and failed. Impact:
+  `test_bump_command_documentation` joined `_LOCKFILE_STUB_MODULES`, the
+  established scope for documentation and manifest tests that do not exercise
+  lockfiles.
+
+## Decision log
+
+- D1. Decision: keep the command pass opt-in through `command_languages = ()`.
+  Rationale: existing configurations must not change output, and `globs` is
+  already opt-in. The ticket's example lists four shell languages, but choosing
+  a default would activate rewriting without user intent. Date/Author:
+  2026-11-30, implementation agent.
+- D2. Decision: reuse
+  `lading.commands.bump_docs_markdown.replace_markdown_fences` instead of
+  creating a `bump_fences.py` module. Rationale: the scanner is already
+  extracted, documented, and tested under that name. Renaming it would churn
+  callers and tests without changing behaviour, and the issue's underlying
+  requirement (a reusable scanner and a small `bump_docs.py`) is already
+  satisfied. Date/Author: 2026-11-30, implementation agent.
+- D3. Decision: split tokenization from command policy into
+  `bump_command_tokens.py` and `bump_commands.py`. Rationale: the combined
+  module was 604 lines. The split follows the repository's 400-line rule and
+  keeps the lossless tokenizer reusable and independently testable.
+  Date/Author: 2026-11-30, implementation agent.
+- D4. Decision: apply a `--version`/`--vers` value only when the command has
+  exactly one positional crate, that crate is a target, and it has no attached
+  `@version`. Rationale: Cargo forbids the flag with multiple packages for
+  `binstall`, and the attached form already identifies the version
+  unambiguously. Miscounting positionals can therefore only skip a rewrite, not
+  damage a command. Date/Author: 2026-11-30, implementation agent.
+- D5. Decision: skip values containing `${`, `}`, or a backtick.
+  Rationale: `compose_requirement` keeps the leading non-digit prefix and
+  replaces the rest. For `${VERSION:-1.0.0}` that would drop the closing brace
+  and default, producing an unparsable command. Skipping the value preserves
+  the command. Date/Author: 2026-11-30, CodeRabbit review response.
+- D6. Decision: consume comments to the physical line break before word
+  scanning, and classify option names by their unquoted value. Rationale: shell
+  comments ignore quotes, and shell quote removal happens before Cargo parses
+  an option. Both behaviours are observable in copied commands. Date/Author:
+  2026-11-30, CodeRabbit review response.
+
+## Outcomes & retrospective
+
+The configuration, rewriter, integration, and documentation are complete and
+covered by unit, integration, and BDD tests. The command pass preserves the
+existing plan and reporting architecture. The main lesson is that the issue's
+plan described an older module layout; checking the current tree before
+following file-level instructions avoided a needless rename and a duplicated
+scanner. A second lesson is that shell syntax has several ways to make a
+"version" token unsafe (comments, quoting, expansion), so the conservative
+eligibility rules matter as much as the happy-path grammar.
+
+## Context and orientation
+
+The bump workflow is split into preparation and mutation. `lading bump` loads
+configuration and a workspace graph, then `bump_pipeline._prepare_plan`
+computes every write before `bump_plan.commit_plan` mutates anything.
+`bump_prepare.prepare_documentation` calls
+`bump_docs.prepare_documentation_updates`, which expands
+`bump.documentation.globs` through the confinement layer, reads each file, and
+returns `(ConfinedPath, str)` proposals.
+
+The TOML pass is `bump_docs_fences.rewrite_markdown_toml_fences`. It uses
+`bump_docs_markdown.replace_markdown_fences`, a Markdown-it scanner that
+selects fences by their first info word, case-insensitively, and reconstructs
+only fences whose body changed. `bump_docs_fences.update_toml_snippet_versions`
+owns the TOML snippet policy.
+
+The new command pass reuses the same scanner:
+
+- `lading/commands/bump_command_tokens.py` tokenizes fence content losslessly
+  and groups tokens into logical commands.
+- `lading/commands/bump_commands.py` recognizes Cargo commands, classifies
+  arguments, and produces span edits.
+- `lading/commands/bump_docs.py` runs the command pass after the TOML pass when
+  `documentation.command_languages` is non-empty and ORs the semantic flags.
+
+Configuration is parsed in `lading/config.py` through
+`lading/config_validation.py`. `DocumentationConfig` gains
+`command_languages: tuple[str, ...] = ()`; the shared `string_tuple` coercion
+handles absent keys, `None`, bare strings, and sequences. The new validator
+rejects blank entries, whitespace, and `toml`, then lower-cases and
+de-duplicates the rest.
+
+Tests live in `tests/unit/test_config.py`, `tests/unit/test_bump_commands.py`,
+`tests/unit/test_bump_command_documentation.py`, and the BDD scenario in
+`tests/bdd/features/cli.feature` with fixtures in
+`tests/bdd/steps/documentation_command_fixtures.py`. Shared workspace helpers
+are in `tests/helpers/workspace_builders.py`.
+
+Relevant documentation is `docs/users-guide.md` (tutorial, bump behaviour, and
+the `[bump.documentation]` reference), `docs/lading-design.md` (Step 2.2
+implementation notes), and `docs/roadmap.md` (Step 2.2).
+
+## Conformance basis
+
+- Upstream issue: `leynos/lading#371`, including the proposal, the CodeRabbit
+  coding plan, and the review findings.
+- Repository requirements: `AGENTS.md` (atomic commits, failing-first tests,
+  400-line files, complete docstrings, en-GB-oxendict spelling, quality gates).
+- Design references: `docs/lading-design.md` Step 2.2 and the confinement
+  preflight section; `docs/users-guide.md` "Bump versions" and the
+  configuration reference.
+- No ADR is required. The change adds an opt-in configuration key and an
+  internal adapter; it does not alter the architecture or a persisted format.
+
+Trace links:
+
+```plaintext
+ISSUE-371-REQ-config   -> EP-M1 -> tests/unit/test_config.py::test_documentation_config_coerces_command_languages
+ISSUE-371-REQ-config   -> EP-M1 -> tests/unit/test_config.py::test_documentation_config_rejects_invalid_command_languages
+ISSUE-371-REQ-grammar  -> EP-M2 -> tests/unit/test_bump_commands.py::test_rewrite_recognised_command_forms
+ISSUE-371-REQ-safety   -> EP-M2 -> tests/unit/test_bump_commands.py::test_unrecognized_or_unsafe_commands_are_unchanged
+ISSUE-371-REQ-lossless -> EP-M2 -> tests/unit/test_bump_commands.py::test_only_the_version_substring_changes
+ISSUE-371-REQ-report   -> EP-M2 -> tests/unit/test_bump_command_documentation.py::test_dry_run_reports_without_writing
+ISSUE-371-REQ-exclude  -> EP-M2 -> tests/unit/test_bump_command_documentation.py::test_excluded_crates_keep_their_command_versions
+ISSUE-371-REQ-cli      -> EP-M3 -> tests/bdd/features/cli.feature
+ISSUE-371-REQ-docs     -> EP-M3 -> docs/users-guide.md, docs/lading-design.md
+```
+
+## Verification plan
+
+### Abstract model
+
+The input is a Markdown document containing fenced blocks. A fence has a
+language (its first info word), a body, and a reconstructed source form. The
+command pass applies a partial function:
+
+```plaintext
+rewrite(body, targets, target_version) -> (body', changed)
+```
+
+where `targets` is a set of crate names, and `changed` is true exactly when at
+least one version span was replaced. A token is editable when it is bare or
+wrapped in one matching quote pair and contains no backslash. A command is
+recognized only when its first editable words are `cargo` and one of `add`,
+`install`, or `binstall`, optionally after a `$` prompt and a `+toolchain`
+selector.
+
+### Invariants and lemmas
+
+- `INV-lossless`: every byte outside a replaced version span is identical
+  before and after a successful edit.
+- `INV-target`: a version is replaced only when its crate is in `targets`.
+- `INV-idempotence`: a second pass with the same target reports
+  `changed = false` and returns identical text.
+- `INV-semantic-flag`: `changed` is true exactly when an edit was applied; it is
+  never derived by comparing the output text with the input.
+- `INV-name`: a fence is scanned only when its first info word matches a
+  configured language, case-insensitively.
+- `L-single-positional`: a `--version`/`--vers` value is eligible only when the
+  command has one positional crate, that crate is a target, and it has no
+  attached `@version`.
+- `L-safe-value`: a version value with no digit, a comma, whitespace, `${`, `}`,
+  or a backtick is never replaced.
+- `L-comment`: a comment ends at the physical line break and cannot consume a
+  later line.
+
+### Axioms (trusted, not verified here)
+
+- `AXIOM-markdown-it`: `replace_markdown_fences` selects the fence whose first
+  info word matches, and reconstructs only changed fences. Its existing tests
+  and the codebase's use of it are the evidence boundary.
+- `AXIOM-tomlkit`: `compose_requirement` preserves the leading non-digit
+  prefix. Its doctests and unit tests are the boundary.
+- `AXIOM-shell`: the tokenizer models POSIX shell quoting, escapes, comments,
+  and the four listed control operators. Captured examples in the unit tests
+  are the evidence; a full shell parser is out of scope.
+
+### Methods per obligation
+
+- Obligation: `INV-lossless`, `INV-target`, `INV-idempotence`, and the negative
+  cases. Method: named and parameterized pytest examples with byte-exact
+  expected output. Rationale: the input space is a small set of syntactic
+  classes with distinct failure modes, so explicit examples are clearer than
+  generated inputs. Artefact: `tests/unit/test_bump_commands.py`. Evidence:
+  `uv run pytest tests/unit/test_bump_commands.py` passes; the "unrecognized or
+  unsafe" parameters fail if classification widens. Non-vacuity: the positive
+  table exercises every subcommand, both version forms, quoting, operators,
+  prompts, toolchains, continuations, and comments; the negative table
+  exercises every excluded form.
+- Obligation: `INV-semantic-flag` and the reporting contract.
+  Method: `bump.run` integration tests with syrupy snapshots for the summary
+  and the rewritten file. Rationale: reporting is produced by the plan, not by
+  the rewriter, so the test must cross the real preparation and commit
+  boundary. Artefact: `tests/unit/test_bump_command_documentation.py`.
+  Evidence: live, dry-run, repeated, excluded, overlapping-glob, commands-only,
+  and unconfigured-language scenarios pass. Non-vacuity: the repeated and
+  excluded scenarios assert that no documentation change is reported, so a flag
+  that is always true is rejected.
+- Obligation: `INV-name` and real configuration loading.
+  Method: subprocess CLI BDD scenario through `lading.toml`. Rationale: the
+  unit tests construct the configuration directly; the scenario proves the new
+  key reaches the pass through the CLI and configuration parser. Artefact:
+  `tests/bdd/features/cli.feature` and
+  `tests/bdd/steps/documentation_command_fixtures.py`. Evidence:
+  `uv run pytest tests/bdd/steps/test_common_steps.py -k console` passes.
+  Non-vacuity: the scenario writes a console fence and asserts both the
+  rewritten command and the `(documentation)` output bullet.
+- Obligation: comment boundaries and quoted options.
+  Method: named regression tests added in response to CodeRabbit findings.
+  Rationale: both are specific shell behaviours with observable failures.
+  Artefact: `tests/unit/test_bump_commands.py`. Evidence: the
+  apostrophe-in-comment and quoted-option parameters pass only with the fixes.
+- Obligation: shell expansion safety.
+  Method: negative parameters for `${VERSION:-1.0.0}` in both version forms.
+  Rationale: the composed value would otherwise drop the closing brace and
+  default. Artefact: `tests/unit/test_bump_commands.py`. Evidence: both
+  parameters report no change.
+
+### Formal verification decision
+
+No model checking or formal proof is needed. The rewriter is a bounded text
+transform over a small grammar; example-based tests cover the finite
+classification matrix, and the integration tests cover the reporting boundary.
+The tokenizer is not a full shell parser, and that residual gap is documented
+rather than hidden.
+
+### Suggested BDD features
+
+Adopted in `tests/bdd/features/cli.feature`:
+
+```gherkin
+Scenario: Bumping rewrites Cargo install commands in console fences
+  Given a workspace directory with configuration
+  And cargo metadata describes a sample workspace
+  And the workspace README contains a console Cargo command for "alpha"
+  And bump.documentation.globs contains "README.md"
+  And bump.documentation.command_languages contains "console"
+  When I invoke lading bump 1.2.3 with that workspace
+  Then the documentation file "README.md" contains "cargo add alpha@1.2.3"
+  And the CLI output lists documentation path "- README.md (documentation)"
+```
+
+## Plan of work
+
+### `EP-M1` configuration contract
+
+Add `"command_languages"` to `BUMP_DOCUMENTATION_TOML_KEYS`, the field to
+`DocumentationConfig`, and `command_languages` to
+`lading/config_validation.py`. Coerce with the shared `string_tuple` helper,
+reject blank/whitespace/`toml` entries with an indexed path, lower-case and
+de-duplicate. Extend `tests/unit/test_config.py` with loading, default,
+bare-string, normalization, deduplication, and error cases, plus a syrupy
+snapshot of representative messages. Document the key in `docs/users-guide.md`
+so `tests/unit/test_users_guide.py` stays green.
+
+### `EP-M2` tokenizer, rewriter, and integration
+
+Create `bump_command_tokens.py` with the lossless tokenizer and logical-command
+grouping. Create `bump_commands.py` with the option tables, command
+recognition, argument classification, span edits, and
+`rewrite_markdown_command_fences`. Integrate in
+`bump_docs.prepare_documentation_updates` after the TOML pass, OR the flags,
+and append one proposal per changed file. Add unit tests for every recognized
+form and excluded form, exact mixed-document output, continuations, chained
+commands, idempotence, case-insensitive language matching, and extra info
+words. Add `bump.run` integration tests for live, dry-run, repeated, excluded,
+overlapping-glob, commands-only, and unconfigured-language cases. Extend
+`_make_config` with `documentation_command_languages`.
+
+### `EP-M3` documentation and delivery closure
+
+Add the subprocess CLI scenario and its focused fixture module. Record the
+grammar, span edits, change-flag semantics, and limitations in
+`docs/lading-design.md`. Update `docs/users-guide.md` with the example,
+configuration reference, recognized forms, single-positional rule, skipped
+values, and limitations. Add the roadmap item. Run every gate and request
+CodeRabbit confirmation.
+
+## Milestones and plateaus
+
+- `EP-M1` outcome: the configuration key loads, validates, and is documented.
+  Requirements: `ISSUE-371-REQ-config`. Acceptance evidence: config unit tests
+  and the user-guide drift test. Conformance: existing configurations are
+  unchanged; no public interface beyond the new field. Recovery: revert the
+  configuration commit. Remaining gaps: the rewriter does not exist yet.
+  Compatibility: none.
+- `EP-M2` outcome: command fences are rewritten, planned, written, and
+  reported. Requirements: grammar, safety, lossless, reporting, exclusion.
+  Acceptance evidence: unit and `bump.run` tests. Conformance: the existing
+  plan and reporting architecture is unchanged. Recovery: revert the rewriter
+  commit. Remaining gaps: CLI documentation scenario and design prose.
+  Compatibility: none.
+- `EP-M3` outcome: the CLI contract is documented and exercised end to end.
+  Requirements: CLI and docs. Acceptance evidence: BDD scenario and all gates.
+  Conformance: documentation matches implementation. Recovery: revert the
+  documentation commit. Remaining gaps: none. Compatibility: none.
+
+## Concrete steps
+
+Working directory: repository root.
+
+```plaintext
+Red:   uv run pytest tests/unit/test_config.py -k command_languages
+Green: uv run pytest tests/unit/test_config.py
+Red:   uv run pytest tests/unit/test_bump_commands.py
+Green: uv run pytest tests/unit/test_bump_commands.py tests/unit/test_bump_command_documentation.py
+Green: uv run pytest tests/bdd/steps/test_common_steps.py -k console
+Gates: make check-fmt
+       make lint
+       make typecheck
+       make test
+       make markdownlint
+       make nixie
+```
+
+Gate output was captured under `/tmp/<gate>-issue-371-m<N>.out` and inspected
+with `tail`. The final gate results are recorded in `Artefacts and notes`.
+`make test` includes `--doctest-modules`, so the examples in `bump_commands.py`
+and `config_validation.py` are executed.
+
+## Validation and acceptance
+
+A user can add `command_languages = ["console"]` and a `console` fence:
+
+````markdown
+```console
+$ cargo add alpha@1.0.0
+```
+````
+
+After `lading bump 1.2.3`, the fence contains `cargo add alpha@1.2.3`, the
+summary reports `1 documentation file(s)` and `README.md (documentation)`, and
+`--dry-run` reports the same file without changing its bytes. An excluded or
+non-target crate keeps its version. Repeating the bump reports no documentation
+change. Unknown or unsafe values are left untouched.
+
+Quality criteria:
+
+- Tests: all unit, integration, and BDD tests pass.
+- Verification: the invariants above are discharged by the named tests.
+- Lint and typecheck: `make lint` and `make typecheck` pass.
+- Formatting: `make check-fmt` passes.
+- Markdown: `make markdownlint` and `make nixie` pass.
+
+## Idempotence and recovery
+
+Every step is re-runnable. `make test` and the focused pytest commands create
+only temporary directories. If a gate fails, read its `/tmp` log and re-run
+only the affected gate after a fix. Commits are atomic per milestone, so a
+failed milestone can be reverted without disturbing the others.
+
+## Artefacts and notes
+
+- Milestone 1: `make test` reported 2,101 passed and 29 skipped; the config
+  snapshot test passed.
+- Milestone 2: `make test` reported 2,149 passed and 29 skipped after the
+  CodeRabbit hardening.
+- New-module coverage measured with `pytest --cov` was 98% for both
+  `bump_commands.py` and `bump_command_tokens.py`.
+- CodeRabbit milestone 2 findings (comments, quoted options, shell expansion)
+  were fixed and covered by regression tests.
+- Final gate transcripts are appended here after the final run.
+
+## Interfaces and dependencies
+
+- `lading.config.DocumentationConfig.command_languages: tuple[str, ...]`
+- `lading.config_validation.command_languages(value, field_name) -> tuple[str, ...]`
+- `lading.commands.bump_commands.rewrite_markdown_command_fences(
+  markdown_text, dependency_targets, target_version, languages) -> tuple[str, bool]`
+- `lading.commands.bump_command_tokens.ShellToken`
+- `lading.commands.bump_command_tokens.tokenize_shell(content) -> list[ShellToken]`
+- `lading.commands.bump_command_tokens.logical_commands(content, tokens) -> list[list[ShellToken]]`
+- `lading.commands.bump_docs.prepare_documentation_updates` gains no signature
+  change; it reads `documentation.command_languages`.
+
+No dependency is added. `markdown-it-py`, `tomlkit`, `pytest`, `syrupy`, and
+`pytest-bdd` are existing dependencies. The fence scanner remains owned by
+`bump_docs_markdown.py`; the command modules must not reimplement fence
+discovery.
+
+## Revision note
+
+- 2026-11-30: created from the issue's CodeRabbit plan and the current tree.
+  Recorded the scanner's existing location, the tokenizer split, and the
+  CodeRabbit hardening decisions.

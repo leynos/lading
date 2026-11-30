@@ -5,7 +5,8 @@ workspaces. It can:
 
 - Bump versions across the workspace (`Cargo.toml` files) and keep internal
   dependency requirements in sync.
-- Update version references inside TOML code fences in Markdown documentation.
+- Update version references inside TOML code fences, and inside Cargo install
+  command fences when configured, in Markdown documentation.
 - Plan and execute publication (`cargo package` + `cargo publish`) in dependency
   order, with pre-flight `cargo check`/`cargo test` validation.
 

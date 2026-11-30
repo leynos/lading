@@ -493,6 +493,43 @@ lading bump <new_version> [--dry-run] [--diff]
   for manifest callers. Dotted keys (`alias.package` and `alias.version`) parse
   as an `OutOfOrderTableProxy`, which the shared entry dispatch mutates through
   its `version` field.
+- `bump.documentation.command_languages` opts fence languages into a command
+  pass alongside the always-scanned TOML fences. Entries are lower-cased and
+  de-duplicated in first-seen order; blank or whitespace entries and `toml` are
+  rejected because a fence language is one info-string word and TOML fences
+  already have their own pass. The default is empty, so an existing
+  configuration keeps its output byte-for-byte.
+- The command pass lives in `lading.commands.bump_commands` and reuses
+  `replace_markdown_fences` from `bump_docs_markdown`, so the established fence
+  reconstruction (indentation, list and block-quote prefixes, line endings)
+  applies unchanged. `lading.commands.bump_command_tokens` provides the
+  lossless tokenizer: each token records its source span and whether an edit
+  may touch its value. Only a bare token or a token wrapped in one matching
+  quote pair is editable, and a backslash marks a token unsafe. Comments are
+  physical-line scoped, so an apostrophe inside a comment cannot open a quote.
+- Recognition grammar: an optional `$` prompt, `cargo`, an optional
+  `+toolchain` selector, then `add`, `install`, or `binstall`. Logical commands
+  split at the unquoted control operators `&&`, `||`, `;`, and `|`; a trailing
+  backslash continues a command onto the next line; a token beginning with `#`
+  ends its physical line as a comment. Arguments are classified with
+  per-subcommand sets of Cargo options that take a value; other options are
+  flags, `--opt=value` is one token, and `--` ends classification. Quoted
+  option names are classified by their unquoted value.
+- Rewrites are span edits applied from the last span to the first. A positional
+  `<crate>@<version>` is rewritten when the crate is an exact, non-excluded
+  target. A `--version` or `--vers` value is rewritten only when the command
+  has exactly one positional crate, that crate is a target, and it has no
+  attached `@version`. Values are composed with
+  `bump_toml_dependencies.compose_requirement`, which preserves an operator
+  prefix such as `^`, `~`, or `=`. Values with no digit, a comma, whitespace,
+  or shell expansion syntax are skipped so an edit cannot remove text outside
+  the version. `--version=<version>`, the standalone `cargo-binstall`
+  executable, environment-variable prefixes, and `sudo` are not recognized.
+- The command pass reports a semantic change flag rather than comparing text,
+  and returns the original content object when there is no edit. The
+  documentation stage ORs that flag with the TOML flag, so a file is proposed,
+  written, and reported with `(documentation)` once. Dry runs report the plan
+  and write nothing; the existing preparation and commit split is unchanged.
 - Shapes the documentation traversal cannot reach are skipped silently, in
   keeping with the manifest pass: a `target` value given as an inline table or
   a scalar, a selector whose value is an inline table, a dependency table below

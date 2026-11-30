@@ -82,6 +82,16 @@ Feature: Lading CLI scaffolding
     Then the documentation file "README.md" contains "alpha = \"1.2.3\""
     And the CLI output lists documentation path "- README.md (documentation)"
 
+  Scenario: Bumping rewrites Cargo install commands in console fences
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace README contains a console Cargo command for "alpha"
+    And bump.documentation.globs contains "README.md"
+    And bump.documentation.command_languages contains "console"
+    When I invoke lading bump 1.2.3 with that workspace
+    Then the documentation file "README.md" contains "cargo add alpha@1.2.3"
+    And the CLI output lists documentation path "- README.md (documentation)"
+
   Scenario: Bumping updates workspace and target documentation fences
     Given a workspace directory with configuration
     And cargo metadata describes a sample workspace

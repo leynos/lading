@@ -132,7 +132,7 @@ def test_rewrite_recognised_command_forms(body: str, expected: str) -> None:
         ),
     ],
 )
-def test_unrecognised_or_unsafe_commands_are_unchanged(body: str) -> None:
+def test_unrecognized_or_unsafe_commands_are_unchanged(body: str) -> None:
     """A command the pass cannot classify confidently keeps every byte."""
     updated, changed = _rewrite(_fence(body))
 
