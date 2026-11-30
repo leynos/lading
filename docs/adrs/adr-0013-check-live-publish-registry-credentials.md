@@ -101,10 +101,11 @@ Cargo tries providers from the end of `registry.global-credential-providers`,
 and a registry-specific `credential-provider` replaces that list. The resolver
 reproduces that order, resolves `[credential-alias]` entries once (honouring a
 `CARGO_CREDENTIAL_ALIAS_<NAME>` override and never replacing a built-in
-provider), and recognizes only `cargo:token` as checkable. Any other provider
-is reported by identifier and deferred to Cargo, because invoking an arbitrary
-executable is neither side-effect free nor reliably available during a
-pre-flight. Arguments are never retained or logged.
+provider), resolves the registry name Cargo reads credentials under by matching
+the target's index URL, and recognizes only `cargo:token` as checkable. Any
+other provider is reported by identifier and deferred to Cargo, because
+invoking an arbitrary executable is neither side-effect free nor reliably
+available during a pre-flight. Arguments are never retained or logged.
 
 ### Token sources and ordering
 
@@ -162,6 +163,11 @@ set cannot grow with workspace content.
 - **Provider invocation.** A non-token provider is never run, so its ability to
   supply a token is unknown. That uncertainty is reported as
   `provider-deferred`, not as success.
+- **Ambiguous registry index.** Cargo discovers a registry's credential name
+  by matching the target's index URL, and rejects two names that share one. The
+  check resolves the name the same way but, on a tie, keeps the publication
+  name rather than selecting one: guessing could report a token Cargo will not
+  read, and Cargo fails such a configuration anyway.
 - **Configuration serialization.** The reader tolerates a non-string entry in
   a provider list or alias table by ignoring it. A configuration Cargo itself
   would reject therefore reads as a smaller provider set rather than as a

@@ -803,6 +803,13 @@ Cargo used, resolved against the staged crate directory, so the operator can
 store the token where Cargo looks; Cargo's own message already names the
 `cargo login` command for the registry it tried.
 
+The token and provider are read under the registry name Cargo resolves from the
+target's index URL: when `registries.<name>.index` or
+`CARGO_REGISTRIES_<NAME>_INDEX` gives another name the same URL, a token set
+under that name authenticates the target. Two configured names sharing one
+index is a Cargo error, so the check then uses the publication name rather than
+guessing between them.
+
 When a registry is missing for one crate but found for another, the failure
 names the crate that needs repair, such as `Registry internal (crate beta):`,
 and lists only that crate's sources. A sibling's success is not mixed into the

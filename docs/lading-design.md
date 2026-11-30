@@ -270,13 +270,17 @@ Cargo's documented precedence: environment over files, deeper directories over
 ancestors, and the Cargo home lowest. `publish_cargo_providers` owns provider
 precedence and alias resolution: it applies a `CARGO_CREDENTIAL_ALIAS_<NAME>`
 override before the file value and never replaces a built-in provider, matching
-Cargo's own alias handling. `publish_credential_sources` walks the token
-sources in Cargo's order and reports the winner or the uncertainty.
-`publish_credential_checks` applies one crate's configuration to its target
-registry, and `publish_credential_model` holds the frozen result types;
-`publish_credentials` merges per-crate results per registry, with a definitive
-absence outranking every other outcome. `publish_credential_report` owns the
-log lines, metric emission, and failure text.
+Cargo's own alias handling. It also resolves the registry name Cargo reads
+credentials under by matching the target's index URL, so a token set under one
+name is found for a target published under another name that shares the URL; an
+ambiguous URL is left unresolved because Cargo rejects it.
+`publish_credential_sources` walks the token sources in Cargo's order and
+reports the winner or the uncertainty. `publish_credential_checks` applies one
+crate's configuration to its target registry, and `publish_credential_model`
+holds the frozen result types; `publish_credentials` merges per-crate results
+per registry, with a definitive absence outranking every other outcome.
+`publish_credential_report` owns the log lines, metric emission, and failure
+text.
 
 Each registry resolves to one of five outcomes. `found` records the winning
 source. `missing` is definitive and fails the run; when crates disagree it

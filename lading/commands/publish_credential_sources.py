@@ -34,7 +34,11 @@ Examples
 import dataclasses as dc
 import typing as typ
 
-from lading.commands import publish_cargo_config, publish_cargo_tokens
+from lading.commands import (
+    publish_cargo_config,
+    publish_cargo_providers,
+    publish_cargo_tokens,
+)
 from lading.commands import publish_credential_model as model
 from lading.commands.publish_cargo_files import FileReadStatus
 
@@ -81,9 +85,15 @@ def scan_token_sources(sources: model.RegistrySources) -> TokenSourceResult:
         the failure or uncertainty that prevents a definitive answer.
     """
     checked: list[model.CredentialSourceCheck] = []
-    variable = publish_cargo_config.registry_token_variable(sources.registry)
+    # Cargo knows the target's index URL, not necessarily its name, and
+    # resolves the credential name by that URL before reading a token. The
+    # publication name stays in the identifiers operators read.
+    credential_name = publish_cargo_providers.effective_registry_name(
+        sources.registry, sources.configuration, sources.environ
+    )
+    variable = publish_cargo_config.registry_token_variable(credential_name)
     environment_present = publish_cargo_tokens.environment_token_present(
-        sources.registry, sources.environ
+        credential_name, sources.environ
     )
     checked.append(
         model.CredentialSourceCheck(
@@ -98,7 +108,7 @@ def scan_token_sources(sources: model.RegistrySources) -> TokenSourceResult:
         return TokenSourceResult(
             tuple(checked), model.CredentialSourceKind.ENVIRONMENT, None, None
         )
-    credentials_state = _credentials_file_state(sources)
+    credentials_state = _credentials_file_state(sources, credential_name)
     checked.append(
         model.CredentialSourceCheck(
             model.CredentialSourceKind.CREDENTIALS_FILE,
@@ -110,7 +120,9 @@ def scan_token_sources(sources: model.RegistrySources) -> TokenSourceResult:
         return TokenSourceResult(
             tuple(checked), model.CredentialSourceKind.CREDENTIALS_FILE, None, None
         )
-    config_checks, token_found, failure = _config_source_checks(sources)
+    config_checks, token_found, failure = _config_source_checks(
+        sources, credential_name
+    )
     checked.extend(config_checks)
     if token_found:
         return TokenSourceResult(
@@ -127,7 +139,7 @@ def scan_token_sources(sources: model.RegistrySources) -> TokenSourceResult:
 
 
 def _credentials_file_state(
-    sources: model.RegistrySources,
+    sources: model.RegistrySources, registry: str
 ) -> model.CredentialSourceState:
     """Return the credentials file's contribution to the check."""
     match sources.credentials.status:
@@ -137,7 +149,7 @@ def _credentials_file_state(
             return model.CredentialSourceState.MALFORMED
         case _:
             found = publish_cargo_tokens.credential_file_token_present(
-                sources.registry, sources.credentials
+                registry, sources.credentials
             )
             return (
                 model.CredentialSourceState.FOUND
@@ -162,14 +174,14 @@ class _LayerOutcome:
 
 
 def _config_source_checks(
-    sources: model.RegistrySources,
+    sources: model.RegistrySources, registry: str
 ) -> tuple[list[model.CredentialSourceCheck], bool, model.CredentialSourceKind | None]:
     """Return per-file configuration checks and whether any file has a token."""
     checks: list[model.CredentialSourceCheck] = []
     winner_found = False
     failure: model.CredentialSourceKind | None = None
     for layer in reversed(sources.configuration.layers):
-        outcome = _layer_outcome(layer, sources.registry, winner_found=winner_found)
+        outcome = _layer_outcome(layer, registry, winner_found=winner_found)
         if outcome.failure:
             failure = model.CredentialSourceKind.CONFIGURATION
         if outcome.winner:

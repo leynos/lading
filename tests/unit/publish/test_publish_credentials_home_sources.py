@@ -54,3 +54,37 @@ def test_relative_cargo_home_token_is_unverified_not_found(tmp_path: Path) -> No
         for source in check.checked_sources
         if source.kind is CredentialSourceKind.CREDENTIALS_FILE
     ), "the credentials file must not be reported found"
+
+
+def test_relative_cargo_home_does_not_call_configuration_found(tmp_path: Path) -> None:
+    """A relative home leaves a configuration token unverified, not found.
+
+    The configuration path does not depend on ``CARGO_HOME``, but the file
+    Cargo reads is the staged copy, which staging may omit. Reporting it found
+    would name credentials the live check has not confirmed.
+    """
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config='[registry]\ntoken = "source-side-token"\n',
+            environ={"CARGO_HOME": "relative-cargo-home"},
+        ),
+    )
+
+    check = single_check(report)
+
+    assert check.outcome is CredentialCheckOutcome.INDETERMINATE, (
+        "a relative home must leave the result indeterminate"
+    )
+    assert all(
+        source.state is not CredentialSourceState.FOUND
+        for source in check.checked_sources
+    ), "no source may be reported found when the staged location is unverified"
+    assert any(
+        source.kind is CredentialSourceKind.CONFIGURATION
+        and source.state is CredentialSourceState.UNVERIFIED
+        for source in check.checked_sources
+    ), "the configuration evidence must be restated as unverified"
+    assert not any("token" in source.identifier for source in check.checked_sources), (
+        "identifiers must name files, never token values"
+    )

@@ -65,6 +65,7 @@ def extract_layer(
         registry_providers=provider_pairs(registries),
         registry_tokens=registry_token_names(registries),
         credential_aliases=alias_pairs(aliases),
+        registry_indexes=index_pairs(registries),
     )
 
 
@@ -197,6 +198,31 @@ def alias_pairs(
     )
 
 
+def index_pairs(
+    registries: cabc.Mapping[str, typ.Any],
+) -> tuple[tuple[str, str], ...]:
+    """Return ``(registry, index URL)`` pairs declared in ``registries``.
+
+    Parameters
+    ----------
+    registries : cabc.Mapping[str, typ.Any]
+        ``[registries]`` table of a Cargo configuration file.
+
+    Returns
+    -------
+    tuple[tuple[str, str], ...]
+        One pair per registry with a non-empty ``index`` string, in
+        declaration order. Cargo resolves a registry's credential name by
+        matching this URL, so the pairing must be preserved exactly.
+    """
+    pairs: list[tuple[str, str]] = []
+    for name, entry in registries.items():
+        index = string(table(entry).get("index"))
+        if index is not None and index.strip():
+            pairs.append((name, index))
+    return tuple(pairs)
+
+
 def registry_token_names(
     registries: cabc.Mapping[str, typ.Any],
 ) -> frozenset[str]:
@@ -233,6 +259,7 @@ __all__ = [
     "build_credential_file",
     "extract_layer",
     "has_non_empty_token",
+    "index_pairs",
     "is_non_empty_string",
     "parse_config_file",
     "provider_pairs",

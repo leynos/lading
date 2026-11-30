@@ -60,6 +60,9 @@ class CargoConfigLayer:
         string.
     credential_aliases : tuple[tuple[str, ProviderSpec], ...]
         ``(name, provider)`` pairs from the ``[credential-alias]`` table.
+    registry_indexes : tuple[tuple[str, str], ...]
+        ``(registry, index URL)`` pairs from ``registries.<name>.index``.
+        Cargo resolves a registry's credential name by this URL.
     """
 
     path: Path
@@ -71,6 +74,7 @@ class CargoConfigLayer:
     registry_providers: tuple[tuple[str, ProviderSpec], ...] = ()
     registry_tokens: frozenset[str] = frozenset()
     credential_aliases: tuple[tuple[str, ProviderSpec], ...] = ()
+    registry_indexes: tuple[tuple[str, str], ...] = ()
 
 
 @dc.dataclass(frozen=True, slots=True)

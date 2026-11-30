@@ -93,6 +93,9 @@ class CargoConfiguration:
         Registry names for which any layer configured a non-empty token.
     credential_aliases : cabc.Mapping[str, ProviderSpec]
         Effective credential provider aliases.
+    registry_indexes : cabc.Mapping[str, str]
+        Effective ``registries.<name>.index`` URL per registry. Cargo resolves
+        a registry's credential name by this URL.
     """
 
     layers: tuple[CargoConfigLayer, ...]
@@ -103,6 +106,7 @@ class CargoConfiguration:
     crates_io_token_present: bool
     registry_tokens: frozenset[str]
     credential_aliases: cabc.Mapping[str, ProviderSpec]
+    registry_indexes: cabc.Mapping[str, str]
 
 
 def discover_cargo_configuration(
@@ -176,6 +180,7 @@ def _merge_layers(layers: tuple[CargoConfigLayer, ...]) -> CargoConfiguration:
     crates_io_token = False
     providers: dict[str, ProviderSpec] = {}
     aliases: dict[str, ProviderSpec] = {}
+    indexes: dict[str, str] = {}
     tokens: set[str] = set()
     for layer in layers:
         default_registry = _prefer(layer.default_registry, default_registry)
@@ -185,6 +190,7 @@ def _merge_layers(layers: tuple[CargoConfigLayer, ...]) -> CargoConfiguration:
             global_providers = (*previous, *layer.global_providers)
         providers.update(layer.registry_providers)
         aliases.update(layer.credential_aliases)
+        indexes.update(layer.registry_indexes)
         tokens.update(layer.registry_tokens)
         crates_io_token = crates_io_token or layer.crates_io_token_present
     return CargoConfiguration(
@@ -196,6 +202,7 @@ def _merge_layers(layers: tuple[CargoConfigLayer, ...]) -> CargoConfiguration:
         crates_io_token_present=crates_io_token,
         registry_tokens=frozenset(tokens),
         credential_aliases=aliases,
+        registry_indexes=indexes,
     )
 
 

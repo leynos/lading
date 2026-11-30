@@ -10,8 +10,10 @@ from lading.commands.publish_credentials import (
     CredentialSourceState,
 )
 
+from .conftest import make_workspace
 from .credential_test_helpers import (
     CheckSetup,
+    crate_with_registries,
     run_check,
     single_check,
     source_states,
@@ -256,4 +258,75 @@ def test_credential_alias_cannot_shadow_a_built_in_provider(tmp_path: Path) -> N
     )
     assert "credential provider cargo:libsecret" in source_states(check), (
         "the built-in provider must still be the deferred provider"
+    )
+
+
+def test_token_is_found_under_the_name_cargo_resolves_by_index_url(
+    tmp_path: Path,
+) -> None:
+    """A token set under the index-resolved name satisfies the publication name.
+
+    Cargo knows the target's index URL and discovers the registry name by
+    matching it, so a token under ``ci`` authenticates a ``private`` target
+    that shares its index. Checking only ``private`` would reject a publish
+    Cargo can run.
+    """
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registries.private]\n"
+                'index = "sparse+https://registry.example.org/index/"\n'
+            ),
+            environ={
+                "CARGO_REGISTRIES_CI_INDEX": (
+                    "sparse+https://registry.example.org/index/"
+                ),
+                "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
+            },
+            workspace=make_workspace(
+                tmp_path / "workspace",
+                crate_with_registries(
+                    tmp_path / "workspace", "alpha", registries=("private",)
+                ),
+            ),
+        ),
+    )
+
+    check = single_check(report)
+
+    assert (check.outcome, check.source) == (
+        CredentialCheckOutcome.FOUND,
+        CredentialSourceKind.ENVIRONMENT,
+    ), "the index-resolved registry name must supply the token"
+
+
+def test_ambiguous_index_url_is_not_guessed(tmp_path: Path) -> None:
+    """Two names sharing an index leave the publication name in use.
+
+    Cargo rejects an ambiguous index, so selecting one name could report a
+    token Cargo will not read. The check must not invent a source.
+    """
+    report, _root, _home = run_check(
+        tmp_path,
+        CheckSetup(
+            config=(
+                "[registries.private]\n"
+                'index = "sparse+https://registry.example.org/index/"\n'
+                "[registries.mirror]\n"
+                'index = "sparse+https://registry.example.org/index/"\n'
+            ),
+            workspace=make_workspace(
+                tmp_path / "workspace",
+                crate_with_registries(
+                    tmp_path / "workspace", "alpha", registries=("private",)
+                ),
+            ),
+        ),
+    )
+
+    check = single_check(report)
+
+    assert check.outcome is CredentialCheckOutcome.MISSING, (
+        "an ambiguous index must not be resolved to one name"
     )

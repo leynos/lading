@@ -70,7 +70,7 @@ def registry_token_variable(registry: str) -> str:
     """
     if registry == CRATES_IO_REGISTRY:
         return "CARGO_REGISTRY_TOKEN"
-    return f"CARGO_REGISTRIES_{_environment_name(registry)}_TOKEN"
+    return _registry_variable(registry, "TOKEN")
 
 
 def registry_provider_variable(registry: str) -> str:
@@ -98,6 +98,151 @@ def registry_provider_variable(registry: str) -> str:
     # the trailing kind, so derive the provider name from the token name.
     token_variable = registry_token_variable(registry)
     return f"{token_variable.removesuffix('TOKEN')}CREDENTIAL_PROVIDER"
+
+
+def registry_name_variable(name: str) -> str:
+    """Return the environment variable that sets a registry's index URL.
+
+    Parameters
+    ----------
+    name : str
+        Registry name.
+
+    Returns
+    -------
+    str
+        Cargo's ``CARGO_REGISTRIES_<NAME>_INDEX`` spelling.
+
+    Examples
+    --------
+    >>> registry_name_variable("my-registry")
+    'CARGO_REGISTRIES_MY_REGISTRY_INDEX'
+    """
+    return _registry_variable(name, "INDEX")
+
+
+def effective_registry_name(
+    registry: str,
+    configuration: CargoConfiguration,
+    environ: cabc.Mapping[str, str],
+) -> str:
+    """Return the name Cargo resolves the registry's credentials under.
+
+    Cargo knows a publication target's index URL but not necessarily its name,
+    so it discovers the name by matching that URL against
+    ``registries.<name>.index`` and ``CARGO_REGISTRIES_<NAME>_INDEX`` before
+    reading a token or provider; the environment is searched first. This is how
+    a token set under one name authenticates a target published under another
+    name for the same index.
+
+    Parameters
+    ----------
+    registry : str
+        Registry name the publication targets.
+    configuration : CargoConfiguration
+        Merged Cargo configuration.
+    environ : cabc.Mapping[str, str]
+        Environment Cargo commands will inherit.
+
+    Returns
+    -------
+    str
+        The resolved name. ``registry`` is returned unchanged when its index
+        URL is unknown, when no other name shares it, or when the names are
+        ambiguous: Cargo rejects an ambiguous index, and guessing one of its
+        names could report a token Cargo will not read.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> from lading.commands.publish_cargo_config import (
+    ...     discover_cargo_configuration,
+    ... )
+    >>> configuration = discover_cargo_configuration(
+    ...     Path("/nonexistent/workspace"), Path("/nonexistent/cargo-home")
+    ... )
+    >>> effective_registry_name("crates-io", configuration, {})
+    'crates-io'
+    """
+    if registry == CRATES_IO_REGISTRY:
+        return registry
+    index = _registry_index(registry, configuration, environ)
+    if index is None:
+        return registry
+    names = _names_for_index(index, configuration, environ)
+    if len(names) == 1:
+        return names[0]
+    # An ambiguous index is a Cargo error; an unknown one means this module
+    # cannot see the URL. In both cases the publication name is the safest
+    # answer, because it never invents a token source.
+    return registry
+
+
+def _registry_index(
+    registry: str,
+    configuration: CargoConfiguration,
+    environ: cabc.Mapping[str, str],
+) -> str | None:
+    """Return the publication target's index URL, when it is configured."""
+    override = environ.get(registry_name_variable(registry))
+    if override:
+        return override.strip() or None
+    configured = configuration.registry_indexes.get(registry)
+    return configured.strip() if configured else None
+
+
+def _names_for_index(
+    index: str,
+    configuration: CargoConfiguration,
+    environ: cabc.Mapping[str, str],
+) -> tuple[str, ...]:
+    """Return the sorted names whose index URL matches ``index``.
+
+    Environment entries take precedence: Cargo only consults configuration
+    when no environment entry matches.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Matching names, sorted. Empty when no configured name shares the URL.
+    """
+    wanted = _normalized_index(index)
+    environment_names = tuple(
+        sorted(
+            name
+            for name in _environment_index_names(environ)
+            if _normalized_index(environ[registry_name_variable(name)]) == wanted
+        )
+    )
+    if environment_names:
+        return environment_names
+    return tuple(
+        sorted(
+            name
+            for name, url in configuration.registry_indexes.items()
+            if _normalized_index(url) == wanted
+        )
+    )
+
+
+def _environment_index_names(
+    environ: cabc.Mapping[str, str],
+) -> tuple[str, ...]:
+    """Return the lower-cased names defined by ``..._INDEX`` variables."""
+    prefix = "CARGO_REGISTRIES_"
+    suffix = "_INDEX"
+    names: list[str] = []
+    for key in environ:
+        if key.startswith(prefix) and key.endswith(suffix):
+            name = key[len(prefix) : -len(suffix)]
+            if name and name != "CREDENTIAL_PROVIDER":
+                names.append(name.lower())
+    return tuple(names)
+
+
+def _normalized_index(url: str) -> str:
+    """Return ``url`` in a form two spellings of one index can share."""
+    return url.strip().rstrip("/").lower()
 
 
 def provider_identifier(provider: ProviderSpec) -> str:
@@ -141,7 +286,7 @@ def credential_alias_variable(name: str) -> str:
     >>> credential_alias_variable("my-alias")
     'CARGO_CREDENTIAL_ALIAS_MY_ALIAS'
     """
-    return f"CARGO_CREDENTIAL_ALIAS_{_environment_name(name)}"
+    return _registry_scoped_variable("CARGO_CREDENTIAL_ALIAS", name)
 
 
 def resolve_provider_chain(
@@ -188,6 +333,29 @@ def resolve_provider_chain(
     return tuple(
         _resolve_alias(entry, configuration, environ) for entry in reversed(configured)
     )
+
+
+def _registry_variable(name: str, kind: str) -> str:
+    """Return a ``CARGO_REGISTRIES_<NAME>_<KIND>`` variable name.
+
+    Returns
+    -------
+    str
+        The variable name Cargo reads for ``name``.
+    """
+    return _registry_scoped_variable("CARGO_REGISTRIES", name, kind)
+
+
+def _registry_scoped_variable(prefix: str, name: str, kind: str = "") -> str:
+    """Return ``<PREFIX>_<NAME>[_<KIND>]`` with Cargo's spelling of ``name``.
+
+    Returns
+    -------
+    str
+        The variable name, with an empty ``kind`` contributing no suffix.
+    """
+    parts = [prefix, _environment_name(name), kind]
+    return "_".join(part for part in parts if part)
 
 
 def _environment_name(name: str) -> str:
@@ -279,7 +447,9 @@ __all__ = [
     "CRATES_IO_REGISTRY",
     "DEFAULT_REGISTRY",
     "credential_alias_variable",
+    "effective_registry_name",
     "provider_identifier",
+    "registry_name_variable",
     "registry_provider_variable",
     "registry_token_variable",
     "resolve_provider_chain",

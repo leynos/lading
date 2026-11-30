@@ -303,6 +303,24 @@ twice for a change of this shape; the nearest plan
     `check-fmt`, `lint` (Pylint 10.00/10, df12-Pylint 10.00/10, interrogate
     100%, ambrleaks clean, duplication pass), `test` (2282 passed, 29 skipped,
     117 snapshots), `typecheck`, `markdownlint`, and `nixie`.
+- Seventh review follow-up (2026-11-30 13:40Z): CodeRabbit reviewed
+  `997f38c6` and raised three findings, all verified against Cargo 0.86 source
+  and fixed:
+  - `_relative_home_result` now restates configuration evidence as unverified
+    as well as the credentials file, so a relative `CARGO_HOME` never leaves a
+    `FOUND` source in an indeterminate result.
+  - `publish_cargo_providers.effective_registry_name` resolves the registry
+    name Cargo reads credentials under by matching the target's index URL
+    (`registry_name` in `src/context/mod.rs`): environment `_INDEX` entries
+    are searched first, then `registries.<name>.index`, and a tie keeps the
+    publication name because Cargo rejects an ambiguous index. The provider
+    chain and the token walk now share that name.
+  - `test_live_run_rediscovers_the_workspace_after_preflight` returns a
+    distinct graph per discovery and asserts the planning graph by identity.
+  - Each new test was checked to fail without its fix.
+  - Gate round 17: all six gates green (2287 passed, 29 skipped, 117
+    snapshots; Pylint and df12-Pylint 10.00/10; interrogate 100%;
+    duplication pass).
 - [ ] Delivery: push, draft PR, CodeRabbit convergence, merge.
 
 ## Surprises & discoveries

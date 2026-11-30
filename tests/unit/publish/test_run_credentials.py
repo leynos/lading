@@ -327,9 +327,12 @@ def test_live_run_rediscovers_the_workspace_after_preflight(
     loaded: list[object] = []
 
     def _load_fresh(_workspace: object, _root: Path) -> WorkspaceGraph:
-        """Record each discovery and return the fresh graph."""
+        """Return a different graph for each discovery and record the input."""
         loaded.append(_workspace)
-        return fresh_workspace
+        if len(loaded) > 2:
+            message = "more than two discoveries ran"
+            raise AssertionError(message)
+        return gate_workspace if len(loaded) == 1 else fresh_workspace
 
     monkeypatch.setattr(publish, "_ensure_workspace", _load_fresh)
     captured: list[WorkspaceGraph] = []
@@ -362,7 +365,7 @@ def test_live_run_rediscovers_the_workspace_after_preflight(
     assert len(loaded) == 2, (
         "the gate must load the graph, and planning must discover it again"
     )
-    assert captured == [fresh_workspace], (
+    assert captured[0] is fresh_workspace, (
         "planning must use the graph discovered after pre-flight"
     )
     assert gate_workspace is not fresh_workspace, (

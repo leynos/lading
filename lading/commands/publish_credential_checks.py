@@ -35,7 +35,7 @@ Examples
 import collections.abc as cabc
 import dataclasses as dc
 
-from lading.commands import publish_cargo_config
+from lading.commands import publish_cargo_config, publish_cargo_providers
 from lading.commands import publish_credential_model as model
 from lading.commands.publish_cargo_config import CARGO_PLAINTEXT_PROVIDER
 from lading.commands.publish_credential_sources import (
@@ -65,8 +65,13 @@ def check_registry(sources: model.RegistrySources) -> model.RegistryCredentialCh
         The outcome, the winning or indeterminate source kind, and every
         checked source.
     """
-    chain = publish_cargo_config.resolve_provider_chain(
+    # The provider and the token source must be read under the same name,
+    # which Cargo resolves from the target's index URL.
+    credential_name = publish_cargo_providers.effective_registry_name(
         sources.registry, sources.configuration, sources.environ
+    )
+    chain = publish_cargo_config.resolve_provider_chain(
+        credential_name, sources.configuration, sources.environ
     )
     if not chain:
         chain = ((CARGO_PLAINTEXT_PROVIDER,),)
@@ -164,7 +169,9 @@ def _relative_home_result(
         unverified.
     """
     rewritten = [
-        _unverified_check(source) if _depends_on_cargo_home(source) else source
+        _unverified_check(source)
+        if source.kind in _CARGO_HOME_SENSITIVE_KINDS
+        else source
         for source in checked
     ]
     rewritten.append(
@@ -204,11 +211,6 @@ def _first_tokenless_fallback(
         ):
             return provider
     return None
-
-
-def _depends_on_cargo_home(source: model.CredentialSourceCheck) -> bool:
-    """Return whether ``source`` names a file inside the Cargo home."""
-    return source.kind is model.CredentialSourceKind.CREDENTIALS_FILE
 
 
 def _unverified_check(
