@@ -114,7 +114,12 @@ def rewrite_markdown_command_fences(
         return replacement
 
     for language in unique_languages:
-        markdown_text = replace_markdown_fences(markdown_text, language, _apply)
+        markdown_text = replace_markdown_fences(
+            markdown_text,
+            language,
+            _apply,
+            preserve_trailing_blank_lines=True,
+        )
     return markdown_text, changed
 
 

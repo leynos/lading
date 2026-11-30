@@ -54,6 +54,9 @@ versions. TOML fences, dry-run reporting, atomic writes, and the
   named in `command_languages`.
 - Only crates in the bump's updated set are rewrite targets. `bump.exclude`
   must therefore exclude a crate from command rewrites automatically.
+- Existing configurations remain byte-identical: the TOML pass keeps its
+  established reconstruction, including dropping trailing blank lines. The
+  command pass opts into trailing-blank-line preservation.
 - Rewrites edit only the version substring. Quoting, whitespace, comments, line
   continuations, and every other byte of a fence must survive, subject to the
   established fence reconstruction shared with the TOML pass: a changed fence
@@ -78,9 +81,9 @@ versions. TOML fences, dry-run reporting, atomic writes, and the
 The ExecPlan file is excluded from every size count below.
 
 - Files: the original estimate was 10 non-ExecPlan files; the authorized plan
-  actually required 29, as recorded in D8.
+  actually required 30, as recorded in D8.
 - Code: the original estimate was 1,000 net lines of production and test code;
-  the authorized plan actually required about 2,400, as recorded in D8.
+  the authorized plan actually required about 2,500, as recorded in D8.
 - Configuration: more than 10 net lines of configuration would breach the
   estimate.
 - Documentation: the original estimate was 350 net lines of prose excluding
@@ -158,6 +161,9 @@ exists for this area.
 - [x] (2026-11-30 10:15Z) Assessment follow-up: quoted operators stay literal,
   the grouping module split brings the tokenizer under 400 lines, and
   `INV-lossless` is scoped to the established fence reconstruction.
+- [x] (2026-11-30 11:00Z) Compatibility repair: trailing-blank-line
+  preservation is command-pass-only, so the TOML pass remains byte-identical
+  for existing configurations.
 - [ ] Final gates, reassessment, ready transition, and merge.
 
 ## Surprises & discoveries
@@ -255,12 +261,11 @@ exists for this area.
   documentation surfaces, this ExecPlan, a code-health refactor, property
   tests, and repairs for two hosted assessments. The user's task explicitly
   required the whole plan, so the overrun is authorized scope rather than
-  unapproved drift. Revised budgets: 29 non-ExecPlan files, about 2,400 net
+  unapproved drift. Revised budgets: 30 non-ExecPlan files, about 2,500 net
   Python and feature lines, and about 130 net documentation lines excluding
   this ExecPlan. The hosted assessment at head `9e90f75a` counted 27 files and
-  1,976 net lines; the two later review rounds added the argument module, the
-  shell test module, and their tests. Date/Author: 2026-11-30, assessment
-  response.
+  1,976 net lines; the later review rounds added the argument, grouping, and
+  shell test modules. Date/Author: 2026-11-30, assessment response.
 - D9. Decision: preserve the original trailing blank lines when a changed fence
   is reconstructed, count positionals after `--`, and reject versions with a
   redirection after their first digit. Rationale: the first preserves the
@@ -321,6 +326,13 @@ exists for this area.
   under 400 lines while keeping the public `tokenize_shell` and
   `logical_commands` names in the module that owns each. Date/Author:
   2026-11-30, assessment follow-up.
+- D18. Decision: make trailing-blank-line preservation command-pass-only.
+  Rationale: the shared fence reconstruction is used by the TOML pass, and the
+  ExecPlan requires existing configurations to remain byte-identical. Adding a
+  `preserve_trailing_blank_lines` flag (default false) keeps the TOML pass's
+  base behaviour while the command pass opts into lossless blank-line
+  preservation. The TOML regression test now pins the base behaviour.
+  Date/Author: 2026-11-30, assessment compatibility response.
 - D15. Decision: flush a pending continued word at end of input, do not join a
   control or redirection operator to that word, and use the redirection-aware
   value lookup for ordinary value-taking options. Rationale: the last CLI
@@ -438,9 +450,10 @@ selector.
 
 - `INV-lossless`: every byte outside a replaced version span is identical
   before and after a successful edit, including trailing blank lines before the
-  closing fence, subject to the established fence reconstruction shared with
-  the TOML pass (opener line ending for body lines, a closer for an unclosed
-  fence, and line-ending normalization in `PlanBuilder.read`).
+  closing command fence, subject to the established fence reconstruction shared
+  with the TOML pass (opener line ending for body lines, a closer for an
+  unclosed fence, and line-ending normalization in `PlanBuilder.read`). The
+  TOML pass keeps its base behaviour and drops trailing blank lines.
 - `INV-target`: a version is replaced only when its crate is in `targets`.
 - `INV-idempotence`: a second pass with the same target reports
   `changed = false` and returns identical text.

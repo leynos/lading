@@ -515,9 +515,10 @@ lading bump <new_version> [--dry-run] [--diff]
   `lading.commands.bump_command_grouping` groups tokens into logical commands.
   A changed fence is re-rendered by the shared scanner: body lines use the
   opener's line ending, an unclosed fence gains a closer, and
-  `PlanBuilder.read` normalizes line endings before the documentation pass.
-  Full byte preservation across mixed line endings is outside this change; the
-  established reconstruction is shared with the TOML pass.
+  `PlanBuilder.read` normalizes line endings before the documentation pass. The
+  command pass opts into `preserve_trailing_blank_lines`; the TOML pass keeps
+  the base reconstruction, which drops trailing blank lines. Full byte
+  preservation across mixed line endings is outside this change.
 - Recognition grammar: an optional `$` prompt, `cargo`, an optional
   `+toolchain` selector, then `add`, `install`, or `binstall`. Logical commands
   split at the unquoted control operators `&&`, `&`, `||`, `;`, and `|`; a

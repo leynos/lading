@@ -53,20 +53,20 @@ def test_an_unchanged_fence_is_copied_verbatim() -> None:
     [
         pytest.param(
             '```toml\n[dependencies]\nalpha = "0.1.0"\n\n```\n',
-            "\n\n```\n",
+            "\n```\n",
             id="plain",
         ),
         pytest.param(
             '> ```toml\n> [dependencies]\n> alpha = "0.1.0"\n> \n> ```\n',
-            "> \n> ```\n",
+            "> ```\n",
             id="block-quoted",
         ),
     ],
 )
-def test_a_changed_fence_preserves_trailing_blank_lines(
+def test_a_changed_toml_fence_drops_trailing_blank_lines(
     text: str, expected_ending: str, snapshot: SnapshotAssertion
 ) -> None:
-    """A blank line before the closer survives, including inside a block quote."""
+    """The TOML pass keeps the base reconstruction, which drops blank lines."""
     updated, changed = bump_docs_fences.rewrite_markdown_toml_fences(
         text, ("alpha",), "1.2.3"
     )
@@ -74,7 +74,7 @@ def test_a_changed_fence_preserves_trailing_blank_lines(
     assert changed, "the dependency version must be rewritten"
     assert updated == snapshot, "the rewritten fence drifted from its snapshot"
     assert updated.endswith(expected_ending), (
-        "the blank line before the closer must be preserved"
+        "the TOML pass must retain its established fence reconstruction"
     )
 
 
@@ -327,7 +327,6 @@ def test_an_opener_at_eof_gains_a_separator_before_its_body(
     rendered = bump_docs_markdown.render_fence(
         token,
         bump_docs_markdown.source_lines(text),
-        "toml",
         lambda _content: "a = 1\nb = 2",
     )
 
