@@ -16,10 +16,10 @@ from lading.commands.cargo_output_adapter import (
     CargoAlreadyPublishedFailure,
     CargoIndexLookupFailure,
     CargoSubprocessResult,
-    extract_published_registry,
     parse_already_published_failure,
     parse_index_lookup_failure,
 )
+from lading.commands.cargo_registry_output import extract_published_registry
 from lading.commands.publish_errors import PublishError, PublishPreflightError
 from lading.commands.publish_execution import (
     _CargoInvocation,

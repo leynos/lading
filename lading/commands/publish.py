@@ -82,13 +82,13 @@ class PublishOptions:
         Whether to collect compiler-cache statistics for cargo invocations.
     sccache_stats_json : Path | None
         Optional JSON report destination for compiler-cache statistics.
-    summary_json : Path | None
-        Optional JSON report destination for the per-crate outcome summary.
-        A relative path resolves against the workspace root.
     skip_preflight : SkipPreflightDecision | None
         Optional explicit decision, with its provenance, about skipping the
         preflight auxiliary builds and the cargo check/test pair. When
         ``None``, the ``[preflight] skip`` setting decides.
+    summary_json : Path | None
+        Optional JSON report destination for the per-crate outcome summary.
+        A relative path resolves against the workspace root.
     """
 
     allow_dirty: bool = True
@@ -102,8 +102,8 @@ class PublishOptions:
     allow_unpublished_workspace_deps: bool = False
     sccache_stats: bool = False
     sccache_stats_json: Path | None = None
-    summary_json: Path | None = None
     skip_preflight: SkipPreflightDecision | None = None
+    summary_json: Path | None = None
 
 
 def _ensure_configuration(
@@ -287,8 +287,14 @@ class _FinalReport:
 
 def _finalize_publication(report: _FinalReport) -> None:
     """Abort any unfinished phase, then emit the run's outcome report."""
-    if report.ledger is not None and report.error is not None:
-        report.ledger.abort(report.error)
+    try:
+        if report.ledger is not None and report.error is not None:
+            report.ledger.abort(report.error)
+    except Exception:
+        LOGGER.warning(
+            "Could not record publish outcome details; the publish result stands",
+            exc_info=True,
+        )
     _emit_outcome_report(
         PublishOutcomeFinalizer(
             plan=report.plan,

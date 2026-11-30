@@ -8,9 +8,9 @@ from lading.commands.cargo_output_adapter import (
     CargoAlreadyPublishedFailure,
     CargoIndexLookupFailure,
     CargoSubprocessResult,
-    extract_published_registry,
     parse_already_published_failure,
 )
+from lading.commands.cargo_registry_output import extract_published_registry
 
 from .adapter_test_helpers import parse_publish_failure
 from .index_missing_outputs import (
@@ -271,6 +271,16 @@ _REGISTRY_CASES = (
             expected="crates-io",
         ),
         id="same-registry-in-both-streams",
+    ),
+    pytest.param(
+        _RegistryCase(
+            stdout="",
+            stderr=(
+                "\x1b[32m    Published alpha v0.1.0 at registry `crates-io`\x1b[0m"
+            ),
+            expected="crates-io",
+        ),
+        id="ansi-colour",
     ),
 )
 

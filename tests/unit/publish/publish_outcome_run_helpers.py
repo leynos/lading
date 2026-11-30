@@ -88,6 +88,7 @@ class CargoScript(typ.NamedTuple):
     already_published: frozenset[str] = frozenset()
     raise_preflight: frozenset[str] = frozenset()
     interrupt: frozenset[str] = frozenset()
+    interrupt_publish: frozenset[str] = frozenset()
 
 
 def _package_response(crate: str, script: CargoScript) -> tuple[int, str, str]:
@@ -135,7 +136,10 @@ def cargo_runner(
         """Simulate one cargo package or publish invocation."""
         del env, echo_stdout
         crate = "" if cwd is None else cwd.name
-        if crate in script.interrupt:
+        is_interrupted = crate in script.interrupt or (
+            command[1] == "publish" and crate in script.interrupt_publish
+        )
+        if is_interrupted:
             raise KeyboardInterrupt
         if crate in script.raise_preflight:
             message = "cargo could not be spawned"

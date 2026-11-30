@@ -1,6 +1,7 @@
 """Run-level tests for publish outcome reporting on failure and interruption."""
 
 import collections.abc as cabc
+import json
 import logging
 import typing as typ
 from pathlib import Path
@@ -8,13 +9,14 @@ from pathlib import Path
 import pytest
 
 from lading.commands import publish_pipeline, publish_preflight
-from lading.commands.publish_errors import PublishPreflightError
+from lading.commands.publish_errors import PublishError, PublishPreflightError
 from lading.commands.publish_manifest import PublishPreparationError
 from lading.commands.publish_outcome_report import (
     PLAN_UNAVAILABLE_MESSAGE,
     PUBLISH_CRATE_METRIC,
     PublishOutcomeFinalizer,
 )
+from lading.commands.publish_outcomes import PublishLedger
 from lading.utils import metrics
 
 from .conftest import (
@@ -25,11 +27,13 @@ from .conftest import (
     make_workspace,
 )
 from .publish_outcome_run_helpers import (
+    HEADER_LIVE_PARTIAL,
     CargoScript,
     RunOptions,
     assert_counter,
     cargo_runner,
     run_publish,
+    summary_messages,
 )
 
 if typ.TYPE_CHECKING:
@@ -296,3 +300,100 @@ def test_excluded_crates_are_reported_as_skips_not_outcomes(
         )
         == 0
     ), "an excluded crate must not get any outcome series"
+
+
+def test_live_publish_failure_reports_outcome_and_json(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A live publish-phase failure is classified and written to JSON."""
+    caplog.set_level(logging.INFO)
+    report = tmp_path / "summary.json"
+
+    with pytest.raises(PublishError):
+        run_publish(
+            tmp_path,
+            runner=cargo_runner(CargoScript(fail_publish=frozenset({"beta"}))),
+            live=True,
+            options=RunOptions(summary_json=report),
+        )
+
+    assert summary_messages(caplog) == [
+        HEADER_LIVE_PARTIAL,
+        "Published (1): alpha@0.1.0",
+        (
+            "Failed (1): beta@0.1.0 (registry unknown): cargo publish failed "
+            "for crate beta@0.1.0 (registry unknown) with exit code 1: "
+            "publish failed"
+        ),
+        "Not attempted (1): gamma@0.1.0",
+    ], "a publish-phase failure must not be reported as a package failure"
+    assert_counter("alpha", "published")
+    assert_counter("beta", "failed")
+    assert_counter("gamma", "not_attempted")
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert {entry["crate"]: entry["outcome"] for entry in payload["crates"]} == {
+        "alpha": "published",
+        "beta": "failed",
+        "gamma": "not_attempted",
+    }, "the JSON report must record the publish-phase outcomes"
+
+
+def test_live_publish_interrupt_records_interrupted_detail_and_json(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A live publish-phase interruption is reported without a guessed registry."""
+    caplog.set_level(logging.INFO)
+    report = tmp_path / "summary.json"
+
+    with pytest.raises(KeyboardInterrupt):
+        run_publish(
+            tmp_path,
+            runner=cargo_runner(CargoScript(interrupt_publish=frozenset({"beta"}))),
+            live=True,
+            options=RunOptions(summary_json=report),
+        )
+
+    assert any(
+        "Failed (1): beta@0.1.0 (registry unknown): "
+        "interrupted; registry state unknown" in message
+        for message in caplog.messages
+    ), "a publish-phase interruption must use the interrupted detail"
+    assert_counter("alpha", "published")
+    assert_counter("beta", "failed")
+    assert_counter("gamma", "not_attempted")
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    beta = next(entry for entry in payload["crates"] if entry["crate"] == "beta")
+    assert beta["outcome"] == "failed", (
+        "the interrupted crate must be reported as failed"
+    )
+    assert beta["detail"] == "interrupted; registry state unknown", (
+        "the interrupted detail must reach the JSON report"
+    )
+
+
+def test_abort_failure_preserves_the_publish_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failing ledger abort must not mask the original publish error."""
+    caplog.set_level(logging.WARNING)
+
+    def _explode(_self: PublishLedger, _error: BaseException) -> None:
+        """Fail ledger abort the way an unexpected exception would."""
+        message = "abort exploded"
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(PublishLedger, "abort", _explode)
+
+    with pytest.raises(PublishPreflightError, match="cargo package failed"):
+        run_publish(
+            tmp_path,
+            runner=cargo_runner(CargoScript(fail_package=frozenset({"alpha"}))),
+            live=False,
+        )
+
+    assert any(
+        "Could not record publish outcome details" in message
+        for message in caplog.messages
+    ), "a ledger abort failure must be logged and suppressed"

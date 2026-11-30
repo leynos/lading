@@ -76,15 +76,29 @@ def _format_cargo_failure_message(
     )
 
 
+def _warn_crate_failure(
+    context: _IndexMissingVersionFailure,
+    message: str,
+    *details: object,
+) -> None:
+    """Log a per-crate failure warning with its registry label."""
+    context.logger.warning(
+        message,
+        context.failure.subcommand,
+        context.crate_display,
+        registry_label(None),
+        *details,
+    )
+
+
 def _raise_name_extraction_failure(
     context: _IndexMissingVersionFailure,
 ) -> typ.NoReturn:
     """Log and raise when the missing dependency name cannot be extracted."""
-    context.logger.warning(
-        "cargo %s for crate %s matched index-missing-version markers "
+    _warn_crate_failure(
+        context,
+        "cargo %s for crate %s (%s) matched index-missing-version markers "
         "but the dependency name could not be extracted; treating as fatal",
-        context.failure.subcommand,
-        context.crate_display,
     )
     raise context.error_cls(context.failure_message)
 
@@ -107,10 +121,9 @@ def _log_missing_dependency_failure(
     detail: str,
 ) -> None:
     """Emit the shared warning shape for fatal dependency index misses."""
-    context.logger.warning(
-        "cargo %s for crate %s failed due to unindexed dependency %r %s",
-        context.failure.subcommand,
-        context.crate_display,
+    _warn_crate_failure(
+        context,
+        "cargo %s for crate %s (%s) failed due to unindexed dependency %r %s",
         missing_name,
         detail,
     )

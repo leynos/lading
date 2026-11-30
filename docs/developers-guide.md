@@ -2015,6 +2015,13 @@ structured command failures. `CargoIndexLookupFailure` is the value object for
 crates.io index lookup failures, and `parse_index_lookup_failure()` is the
 primary owner of cargo's marker-based index-miss detection.
 
+`cargo_registry_output.py` is the display-only counterpart. Its
+`extract_published_registry()` reads Cargo's own `Published … at registry …` or
+`Uploaded … to registry …` status line for the current crate and version,
+strips forced-colour ANSI escapes, and returns a registry only when the
+evidence is unambiguous. A missing, mismatched, or conflicting line returns
+`None`; publication behaviour never depends on the result.
+
 `publish_index_check.py` owns crates.io index-lookup downgrade decisions after
 output has crossed that adapter boundary. It receives `CargoIndexLookupFailure`
 instances, applies crate-name canonicalization, and decides whether an index
@@ -2418,7 +2425,7 @@ planned crate, and optionally writes the `--summary-json` report. It guards
 against repeated finalization and suppresses its own failures so reporting
 cannot mask the publish result.
 
-`cargo_output_adapter.extract_published_registry` reads Cargo's
+`cargo_registry_output.extract_published_registry` reads Cargo's
 `Published … at registry …` or `Uploaded … to registry …` status line and
 returns a registry only when the line names the current crate and version
 exactly once. The value is display-only: lading never passes `--registry`, and

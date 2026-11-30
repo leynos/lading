@@ -5,10 +5,8 @@ import re
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from lading.commands.cargo_output_adapter import (
-    CargoSubprocessResult,
-    extract_published_registry,
-)
+from lading.commands.cargo_output_adapter import CargoSubprocessResult
+from lading.commands.cargo_registry_output import extract_published_registry
 
 from .adapter_test_helpers import parse_publish_failure
 
