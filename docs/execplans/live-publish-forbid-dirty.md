@@ -294,8 +294,8 @@ Evidence:
 
 - `make check-fmt`, `make lint`, `make test`, `make typecheck`,
   `make spelling`, `make markdownlint`, and `make nixie` passed sequentially on
-  the candidate. The test gate reported 2210 passed, 29 skipped, and 117
-  snapshots passed.
+  the candidate replayed onto `main` at `27c98b55`. The test gate reported 2468
+  passed, 30 skipped, and 125 snapshots passed.
 - The duplication gate reported the new module's import preamble as a family
   with `lockfile.py`. It is recorded with a reasoned exception because the
   matched region is the mandated stdlib import block, not shared logic.
