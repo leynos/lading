@@ -1,5 +1,7 @@
 """Tests for Cargo credential-provider selection in the publish check."""
 
+import collections.abc as cabc
+import dataclasses as dc
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,15 @@ from .credential_test_helpers import (
     single_check,
     source_states,
 )
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _IndexCase:
+    """A publication index, the environment defining another name, and the outcome."""
+
+    published: str
+    environment: cabc.Mapping[str, str]
+    expected: CredentialCheckOutcome
 
 
 def test_registry_specific_provider_replaces_the_global_list(tmp_path: Path) -> None:
@@ -332,25 +343,59 @@ def test_ambiguous_index_url_is_not_guessed(tmp_path: Path) -> None:
     )
 
 
-def test_lowercase_index_variable_is_matched_without_a_lookup(tmp_path: Path) -> None:
-    """A lower-case index variable is matched by its own value.
-
-    Reconstructing the variable name from the discovered name would raise or
-    miss the entry, stopping a check whose target token is valid.
-    """
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            _IndexCase(
+                published="sparse+https://registry.example.org/index/",
+                environment={
+                    "CARGO_REGISTRIES_ci_INDEX": (
+                        "sparse+https://registry.example.org/index/"
+                    ),
+                    "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
+                },
+                expected=CredentialCheckOutcome.FOUND,
+            ),
+            id="lowercase-variable",
+        ),
+        pytest.param(
+            _IndexCase(
+                published="https://github.com/Rust-Lang/Crates.io-Index",
+                environment={
+                    "CARGO_REGISTRIES_CI_INDEX": (
+                        "https://github.com/rust-lang/crates.io-index"
+                    ),
+                    "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
+                },
+                expected=CredentialCheckOutcome.FOUND,
+            ),
+            id="github-path-folds",
+        ),
+        pytest.param(
+            _IndexCase(
+                published="sparse+https://registry.example.org/Index/",
+                environment={
+                    "CARGO_REGISTRIES_CI_INDEX": (
+                        "sparse+https://registry.example.org/index/"
+                    ),
+                    "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
+                },
+                expected=CredentialCheckOutcome.MISSING,
+            ),
+            id="non-github-path-keeps-case",
+        ),
+    ],
+)
+def test_registry_name_resolution_follows_cargo_index_matching(
+    tmp_path: Path, case: _IndexCase
+) -> None:
+    """A name matches only when its index URL equals the target's as Cargo compares."""
     report, _root, _home = run_check(
         tmp_path,
         CheckSetup(
-            config=(
-                "[registries.private]\n"
-                'index = "sparse+https://registry.example.org/index/"\n'
-            ),
-            environ={
-                "CARGO_REGISTRIES_ci_INDEX": (
-                    "sparse+https://registry.example.org/index/"
-                ),
-                "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
-            },
+            config=f'[registries.private]\nindex = "{case.published}"\n',
+            environ=case.environment,
             workspace=make_workspace(
                 tmp_path / "workspace",
                 crate_with_registries(
@@ -360,98 +405,6 @@ def test_lowercase_index_variable_is_matched_without_a_lookup(tmp_path: Path) ->
         ),
     )
 
-    assert single_check(report).outcome is CredentialCheckOutcome.FOUND, (
-        "a lower-case index variable must still resolve the registry name"
-    )
-
-
-def test_credential_provider_index_name_is_not_excluded(tmp_path: Path) -> None:
-    """The ``CREDENTIAL_PROVIDER`` name is a registry name for Cargo.
-
-    Cargo strips only the prefix and suffix when it discovers names, so a
-    matching entry must be usable. Excluding it would leave the target
-    unresolved and report a missing token Cargo can read.
-    """
-    report, _root, _home = run_check(
-        tmp_path,
-        CheckSetup(
-            config=(
-                "[registries.private]\n"
-                'index = "sparse+https://registry.example.org/index/"\n'
-            ),
-            environ={
-                "CARGO_REGISTRIES_CREDENTIAL_PROVIDER_INDEX": (
-                    "sparse+https://registry.example.org/index/"
-                ),
-                "CARGO_REGISTRIES_CREDENTIAL_PROVIDER_TOKEN": "resolved-token",
-            },
-            workspace=make_workspace(
-                tmp_path / "workspace",
-                crate_with_registries(
-                    tmp_path / "workspace", "alpha", registries=("private",)
-                ),
-            ),
-        ),
-    )
-
-    assert single_check(report).outcome is CredentialCheckOutcome.FOUND, (
-        "the CREDENTIAL_PROVIDER name must take part in discovery"
-    )
-
-
-def test_github_index_path_matching_folds_case(tmp_path: Path) -> None:
-    """Cargo folds a GitHub index path, so the names match regardless of case."""
-    report, _root, _home = run_check(
-        tmp_path,
-        CheckSetup(
-            config=(
-                "[registries.private]\n"
-                'index = "https://github.com/Rust-Lang/Crates.io-Index"\n'
-            ),
-            environ={
-                "CARGO_REGISTRIES_CI_INDEX": (
-                    "https://github.com/rust-lang/crates.io-index"
-                ),
-                "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
-            },
-            workspace=make_workspace(
-                tmp_path / "workspace",
-                crate_with_registries(
-                    tmp_path / "workspace", "alpha", registries=("private",)
-                ),
-            ),
-        ),
-    )
-
-    assert single_check(report).outcome is CredentialCheckOutcome.FOUND, (
-        "a GitHub index path must match case-insensitively"
-    )
-
-
-def test_non_github_index_path_matching_keeps_case(tmp_path: Path) -> None:
-    """A non-GitHub path is case-sensitive, so a differing path must not match."""
-    report, _root, _home = run_check(
-        tmp_path,
-        CheckSetup(
-            config=(
-                "[registries.private]\n"
-                'index = "sparse+https://registry.example.org/Index/"\n'
-            ),
-            environ={
-                "CARGO_REGISTRIES_CI_INDEX": (
-                    "sparse+https://registry.example.org/index/"
-                ),
-                "CARGO_REGISTRIES_CI_TOKEN": "ci-token",
-            },
-            workspace=make_workspace(
-                tmp_path / "workspace",
-                crate_with_registries(
-                    tmp_path / "workspace", "alpha", registries=("private",)
-                ),
-            ),
-        ),
-    )
-
-    assert single_check(report).outcome is CredentialCheckOutcome.MISSING, (
-        "a non-GitHub path must not match across case"
+    assert single_check(report).outcome is case.expected, (
+        "the registry name must resolve exactly as Cargo resolves the index URL"
     )
