@@ -167,7 +167,10 @@ exists for this area.
 - [x] (2026-11-30 11:20Z) Interface decision: accept the removal of the unused
   `language` parameter from the exported `render_fence` helper; D19 records the
   pre-1.0 scope, the lack of external callers, and the updated in-repo caller.
-- [ ] Final gates, reassessment, ready transition, and merge.
+- [x] (2026-11-30 11:30Z) Final gates and reassessment: the six gates pass at
+  code head `32a643a8`, hosted CI and CodeScene are green, and both hosted
+  assessments report no remaining in-scope correctness defect.
+- [ ] Ready transition and merge.
 
 ## Surprises & discoveries
 
