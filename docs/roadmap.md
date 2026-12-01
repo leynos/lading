@@ -165,8 +165,8 @@ handling workspace READMEs.
 
   - **Outcome:** `[bump.documentation].exclude` subtracts globbed files from
     the documentation pass after inclusion, and a
-    `<!-- lading: no-bump -->` comment before a TOML fence keeps that fence's source text
-    out of the rewrite.
+    `<!-- lading: no-bump -->` comment before a TOML fence keeps that fence's
+    source text out of the rewrite.
   - **Completion Criteria:** CLI scenarios prove that an excluded migration
     guide is left alone while selected documents are rewritten, and that a
     protected fence survives beside a rewritten fence in both live and dry-run

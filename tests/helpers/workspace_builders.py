@@ -216,4 +216,3 @@ def _create_beta_crate_with_dependencies(
             ),
         ),
     )
-# weave: run 'weave explain tests/helpers/workspace_builders.py' for per-hunk detail, 'weave check' to verify your resolution

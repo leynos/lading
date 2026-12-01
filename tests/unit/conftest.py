@@ -442,5 +442,3 @@ def prepare_workspace_fixtures(
 ) -> PrepareWorkspaceFixtures:
     """Pre-assemble fixtures for prepare-workspace integration tests."""
     return publish_fixtures
-# weave: run 'weave explain tests/unit/conftest.py' for per-hunk detail, 'weave check' to verify your resolution
-# weave: run 'weave explain tests/unit/conftest.py' for per-hunk detail, 'weave check' to verify your resolution

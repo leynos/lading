@@ -593,9 +593,9 @@ lading bump <new_version> [--dry-run] [--diff]
   documentation pass, and the dry-run diff discloses a CRLF or CR
   normalization, so a protected fence keeps its source text apart from that
   normalization. The reconstruction of unprotected fences and the U+2028
-  line-index caveat are unchanged. Protection
-  applies only to the documentation pass: workspace README adoption still
-  copies the README, including any protected fence in its original form.
+  line-index caveat are unchanged. Protection applies only to the documentation
+  pass: workspace README adoption still copies the README, including any
+  protected fence in its original form.
 - Shapes the documentation traversal cannot reach are skipped silently, in
   keeping with the manifest pass: a `target` value given as an inline table or
   a scalar, a selector whose value is an inline table, a dependency table below

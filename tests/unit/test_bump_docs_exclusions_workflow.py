@@ -153,6 +153,6 @@ def test_protected_fence_survives_crlf_normalization(tmp_path: Path) -> None:
         "the documentation pass normalizes the CRLF source to LF"
     )
     assert "\r" not in updated, "no carriage return may survive the rewrite"
-    assert (
-        f'{_MARKER}\n```toml\n[dependencies]\nalpha = "0.1.0"\n```' in updated
-    ), "the protected fence content must survive the normalization"
+    assert f'{_MARKER}\n```toml\n[dependencies]\nalpha = "0.1.0"\n```' in updated, (
+        "the protected fence content must survive the normalization"
+    )

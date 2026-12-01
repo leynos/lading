@@ -218,8 +218,3 @@ def _excluded_parts(
         )
         excluded.update(match.parts for match in matches)
     return frozenset(excluded)
-
-
-
-
-# weave: run 'weave explain lading/commands/bump_docs.py' for per-hunk detail, 'weave check' to verify your resolution

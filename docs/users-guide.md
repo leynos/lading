@@ -711,14 +711,14 @@ or a list or block-quote boundary breaks the association. Put
 to the fence, so the fence keeps its documentation marker. The marker is
 case-sensitive and tolerates whitespace inside the comment.
 
-A protected TOML fence keeps its marker, indentation, closing fence, and
-final newline. Like any documentation rewrite, the file is written with LF
-line endings when the original used CRLF, and the dry-run diff discloses that
+A protected TOML fence keeps its marker, indentation, closing fence, and final
+newline. Like any documentation rewrite, the file is written with LF line
+endings when the original used CRLF, and the dry-run diff discloses that
 change. A file whose only fences are protected is not written and does not
-appear in the bump summary. Both controls affect documentation
-rewriting only. Workspace README adoption still copies the workspace
-`README.md` to every crate that sets `readme.workspace = true`, and a protected
-fence in that README is copied in its original form.
+appear in the bump summary. Both controls affect documentation rewriting only.
+Workspace README adoption still copies the workspace `README.md` to every crate
+that sets `readme.workspace = true`, and a protected fence in that README is
+copied in its original form.
 
 `exclude` and the marker were introduced in lading 0.5.0. Earlier releases
 reject `exclude` as an unknown `bump.documentation` key, so a workspace that

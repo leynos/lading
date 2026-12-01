@@ -248,4 +248,3 @@ def minimal_config(write_config: cabc.Callable[[str], Path]) -> Path:
         strip_patches = "all"
         """
     )
-# weave: run 'weave explain tests/conftest.py' for per-hunk detail, 'weave check' to verify your resolution

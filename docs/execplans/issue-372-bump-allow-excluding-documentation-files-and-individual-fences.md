@@ -47,7 +47,7 @@ ortho_config = "0.9.0"
 ```
 ````
 
-keeps that one TOML fence byte-for-byte unchanged. Existing configurations need
+keeps that one TOML fence's source text unchanged. Existing configurations need
 no change: `exclude` defaults to `[]`, and a document without a marker is
 processed exactly as before.
 
@@ -178,10 +178,13 @@ order does not change the reported summary.
   and contents index; run the documentation gates.
 - [x] EP-M5: Run the complete commit gates and request CodeRabbit review. All
   six gates and hosted CI passed. The ExecPlan completeness assessment then
-  required CRLF byte preservation, a stronger property test, and a file-size
-  response; commit `364ea431` repairs those findings and all gates pass again.
-  The original-issue assessment repeated the property and size findings, which
-  the same commit repairs, and asked for the narrower marker contract to be
+  required stronger protected-fence coverage, a stronger property test, and a
+  file-size response; commit `364ea431` repairs those findings and all gates
+  pass again. Its CRLF-preservation requirement was later reconciled with
+  main's ADR-014 LF-normalization policy during the rebase: a protected fence
+  keeps its source text apart from that disclosed normalization. The
+  original-issue assessment repeated the property and size findings, which the
+  same commit repairs, and asked for the narrower marker contract to be
   explicitly accepted, which is recorded above.
 - [x] EP-M6: Publish the candidate. The branch is pushed and draft pull
   request #433 is open with hosted CI and CodeScene green. Merging after
@@ -210,11 +213,11 @@ order does not change the reported summary.
 - (2026-11-30) `tests/unit/test_bump_documentation_updates.py` is already 468
   lines on `main`, so the combined `bump.run` scenario went into a new module
   rather than growing an oversized file.
-- (2026-11-30) The completeness assessment found that `PlanBuilder.read` used
-  universal-newline translation, so a CRLF document with one changed fence was
-  rewritten all-LF and a protected fence lost its original bytes. The read path
-  now decodes bytes directly, and a live `bump.run` test compares the complete
-  CRLF output.
+- (2026-12-01) Main's #373 introduced LF normalization before the documentation
+  rewrite and ADR-014 discloses it. The rebase aligned protected-fence
+  preservation with that accepted policy: a protected fence keeps its source
+  text, marker, indentation, and closer, while the file's line endings
+  normalize to LF. A live CRLF test pins that boundary.
 - (2026-11-30) The same assessment found the property test allowed zero
   protected fences and checked only slice membership. It now generates at least
   one protected fence, asserts the complete expected document, and a separate
@@ -262,10 +265,10 @@ order does not change the reported summary.
 - Keep the `exclude` and marker controls in the documentation stage only.
   README adoption is unchanged, as recorded in the users' guide and design
   notes.
-- Preserve newline bytes on the plan read path. `PlanBuilder.read` decodes
-  bytes instead of using universal-newline text mode, because the byte-level
-  protection contract cannot hold if the documentation pass sees LF text for a
-  CRLF source. Manifests read through `render_manifest`, not this path.
+- Keep main's line-ending policy unchanged: the documentation pass normalizes
+  source to LF before rewriting, and the dry-run diff discloses a CRLF or CR
+  normalization. A protected fence is copied from that normalized source rather
+  than re-rendered, so its text, marker, indentation, and closer stay unchanged.
 - Move the documentation configuration tests to
   `tests/unit/test_documentation_config.py` and extract the lockfile test
   double to `tests/helpers/lockfile_stub.py`. This meets the assessment's
@@ -325,18 +328,19 @@ The change introduces two invariants and one rendering contract.
    remains.
 
 2. Protection invariant: for any Markdown text, a TOML fence preceded by a
-   same-level run of HTML comment blocks containing the marker is copied
-   byte-for-byte, and the snippet callback is never invoked for it. Verified
-   with complete-output pytest examples and a Hypothesis property test that
-   generates mixed documents and asserts every protected source slice appears
-   unchanged. Non-vacuity: the generated documents always contain at least one
-   unprotected fence whose version differs from the target, so the change flag
-   is exercised, and each example asserts an explicit expected output rather
-   than only the absence of a marker.
+   same-level run of HTML comment blocks containing the marker is copied from
+   the source text after the pass's LF normalization, and the snippet callback
+   is never invoked for it. Verified with complete-output pytest examples and a
+   Hypothesis property test that generates mixed documents and asserts every
+   protected source slice appears unchanged. Non-vacuity: the generated
+   documents always contain at least one unprotected fence whose version
+   differs from the target, so the change flag is exercised, and each example
+   asserts an explicit expected output rather than only the absence of a marker.
 
 3. Rendering contract: unprotected fences keep their existing reconstruction,
-   CRLF handling, indentation, and closing-marker behaviour. Verified by
-   running the existing `tests/unit/test_bump_docs_fences.py` suite unchanged.
+   line-ending normalization, indentation, and closing-marker behaviour.
+   Verified by running the existing `tests/unit/test_bump_docs_fences.py` suite
+   unchanged.
 
 4. CLI contract: `lading bump` updates selected documentation, leaves excluded
    and protected content alone, lists only changed files, and writes nothing in

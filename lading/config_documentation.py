@@ -94,7 +94,5 @@ class DocumentationConfig:
                 mapping.get("command_languages"),
                 "bump.documentation.command_languages",
             ),
-            exclude=_string_tuple(
-                mapping.get("exclude"), "bump.documentation.exclude"
-            ),
+            exclude=_string_tuple(mapping.get("exclude"), "bump.documentation.exclude"),
         )
