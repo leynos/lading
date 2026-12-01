@@ -953,7 +953,7 @@ sequenceDiagram
         publish_staging-->>publish.py: PublishPreparation
         publish.py->>publish_pipeline: _dispatch_publication(plan, preparation)
         publish_pipeline->>publish_execution: _run_timed_cargo(cargo package/publish, ...)
-        publish_execution-->>publish_pipeline: (rc, stdout, stderr)
+        publish_execution-->>publish_pipeline: _TimedCargoResult (exit code, streams, elapsed seconds)
         publish_pipeline-->>publish.py: Success
         publish.py-->>Caller: Success
     end
@@ -1473,10 +1473,11 @@ directory is carried as `PWD` for the passthrough execution. Behavioural tests
 therefore continue to function without a Rust toolchain.
 
 The integration pattern separates catalogue-based command construction from the
-actual execution backend. Selection happens in `lading/cli.py`, where
-`_select_runner()` returns `cmd_mox_runner` when `LADING_USE_CMD_MOX_STUB` is
-set and `subprocess_runner` otherwise, so the execution layer routes commands
-through cmd-mox IPC rather than spawning real processes:
+actual execution backend. The CLI calls `lading.cli_runner._select_runner()`.
+When `LADING_USE_CMD_MOX_STUB` is enabled, it selects `cmd_mox_runner` and
+routes commands through cmd-mox IPC. Otherwise, it selects the redacting runner
+when checked publication supplies a scope, or `subprocess_runner` for an
+ordinary invocation.
 
 ```python
 from cuprum import (
@@ -1525,9 +1526,10 @@ This block is a sketch of the intended 5.2 end state rather than today's code.
 It takes a `catalogue` argument rather than reaching for `LADING_CATALOGUE`,
 because a registered exact path is not in the shared catalogue and nesting
 cannot add it (§7.6.3). `lading.cli_runner._select_runner` returns a
-`CommandRunner`. `lading.commands.publish_execution.invoke` adapts the ordinary
-subprocess runner, and `redacting_invoke` adapts the checked runner. Both
-accept an argument vector. The released boundary is
+`CommandRunner`. `lading.commands.publish_execution.invoke` takes an argument
+vector and executes it through the ordinary subprocess runner.
+`redacting_invoke` takes a secret scope and returns a runner for checked
+publication. The released subprocess boundary is
 `lading/runtime/subprocess_runner.py`, as §7.2 and §7.5 record, and only the
 release uploader runs through cuprum today.
 
