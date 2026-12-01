@@ -10,19 +10,16 @@ import dataclasses as dc
 import logging
 import typing as typ
 
-from lading.commands.cargo_output_adapter import CargoSubprocessResult
+from lading.commands import cargo_output_adapter, publish_metrics
 from lading.commands.publish_failure_message import format_cargo_failure_detail
+from lading.commands.publish_metrics import (
+    INDEX_LOOKUP_DOWNGRADE_METRIC as INDEX_LOOKUP_DOWNGRADE_METRIC,
+)
 from lading.commands.publish_outcomes import registry_label
-from lading.utils import metrics
 
 if typ.TYPE_CHECKING:
-    from lading.commands.cargo_output_adapter import CargoIndexLookupFailure
     from lading.commands.publish_plan import PublishPlan
     from lading.utils.exception_redaction import Redact
-
-# Counter incremented each time an index-lookup failure is downgraded to a
-# warning because the missing dependency is in the publish plan (issue #68).
-INDEX_LOOKUP_DOWNGRADE_METRIC = "publish.index_lookup_downgrade"
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -30,7 +27,7 @@ class _IndexMissingVersionFailure:
     """Shared context for reporting a fatal index-lookup failure."""
 
     error_cls: type[Exception]
-    failure: CargoIndexLookupFailure
+    failure: cargo_output_adapter.CargoIndexLookupFailure
     failure_message: str
     logger: logging.Logger
     crate_display: str
@@ -43,6 +40,7 @@ class _IndexMissingVersionHandling:
     plan: PublishPlan
     allow_unpublished_workspace_deps: bool
     redact: Redact
+    measurements: publish_metrics.PublishMetrics
     logger: logging.Logger
     crate_display: str | None = None
 
@@ -265,7 +263,7 @@ def _validate_dependency_placement(
 
 def _emit_downgrade_success(
     handling: _IndexMissingVersionHandling,
-    failure: CargoIndexLookupFailure,
+    failure: cargo_output_adapter.CargoIndexLookupFailure,
     *,
     missing_name: str,
     placement: _DependencyPlacement,
@@ -277,11 +275,8 @@ def _emit_downgrade_success(
     ``placement`` is the :class:`_DependencyPlacement` resolved by
     ``_validate_dependency_placement``.
     """
-    metrics.increment_counter(
-        INDEX_LOOKUP_DOWNGRADE_METRIC,
-        subcommand=failure.subcommand,
-        missing_crate=handling.redact(missing_name),
-    )
+    measurements: publish_metrics.PublishMetrics = handling.measurements
+    measurements.count_index_downgrade(failure.subcommand, missing_name)
     crate_display = handling.crate_display or failure.crate_name
     handling.logger.warning(
         "cargo %s for crate %s could not resolve sibling dependency %s "
@@ -310,7 +305,7 @@ def _emit_downgrade_success(
 
 
 def _handle_index_missing_version(
-    failure: CargoIndexLookupFailure,
+    failure: cargo_output_adapter.CargoIndexLookupFailure,
     *,
     handling: _IndexMissingVersionHandling,
     error_cls: type[Exception],
@@ -325,7 +320,9 @@ def _handle_index_missing_version(
     failure_message = format_cargo_failure_detail(
         failure.subcommand,
         crate_display,
-        CargoSubprocessResult(failure.exit_code, failure.stdout, failure.stderr),
+        cargo_output_adapter.CargoSubprocessResult(
+            failure.exit_code, failure.stdout, failure.stderr
+        ),
         redact=handling.redact,
     )
     context = _IndexMissingVersionFailure(
@@ -346,7 +343,7 @@ def _handle_index_missing_version(
 
 
 def _downgrade_or_raise(
-    failure: CargoIndexLookupFailure,
+    failure: cargo_output_adapter.CargoIndexLookupFailure,
     *,
     context: _IndexMissingVersionFailure,
     handling: _IndexMissingVersionHandling,

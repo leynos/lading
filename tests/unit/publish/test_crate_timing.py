@@ -15,6 +15,7 @@ import pytest
 
 from lading.commands import publish_execution, publish_pipeline, publish_result
 from lading.commands.publish_errors import PublishError, PublishPreflightError
+from lading.commands.publish_metrics import PublishMetrics
 from lading.commands.publish_outcomes import crate_label
 from lading.utils import metrics
 
@@ -300,7 +301,9 @@ def test_duration_label_uses_the_checked_display_redactor(tmp_path: Path) -> Non
         invocation,
         runner=CallTrackingRunner(),
         clock=_fixed_clock(10.0, 12.5),
-        redact=lambda text: text.replace("example-crate", "<redacted>"),
+        sink=PublishMetrics(
+            redact=lambda text: text.replace("example-crate", "<redacted>")
+        ),
     )
 
     assert metrics.duration_stats(

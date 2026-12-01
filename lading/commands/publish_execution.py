@@ -20,24 +20,21 @@ import time
 import typing as typ
 from pathlib import Path
 
+from lading.commands import publish_metrics
 from lading.commands.publish_errors import PublishPreflightError
+from lading.commands.publish_metrics import (
+    CARGO_DURATION_METRIC as CARGO_DURATION_METRIC,
+)
 from lading.runtime import CommandSpawnError
 from lading.runtime.redacting_runner import redacting_runner
 from lading.runtime.subprocess_runner import (
     subprocess_runner as _default_subprocess_runner,
 )
-from lading.utils import metrics
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
     from lading.runtime.redacting_runner import CargoCredentialHomes
     from lading.utils.secret_scope import SecretScope
-
-# Duration of each per-crate cargo invocation, labelled by ``subcommand``
-# (``package`` or ``publish``) and ``crate``. One observation per invocation,
-# so the exit summary carries one bounded record per crate and phase and a
-# slow verify build can be attributed to its crate (issue #251).
-CARGO_DURATION_METRIC = "publish.cargo.duration"
 
 
 def _publish_error(message: str) -> PublishPreflightError:
@@ -131,7 +128,7 @@ def _run_timed_cargo(
     *,
     runner: CommandRunner,
     clock: cabc.Callable[[], float] = time.perf_counter,
-    redact: cabc.Callable[[str], str] = str,
+    sink: publish_metrics.PublishMetrics = publish_metrics.IMMEDIATE_PUBLISH_METRICS,
 ) -> _TimedCargoResult:
     """Run ``invocation`` and time it.
 
@@ -151,12 +148,7 @@ def _run_timed_cargo(
         )
     finally:
         elapsed = clock() - started_at
-        metrics.observe_duration(
-            CARGO_DURATION_METRIC,
-            elapsed,
-            subcommand=invocation.subcommand,
-            crate=redact(invocation.crate_name),
-        )
+        sink.observe_cargo(invocation.subcommand, invocation.crate_name, elapsed)
     return _TimedCargoResult(exit_code, stdout, stderr, elapsed)
 
 

@@ -1,21 +1,31 @@
 """Configuration supplied by callers of the publish command."""
 
+import collections.abc as cabc
 import dataclasses as dc
+import time
 import typing as typ
 
+from lading.commands import publish_metrics
 from lading.commands.publish_errors import ExpectedDigestsError, PublishPreflightError
 
 if typ.TYPE_CHECKING:
     import logging
     from pathlib import Path
 
+    from lading.commands import (
+        publish_archive_check,
+        publish_outcomes,
+        publish_plan,
+        publish_sccache,
+        publish_staging_types,
+    )
     from lading.commands.publish_digest_config import CargoEnvironment
     from lading.commands.publish_registry import PublishedDigestFetcher
     from lading.commands.publish_skip import SkipPreflightDecision
     from lading.config import LadingConfig
     from lading.runtime import CommandRunner
     from lading.utils.secret_scope import SecretScope
-    from lading.workspace import WorkspaceGraph
+    from lading.workspace import WorkspaceCrate, WorkspaceGraph
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -121,3 +131,63 @@ def validate_publication_options(
         logger.info(
             "Allowing unpublished workspace dependencies during dry-run publish"
         )
+
+
+@dc.dataclass(frozen=True, slots=True)
+class PublishExecutionOptions:
+    """Runtime flags that affect cargo package/publish invocations.
+
+    Attributes
+    ----------
+    environ : cabc.Mapping[str, str] | None
+        Environment the ``cargo publish`` subprocess inherits, used to explain
+        the effective ``CARGO_HOME`` in a missing-token hint. :data:`None`
+        captures the process environment at the point the hint is built.
+    """
+
+    live: bool
+    allow_dirty: bool
+    allow_unpublished_workspace_deps: bool = False
+    sccache_stats: bool = False
+    sccache_stats_json: Path | None = None
+    environ: cabc.Mapping[str, str] | None = dc.field(default=None, repr=False)
+    locked: bool = False
+    verifier: publish_archive_check.ArchiveVerifier | None = None
+    redact: cabc.Callable[[str], str] = str
+    measurements: publish_metrics.PublishMetrics | None = None
+
+    @property
+    def metric_sink(self) -> publish_metrics.PublishMetrics:
+        """The run's metric sink, or an immediate one for direct callers."""
+        return self.measurements or publish_metrics.PublishMetrics(redact=self.redact)
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _DispatchRequest:
+    """Inputs for one publication dispatch.
+
+    Bundling them keeps the dispatcher's signature small and lets the
+    run-owned outcome ledger travel with the execution handles it belongs to.
+    """
+
+    plan: publish_plan.PublishPlan
+    preparation: publish_staging_types.PublishPreparation
+    options: PublishExecutionOptions
+    runner: CommandRunner
+    ledger: publish_outcomes.PublishLedger | None = None
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _PublicationPipelineState:
+    """Shared immutable state for cargo package and publish invocations."""
+
+    plan: publish_plan.PublishPlan
+    preparation: publish_staging_types.PublishPreparation
+    options: PublishExecutionOptions
+    clock: cabc.Callable[[], float] = time.perf_counter
+    sccache: publish_sccache.SccacheSession | None = None
+    ledger: publish_outcomes.PublishLedger | None = None
+
+    def position(self, crate: WorkspaceCrate) -> str:
+        """Return the crate's ``n/total`` position in publish order."""
+        return f"{self.plan.publishable.index(crate) + 1}/{len(self.plan.publishable)}"

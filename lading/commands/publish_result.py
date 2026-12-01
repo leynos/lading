@@ -7,7 +7,6 @@ registry evidence from a live success, and raises the existing publish errors
 for fatal failures.
 """
 
-import collections.abc as cabc
 import dataclasses as dc
 import logging
 import os
@@ -28,6 +27,9 @@ from lading.commands.publish_index_check import (
     _handle_index_missing_version as _raw_handle_index_missing_version,
 )
 from lading.commands.publish_index_check import _IndexMissingVersionHandling
+from lading.commands.publish_options import (
+    PublishExecutionOptions as PublishExecutionOptions,
+)
 from lading.commands.publish_outcomes import (
     PhaseResult,
     crate_label,
@@ -37,35 +39,11 @@ from lading.commands.publish_outcomes import (
 if typ.TYPE_CHECKING:  # pragma: no cover - typing helper
     from pathlib import Path
 
-    from lading.commands.publish_archive_check import ArchiveVerifier
     from lading.commands.publish_execution import _TimedCargoResult
     from lading.commands.publish_plan import PublishPlan
     from lading.workspace import WorkspaceCrate
 
 LOGGER = logging.getLogger(__name__)
-
-
-@dc.dataclass(frozen=True, slots=True)
-class PublishExecutionOptions:
-    """Runtime flags that affect cargo package/publish invocations.
-
-    Attributes
-    ----------
-    environ : cabc.Mapping[str, str] | None
-        Environment the ``cargo publish`` subprocess inherits, used to explain
-        the effective ``CARGO_HOME`` in a missing-token hint. :data:`None`
-        captures the process environment at the point the hint is built.
-    """
-
-    live: bool
-    allow_dirty: bool
-    allow_unpublished_workspace_deps: bool = False
-    sccache_stats: bool = False
-    sccache_stats_json: Path | None = None
-    environ: cabc.Mapping[str, str] | None = dc.field(default=None, repr=False)
-    locked: bool = False
-    verifier: ArchiveVerifier | None = None
-    redact: cabc.Callable[[str], str] = str
 
 
 class PhaseCompletion(typ.NamedTuple):
@@ -104,6 +82,7 @@ def handle_index_missing_version(
             plan=plan,
             allow_unpublished_workspace_deps=options.allow_unpublished_workspace_deps,
             redact=options.redact,
+            measurements=options.metric_sink,
             logger=LOGGER,
             crate_display=crate_display,
         ),

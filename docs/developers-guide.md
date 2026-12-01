@@ -2283,6 +2283,11 @@ deliberately narrow and everything it needs is injected:
   `publish.archive_check` counter.
 - Rendering for the publish summary is presentation:
   `publish_digest_report.archive_summary`.
+- `publish_metrics` holds Cargo duration and dependency downgrade labels in a
+  checked run until dispatch and staging cleanup finish. It then masks them
+  using the final secret set before recording them in the shared metrics
+  registry. A later command can discover a value that matches an earlier
+  observation's crate label. Ordinary runs record these metrics immediately.
 
 `publish_execution` selects runners for Cargo invocations and workspace
 discovery. `publish_digest_run` loads expectations, validates the plan before

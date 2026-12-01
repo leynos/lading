@@ -22,6 +22,7 @@ from lading.commands import (
 )
 from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_manifest import _apply_strip_patch_strategy
+from lading.commands.publish_metrics import collect_publish_metrics
 from lading.commands.publish_options import PublishOptions as PublishOptions
 from lading.commands.publish_options import validate_publication_options
 from lading.commands.publish_outcome_finalizer import PublishOutcomeFinalizer
@@ -40,6 +41,7 @@ if typ.TYPE_CHECKING:
 
     from lading.commands.publish_archive_check import ArchiveVerifier
     from lading.commands.publish_digest_config import CargoEnvironment
+    from lading.commands.publish_metrics import PublishMetrics
     from lading.runtime import CommandRunner
     from lading.runtime.redacting_runner import CargoCredentialHomes
     from lading.utils.secret_scope import SecretScope
@@ -67,12 +69,12 @@ def _ensure_configuration(
 
 
 def _execution_options(
-    options: PublishOptions,
+    run: _PublicationRun,
     verifier: ArchiveVerifier | None,
-    *,
-    redact: cabc.Callable[[str], str] = str,
+    measurements: PublishMetrics,
 ) -> publish_pipeline._PublishExecutionOptions:
     """Translate the public options into the pipeline's execution flags."""
+    options = run.options
     return publish_pipeline._PublishExecutionOptions(
         live=options.live,
         allow_dirty=options.allow_dirty,
@@ -82,7 +84,8 @@ def _execution_options(
         environ=os.environ,
         locked=options.expect_digests is not None,
         verifier=verifier,
-        redact=redact,
+        redact=run.redact,
+        measurements=measurements,
     )
 
 
@@ -229,9 +232,14 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
     """Stage, verify the staged registry selection, and dispatch publication."""
     plan, verifier = prepared.plan, prepared.verifier
     configuration = prepared.planning.configuration
-    with publish_staging.staged_workspace(
-        plan, options=run.options, stage_exclude=configuration.publish.stage_exclude
-    ) as staged:
+    with (
+        collect_publish_metrics(
+            run.redact, deferred=run.scope is not None
+        ) as measurements,
+        publish_staging.staged_workspace(
+            plan, options=run.options, stage_exclude=configuration.publish.stage_exclude
+        ) as staged,
+    ):
         _apply_strip_patch_strategy(
             staged.staging_root, plan, configuration.publish.strip_patches
         )
@@ -242,7 +250,7 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
         request = publish_pipeline._DispatchRequest(
             plan,
             staged.preparation,
-            _execution_options(run.options, verifier, redact=run.redact),
+            _execution_options(run, verifier, measurements),
             run.runner,
             prepared.ledger,
         )
