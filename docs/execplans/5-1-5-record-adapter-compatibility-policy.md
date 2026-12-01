@@ -605,8 +605,10 @@ Complete capture retains a stream's output in full and therefore carries a
 potentially unbounded memory cost; this policy makes no bounded-memory claim
 and introduces no new truncation limit. The cost is capture's, not echo's: with
 `max_echo_line_bytes=None` cuprum builds no line limiter and writes each chunk
-straight through, so -- with the no-observer policy stated below -- an
-unterminated line adds no buffering on the echo path.
+straight through, so -- with no observe hook active -- an unterminated line
+adds no buffering on the echo path. Cuprum merges an enclosing scope's hooks
+into the adapter's context, so an inherited hook keeps the line; the policy and
+the 5.2 test both cover that case.
 
 R5: keep arguments positional, leave command-specific construction in callers,
 and preserve stdin distinctions (inheritance, empty text, and supplied data).
@@ -750,6 +752,12 @@ Feature: Preserve the command runner boundary
     When the runner prepares the command
     Then preparation fails without spawning a process
     And no missing-Cargo diagnostic is produced
+
+  Scenario: An enclosing observe hook changes the echo memory profile
+    Given an enclosing scope registers an observe hook
+    When a permitted child writes a long unterminated line
+    Then the adapter registers no observe hook of its own
+    And peak allocation for the run exceeds the same run without the hook
 ```
 
 Run the future feature through

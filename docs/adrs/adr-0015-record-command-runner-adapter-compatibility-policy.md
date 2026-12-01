@@ -240,12 +240,13 @@ relay decision; a `CommandResult.relay_fallbacks` entry records that the facade
 did not absorb a sink failure. Emitting both for one decision is a defect.
 Capture stays complete, so a large output keeps its current memory cost; that
 is where the cost lives. Echo is not additionally buffered:
-`max_echo_line_bytes=None` builds no line limiter, so with no line observer
-registered an unterminated line costs the facade nothing while it passes
-through, and only the capture buffer grows. A line observer would retain the
-unterminated line until a line ending or end of stream, and
-`max_echo_line_bytes=None` would not bound that retention; the adapter
-registers none. No new truncation limit is added.
+`max_echo_line_bytes=None` builds no line limiter, so with no observe hook
+active an unterminated line costs the facade nothing while it passes through,
+and only the capture buffer grows. An active hook would retain the unterminated
+line until a line ending or end of stream, and `max_echo_line_bytes=None` would
+not bound that retention. The adapter registers no hook of its own, but cuprum
+merges an enclosing scope's hooks into its context, so the statement is
+conditional on the caller's scopes. No new truncation limit is added.
 
 ### Boundary
 
@@ -284,8 +285,9 @@ invocation log record, one adapter, and no second generic runner abstraction.
 - The adapter retains the existing memory profile. Complete capture is still
   unbounded, and that is where the cost lives. Echo length is unbounded in the
   sense that no line limiter truncates it, not that an unterminated line
-  accumulates: with no line observer registered the echo path keeps none. This
-  decision claims neither bounded memory nor truncation.
+  accumulates: with no observe hook active the echo path keeps none, and an
+  inherited hook does keep it. This decision claims neither bounded memory nor
+  truncation.
 - Validation of executable identity remains advisory. The policy documents the
   race instead of implying protection the operating system does not provide.
 

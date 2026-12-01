@@ -1900,13 +1900,14 @@ Complete capture retains a stream's output in full, so a large output keeps its
 current memory cost. That is the capture path, and it is where the cost lives.
 The echo path is not additionally buffered: `max_echo_line_bytes=None` makes
 cuprum build no line limiter at all and write each chunk straight to the
-facade, so -- with no line observer registered, which §7.6.5 requires -- an
-unterminated line costs the facade nothing while it accumulates and only the
-capture buffer grows. A registered line observer would instead keep the
-unterminated line until a line ending or end of stream, unbounded by
-`max_echo_line_bytes`. This policy makes no bounded-memory claim and adds no
-truncation limit. It also promises no ordering between stdout and stderr; each
-stream is ordered with itself, and the two are relayed concurrently.
+facade, so -- with no observe hook active -- an unterminated line costs the
+facade nothing while it accumulates and only the capture buffer grows. An
+active hook changes that: cuprum merges an enclosing scope's observe hooks into
+the adapter's own context, and its line consumer keeps the unterminated line
+until a line ending or end of stream, unbounded by `max_echo_line_bytes`. This
+policy makes no bounded-memory claim and adds no truncation limit. It also
+promises no ordering between stdout and stderr; each stream is ordered with
+itself, and the two are relayed concurrently.
 
 #### 7.6.5. Caller and cmd-mox boundary (R5)
 
@@ -1933,9 +1934,13 @@ must carry context-local scope and hooks with it.
 
 Logging is unchanged: exactly one INFO record per external command invocation
 from `log_command_invocation`, the existing redacted DEBUG environment record,
-and the existing per-crate duration metrics. Cuprum's own observers stay unused
-unless a change deliberately adds one, because a second invocation record
-duplicates the first.
+and the existing per-crate duration metrics. Cuprum's own observe hooks stay
+unused unless a change deliberately adds one, because a second invocation
+record duplicates the first. The adapter registers none, and it does not strip
+one inherited from an enclosing scope: cuprum merges a parent's observe hooks
+into every narrowed context, so an enclosing `sh.observe()` remains active
+inside the adapter's scope. The echo-path memory statement in §7.6.4 is
+conditional on no such hook being active, and 5.2 pins both cases.
 
 One adapter serves every caller. No second generic runner abstraction is
 introduced, and the `CommandRunner` protocol remains the only seam a test
