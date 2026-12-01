@@ -175,6 +175,9 @@ exists for this area.
 - [x] (2026-12-01 09:10Z) Formal review: share the test helpers, parametrize
   the shell cases, add the migration signpost, and document the new module
   boundaries in the developers' guide.
+- [x] (2026-12-01 12:00Z) Rebased onto `dcf3c322`; kept main's documentation
+  preview worker, added the command pass inside it, repaired the duplication
+  allow table, and re-ran the six gates.
 - [ ] Ready transition and merge.
 
 ## Surprises & discoveries
@@ -369,13 +372,14 @@ exists for this area.
   the developers' guide records the command-pass module boundaries and the
   changed `bump_docs_markdown` contract. Date/Author: 2026-12-01, formal review
   response.
-- D15. Decision: flush a pending continued word at end of input, do not join a
-  control or redirection operator to that word, and use the redirection-aware
-  value lookup for ordinary value-taking options. Rationale: the last CLI
-  review showed the pending word could be lost, an operator could be absorbed
-  into a word that then hid a command separator, and a redirection could be
-  consumed as an option value, exposing the real operand as an editable crate.
-  Date/Author: 2026-11-30, last CLI review response.
+- D22. Decision: rebase onto `dcf3c322` and reconcile main's documentation
+  preview with the command pass. Rationale: main's
+  `prepare_documentation_updates` now delegates to
+  `_prepare_documentation_updates_with_sources`, which reads each source once
+  for the dry-run diff. The command pass runs inside that worker after the TOML
+  rewrite, preserving the single-read preview. The pyproject duplication allow
+  list needed its table header restored after the textual merge. Date/Author:
+  2026-12-01, rebase reconciliation.
 
 ## Outcomes & retrospective
 
@@ -703,10 +707,11 @@ failed milestone can be reverted without disturbing the others.
   snapshot test passed.
 - Milestone 2: `make test` reported 2,149 passed and 29 skipped after the
   CodeRabbit hardening.
-- Final local gates at code head `32a643a8`: `make check-fmt`, `make lint`
-  (including Ruff, Interrogate, Pylint, df12-pylint, ambrleaks, Skylos, and
-  duplication), `make typecheck`, `make test` (2,282 passed, 29 skipped),
-  `make markdownlint`, and `make nixie` all pass.
+- Final local gates at code head `9391cc84` after the rebase onto `dcf3c322`:
+  `make check-fmt`, `make lint` (including Ruff, Interrogate, Pylint,
+  df12-pylint, ambrleaks, Skylos, and duplication), `make typecheck`,
+  `make test` (2,632 passed, 30 skipped), `make markdownlint`, and `make nixie`
+  all pass.
 - Command-module coverage measured with `pytest --cov` is 99% overall:
   `bump_command_arguments.py` 100%, `bump_command_options.py` 100%,
   `bump_command_grouping.py` 99%, `bump_command_tokens.py` 99%, and
