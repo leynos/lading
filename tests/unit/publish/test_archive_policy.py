@@ -17,7 +17,6 @@ from lading.commands.publish_errors import (
     PublishedArchiveConflictError,
     UploadedArchiveMismatchError,
 )
-
 from lading.workspace import WorkspaceCrate
 
 _EXPECTED = "1" * 64
