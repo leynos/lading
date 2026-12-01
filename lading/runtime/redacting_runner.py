@@ -31,7 +31,10 @@ from pathlib import Path
 if os.name != "nt":
     import pwd
 
-from lading.runtime.credentials import credential_file_tokens
+from lading.runtime.credentials import (
+    read_credential_files,
+    warn_about_credential_files,
+)
 from lading.runtime.subprocess_runner import SubprocessContext, run_logged
 from lading.utils.redaction import registry_token_values
 
@@ -222,11 +225,10 @@ def redacting_runner(
         echo_stdout: bool = True,
     ) -> tuple[int, str, str]:
         """Execute ``command`` through the subprocess adapter."""
-        # Hidden before the credentials file is read: a warning about it
-        # names a path that can hold one of these values.
         scope.hide(registry_token_values(env or {}, is_windows=homes.is_windows))
-        candidates = homes.for_command(cwd, env)
-        scope.hide(credential_file_tokens(candidates, secrets=scope.secrets))
+        found = read_credential_files(homes.for_command(cwd, env))
+        scope.hide(found.tokens)
+        warn_about_credential_files(found.failures, secrets=scope.secrets)
         context = SubprocessContext(
             cwd=cwd, env=env, echo_stdout=echo_stdout, secrets=scope.secrets
         )

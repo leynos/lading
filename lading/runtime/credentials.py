@@ -6,13 +6,11 @@ extensionless ``credentials``) under ``registry.token`` for crates.io and
 seeing them, but a build script or a failing command can still print one, so
 the entry point adds them to the values it hides from subprocess output.
 
-A file that cannot be read or parsed contributes nothing and produces a
-warning that names the file and the kind of failure but never repeats its
-contents. The path is redacted in one pass with tokens supplied by the caller
-and tokens collected from every readable file before any warning is logged.
-Credentials a Cargo
-credential provider fetches on demand never pass through lading at all, so
-they cannot be found here or hidden.
+The reader returns both the known tokens and any file failures. Callers can
+report a failure after combining the known tokens with values they already
+have. A failure names the path and exception type without retaining the file
+contents. Credentials a Cargo provider fetches on demand never pass through
+lading, so they cannot be found here.
 
 Examples
 --------
@@ -24,12 +22,14 @@ Examples
 ...         '[registry]\ntoken = "abc"\n[registries.x]\ntoken = "def"\n',
 ...         encoding="utf-8",
 ...     )
-...     credential_file_tokens(home)
+...     read_credential_files(home).tokens
 ('abc', 'def')
 """
 
 import collections.abc as cabc
+import dataclasses as dc
 import logging
+import stat
 import tomllib
 from pathlib import Path
 
@@ -54,45 +54,67 @@ def _tokens_in(document: cabc.Mapping[str, object]) -> list[str]:
     return [token for table in tables if (token := _token_of(table))]
 
 
-def credential_file_tokens(
-    cargo_home: Path | tuple[Path, ...] | None, *, secrets: cabc.Sequence[str] = ()
-) -> tuple[str, ...]:
-    """Return the token values from the applicable Cargo credential files.
+@dc.dataclass(frozen=True, slots=True)
+class CredentialFileFailure:
+    """A failed credential-file read without exception text or file contents."""
+
+    path: Path = dc.field(repr=False)
+    error_type: str
+
+
+@dc.dataclass(frozen=True, slots=True)
+class CredentialFileRead:
+    """Tokens collected from readable files and failures encountered."""
+
+    tokens: tuple[str, ...] = dc.field(repr=False)
+    failures: tuple[CredentialFileFailure, ...] = ()
+
+
+def read_credential_files(
+    cargo_home: Path | tuple[Path, ...] | None,
+) -> CredentialFileRead:
+    """Read the applicable Cargo credential files without logging.
 
     Parameters
     ----------
     cargo_home : Path | tuple[Path, ...] | None
         Cargo's home, candidate homes when older and current Cargo disagree,
         or ``None`` when no home is known.
-    secrets : Sequence[str]
-        Values already known to the caller and hidden in paths reported by
-        warnings. Tokens from readable files are also hidden.
 
     Returns
     -------
-    tuple[str, ...]
-        The distinct token values, longest first. An unreadable or malformed
-        file is skipped with a warning that never includes its contents.
+    CredentialFileRead
+        Distinct tokens, longest first, and any unreadable or malformed files.
+        Missing files are ignored.
     """
     homes = (cargo_home,) if isinstance(cargo_home, Path) else cargo_home or ()
     paths = (home / name for home in homes for name in _CREDENTIAL_FILES)
     values: set[str] = set()
-    failures: list[tuple[Path, str]] = []
+    failures: list[CredentialFileFailure] = []
     for path in paths:
-        if not path.is_file():
-            continue
         try:
+            # Cargo credentials should be regular files. In particular, a
+            # direct read would block if a named pipe occupied the path.
+            if not stat.S_ISREG(path.stat().st_mode):
+                failures.append(CredentialFileFailure(path, "NotRegularFile"))
+                continue
             document = tomllib.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-            # The exception text can quote the file. Keep only its type.
-            failures.append((path, type(exc).__name__))
+            failures.append(CredentialFileFailure(path, type(exc).__name__))
             continue
         values.update(_tokens_in(document))
-    hidden = (*secrets, *values)
-    for path, error_type in failures:
+    return CredentialFileRead(ordered_secrets(values), tuple(failures))
+
+
+def warn_about_credential_files(
+    failures: cabc.Iterable[CredentialFileFailure], *, secrets: cabc.Sequence[str]
+) -> None:
+    """Report file failures once the caller has assembled its redaction set."""
+    for failure in failures:
         LOGGER.warning(
             "Ignoring unreadable Cargo credentials file %s (%s)",
-            redact_text(str(path), hidden),
-            error_type,
+            redact_text(str(failure.path), secrets),
+            failure.error_type,
         )
-    return ordered_secrets(values)

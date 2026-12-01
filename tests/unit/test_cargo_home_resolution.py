@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from lading.runtime import redacting_runner as runner_module
+from lading.runtime.credentials import CredentialFileRead
 from lading.runtime.redacting_runner import (
     CargoCredentialHomes,
     invocation_cargo_home,
@@ -68,12 +69,10 @@ def test_runner_loads_selected_credentials_before_start(
     seen: list[Path | None] = []
     marker = "synthetic-display-marker"
 
-    def read_credentials(
-        candidates: tuple[Path, ...], *, secrets: cabc.Sequence[str]
-    ) -> tuple[str, ...]:
+    def read_credentials(candidates: tuple[Path, ...]) -> CredentialFileRead:
         """Supply a harmless stand-in and record which paths were inspected."""
         seen.extend(candidates)
-        return (marker,)
+        return CredentialFileRead((marker,))
 
     def run_logged(
         command: cabc.Sequence[str], context: SubprocessContext
@@ -82,7 +81,7 @@ def test_runner_loads_selected_credentials_before_start(
         assert context.secrets == (marker,), "the relay should receive the file value"
         return 0, "ordinary output", ""
 
-    monkeypatch.setattr(runner_module, "credential_file_tokens", read_credentials)
+    monkeypatch.setattr(runner_module, "read_credential_files", read_credentials)
     monkeypatch.setattr(runner_module, "run_logged", run_logged)
     homes = CargoCredentialHomes(
         Path("native" if inherited_legacy else "inherited"),

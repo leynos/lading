@@ -12,7 +12,7 @@ from lading.commands import publish_execution
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_preflight import _PreflightCommandContext
 from lading.runtime import subprocess_runner
-from lading.runtime.credentials import credential_file_tokens
+from lading.runtime.credentials import CredentialFileFailure, read_credential_files
 from lading.runtime.redacting_runner import redacting_runner
 from lading.utils.redaction import REDACTED
 from lading.utils.secret_scope import SecretScope
@@ -45,29 +45,62 @@ def test_credentials_file_tokens_are_found_in_both_names(tmp_path: Path) -> None
         tmp_path, "credentials", f'[registries.internal]\ntoken = "{_FROM_NAMED}"\n'
     )
 
-    assert credential_file_tokens(tmp_path) == tuple(
+    assert read_credential_files(tmp_path).tokens == tuple(
         sorted((_FROM_FILE, _FROM_NAMED), key=lambda value: (-len(value), value))
     ), "tokens from both file names must be collected"
 
 
-def test_unreadable_credentials_file_warns_without_its_contents(
+def test_malformed_credentials_are_returned_without_contents(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A malformed file adds nothing and its contents never reach the log."""
-    caplog.set_level(logging.WARNING)
+    """A malformed file yields a typed result without logging or quoting it."""
     _write_credentials(tmp_path, "credentials.toml", f'token = "{_FROM_FILE}\n[oops')
 
-    assert not credential_file_tokens(tmp_path), "a malformed file contributes none"
-    assert "Ignoring unreadable Cargo credentials file" in caplog.text, (
-        "the failure must be reported"
+    result = read_credential_files(tmp_path)
+
+    assert not result.tokens, "a malformed file contributes no tokens"
+    assert result.failures == (
+        CredentialFileFailure(tmp_path / "credentials.toml", "TOMLDecodeError"),
+    ), "the failure must identify the file and reason"
+    assert not caplog.records, "the reader must leave reporting to its caller"
+    assert _FROM_FILE not in repr(result), "the result contains no file excerpts"
+
+
+@pytest.mark.parametrize(
+    ("method_name", "error"), [("stat", PermissionError), ("read_text", OSError)]
+)
+def test_credential_read_preserves_inspection_and_read_failures(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    method_name: str,
+    error: type[OSError],
+) -> None:
+    """Report both inaccessible paths and read failures to the caller."""
+    path = tmp_path / "credentials.toml"
+    path.touch()
+    original = getattr(Path, method_name)
+
+    def fail_on_credentials(candidate: Path, *args: object, **kwargs: object) -> object:
+        """Inject an I/O failure for only this fixture's credentials file."""
+        if candidate == path:
+            raise error
+        return original(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(Path, method_name, fail_on_credentials)
+    result = read_credential_files(tmp_path)
+
+    assert result.failures == (CredentialFileFailure(path, error.__name__),), (
+        "the result must preserve why the credential file could not be read"
     )
-    assert _FROM_FILE not in caplog.text, "the warning must not quote the file"
+    assert not result.tokens, "read failures contribute no tokens"
 
 
 def test_missing_home_or_file_contributes_nothing(tmp_path: Path) -> None:
-    """No Cargo home, or no credentials file, is simply no values."""
-    assert not credential_file_tokens(None), "no home means no values"
-    assert not credential_file_tokens(tmp_path), "no file means no values"
+    """Treat missing paths as absence."""
+    for home in (None, tmp_path):
+        result = read_credential_files(home)
+        assert not result.tokens, "missing files contribute no tokens"
+        assert not result.failures, "missing files are expected"
 
 
 def test_composition_root_collects_environment_and_file_tokens(tmp_path: Path) -> None:
@@ -256,7 +289,12 @@ def test_credential_warning_is_emitted_after_reading_both_files(
     _write_credentials(home, "credentials", "[malformed")
     _write_credentials(home, "credentials.toml", f'[registry]\ntoken = "{collected}"\n')
 
-    assert credential_file_tokens(home, secrets=(known,)) == (collected,), (
+    environment = cli_environment.cargo_environment({
+        "CARGO_HOME": str(home),
+        "CARGO_REGISTRY_TOKEN": known,
+    })
+
+    assert set(environment.secrets) == {known, collected}, (
         "the readable file must still contribute its token"
     )
     hidden_path = Path(REDACTED, REDACTED, "credentials")

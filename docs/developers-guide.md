@@ -2148,10 +2148,10 @@ Not every module-level indirection is a compatibility shim. The following
 boundaries were deliberately kept because they serve a purpose beyond masking a
 rename:
 
-- `publish_pipeline._invoke` — the dependency-injection seam: it is the default
-  `CommandRunner` used by `run()`, and tests stub it to intercept subprocess
-  execution. `publish_pipeline` imports the implementation from
-  `publish_execution`; this is not a compatibility alias.
+- `publish_execution.invoke` is the default `CommandRunner` for ordinary
+  publication. Tests stub it to intercept subprocess execution.
+  `publish_execution.command_runner` chooses an injected runner,
+  `redacting_invoke` for checked publication, or `invoke` for the ordinary path.
 - `publish.PublishPlanError` (re-exported as
   `PublishPlanError as PublishPlanError`) — a public exception raised by the
   still-public `publish.plan_publication()`; retained so
@@ -2483,6 +2483,7 @@ single `lading publish` run. Its fields are:
 | `environ`                          | `Mapping[str, str] \| None` | `None`  | Resolve live Cargo credential hints using this environment.                             |
 | `locked`                           | `bool`                      | `False` | Pass `--locked --registry crates-io` to both Cargo subcommands for checked publication. |
 | `verifier`                         | `ArchiveVerifier \| None`   | `None`  | Check package, publish and registry archives when `--expect-digests` is set.            |
+| `archive_output`                   | `Path \| None`              | `None`  | Checked Cargo target and build output for this run.                                     |
 | `redact`                           | `Callable[[str], str]`      | `str`   | Redact diagnostic text at the display boundary during checked publication.              |
 
 The public `PublishOptions` dataclass is defined in `publish_options` and
@@ -2764,12 +2765,13 @@ responsibilities live in dedicated modules, imported by their original homes:
   wrapper for record extras, the handler filter and the active scopes. A lock
   serializes registration and teardown. The last scope restores the prior
   logging hooks. Record emission reads the immutable scope snapshot.
-- `lading.runtime.credentials` —
-  `credential_file_tokens(cargo_home, *, redact)` reads `registry.token` and
-  `registries.<name>.token` from Cargo's `credentials.toml` and legacy
-  `credentials` files. An unreadable or malformed file contributes nothing and
-  logs a warning naming only the path, redacted with the caller's function, and
-  the failure type, never the contents.
+- `lading.runtime.credentials.read_credential_files(cargo_home)` returns a
+  `CredentialFileRead` containing tokens from Cargo's `credentials.toml` and
+  legacy `credentials` and a failure for each inaccessible, malformed or
+  non-regular file. Missing files contribute neither tokens nor failures. The
+  reader does not log. The CLI and the redacting runner call
+  `warn_about_credential_files` after combining file tokens with the known
+  values. The warning includes the redacted path and failure type.
 
 ### In-process metrics (`lading.utils.metrics`)
 
