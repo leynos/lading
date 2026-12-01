@@ -1570,7 +1570,7 @@ cuprum on its own path -- but that path is a separate boundary this policy
 neither covers nor changes.
 
 The substantive decision, its alternatives, and the rejected options are
-[ADR-013](adrs/adr-0013-record-command-runner-adapter-compatibility-policy.md).
+[ADR-014](adrs/adr-0014-record-command-runner-adapter-compatibility-policy.md).
 
 Five requirements bound the adapter. R1 is the result and failure boundary, R2
 the child environment, R3 executable authorization and resolution, R4 the

@@ -331,17 +331,29 @@ All of it is recorded in assessment §9.
   §7.2 item 6 already said the uploader has its own edge, so the document
   contradicted itself. Both claims are now scoped to the `CommandRunner`
   backend with the release path named as separate, and the same qualification
-  is applied to §7.5's `subprocess.Popen` sentence and to ADR-013, which
+  is applied to §7.5's `subprocess.Popen` sentence and to ADR-015, which
   carried it too. The lesson stands: a claim about "the only" needs a
   repository-wide check, not a check of the subsystem it describes.
 - (2026-11-29) Scoping that claim cost the §7.6 introduction its link to
-  ADR-013: the rewrite replaced the sentence that carried it along with the
+  ADR-015: the rewrite replaced the sentence that carried it along with the
   overclaim. The review caught that the design then referenced its own ADR
   nowhere, which the ExecPlan requires. The link is restored as its own
-  sentence, and every ADR-013 reference in the delivered set was re-checked:
+  sentence, and every ADR-015 reference in the delivered set was re-checked:
   design §7.6, `docs/contents.md`, the roadmap, the developer guide and the
   assessment addendum each carry exactly one, and this plan carries many
   because it is the delivery record for them.
+- (2026-12-01) Rebasing onto `origin/main` at `51fa9ecc` found `main` holding
+  ADR-0013 for "Check live publish registry credentials before the pre-flight",
+  so this decision moved to ADR-014, and a further `main` advance to
+  `8c744513` found ADR-0014 taken too, by "Show documentation rewrite diffs
+  during bump dry runs", so it moved again to ADR-015. The restored §7.6 link
+  was the one reference the mechanical sweep could not reach the first time:
+  it was added by a later commit than that renumbering, so it still named
+  `adr-0013-record-…` and the rebase applied it cleanly. It is corrected with
+  the rest. The conflict surface was the same each time — `docs/contents.md`,
+  where both branches add an ADR list entry and a link definition, and this
+  plan's own decision log — plus `docs/lading-design.md` §7.6, where the
+  previous scoping rewrite and the renumber touched adjacent lines.
 - (2026-11-30) The formal review of the rebased head found one tense error worth
   keeping: `docs/contents.md` said the beta2 follow-up "leaves lading's text
   facade in place", which reads as though the facade exists. It does not —
