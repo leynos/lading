@@ -272,15 +272,15 @@ All of it is recorded in assessment §9.
   had delivered the design, ADR and guidance, and the artefacts note still
   instructed a draft PR with an open roadmap checkbox. Both are corrected, the
   second as recorded history rather than live instruction.
-- (2026-11-29, repeated 2026-12-01) Rebasing before merge twice exposed an ADR
-  numbering collision, because `main` allocates numbers faster than this branch
-  merges. On 2026-11-29 `main` had independently allocated ADR-0012 to "Confine
-  every bump write target", so this decision moved to ADR-013. On 2026-12-01
-  `main` had allocated ADR-0013 in turn, to "Check live publish registry
-  credentials before the pre-flight", so this decision moved to ADR-014, and a
-  further advance of `main` to `8c744513` took ADR-0014 as well, for "Show
-  documentation rewrite diffs during bump dry runs", so it moved once more to
-  **ADR-015**. Its file is now
+- (2026-11-29, repeated 2026-12-01) Rebasing before merge three times exposed
+  an ADR numbering collision, because `main` allocates numbers faster than this
+  branch merges. On 2026-11-29 `main` had independently allocated ADR-0012 to
+  "Confine every bump write target", so this decision moved to ADR-013. On
+  2026-12-01 `main` had allocated ADR-0013 in turn, to "Check live publish
+  registry credentials before the pre-flight", so this decision moved to
+  ADR-014, and a further advance of `main` to `8c744513` took ADR-0014 as well,
+  for "Show documentation rewrite diffs during bump dry runs", so it moved once
+  more to **ADR-015**. Its file is now
   `adr-0015-record-command-runner-adapter-compatibility-policy.md`. Each time,
   every reference was updated — design §7.6, `docs/contents.md`, the roadmap,
   the developer guide, the assessment addendum and this plan — and each rebase

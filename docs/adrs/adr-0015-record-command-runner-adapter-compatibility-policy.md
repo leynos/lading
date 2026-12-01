@@ -238,8 +238,11 @@ no `.buffer`, and select `BrokenPipePolicy.BEST_EFFORT` as a guard that should
 not fire while the facade is absorbing. The facade's ADR-007 event records a
 relay decision; a `CommandResult.relay_fallbacks` entry records that the facade
 did not absorb a sink failure. Emitting both for one decision is a defect.
-Capture stays complete and echo lines stay unbounded, which retains the
-existing memory cost and adds no new limit.
+Capture stays complete, so a large output keeps its current memory cost; that
+is where the cost lives. Echo is not additionally buffered:
+`max_echo_line_bytes=None` builds no line limiter, so an unterminated line
+costs the facade nothing while it passes through and only the capture buffer
+grows. No new truncation limit is added.
 
 ### Boundary
 
@@ -275,9 +278,11 @@ invocation log record, one adapter, and no second generic runner abstraction.
   its label falls back to `cargo_exit` -- a cargo exit that never happened.
   5.2.1 does both, and the developers' guide metric contract gains the
   preparation cause in the same change.
-- The adapter retains the existing memory profile. Complete capture and
-  newline-free echo lines are still unbounded, and this decision does not claim
-  otherwise.
+- The adapter retains the existing memory profile. Complete capture is still
+  unbounded, and that is where the cost lives. Echo length is unbounded in the
+  sense that no line limiter truncates it, not that an unterminated line
+  accumulates in memory. This decision claims neither bounded memory nor
+  truncation.
 - Validation of executable identity remains advisory. The policy documents the
   race instead of implying protection the operating system does not provide.
 
