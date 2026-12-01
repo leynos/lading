@@ -25,7 +25,6 @@ from lading.commands.publish_execution import redacting_invoke
 from lading.commands.publish_registry import fetch_crates_io_digest
 from lading.commands.publish_registry_telemetry import FetchTelemetry
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
-from lading.commands.publish_staging_types import format_preparation_summary
 from lading.runtime.redacting_runner import redacting_runner
 from lading.utils.secret_scope import SecretScope, use_secrets
 
@@ -34,7 +33,6 @@ if typ.TYPE_CHECKING:
 
     from lading.commands.publish import PublishOptions
     from lading.commands.publish_plan import PublishPlan
-    from lading.commands.publish_staging import StagedWorkspace
     from lading.runtime import CommandRunner
 
 
@@ -218,42 +216,3 @@ def hidden_secrets(
     if options.expect_digests is None or environment is None:
         return contextlib.nullcontext()
     return use_secrets(environment.secrets)
-
-
-def archive_summary(verifier: ArchiveVerifier) -> tuple[str, ...]:
-    """Render the verifier's outcomes for the publish summary.
-
-    Returns
-    -------
-    tuple[str, ...]
-        A header naming the digest file, then one line per decided crate.
-    """
-    header = f"Archive checks against {verifier.expected.source}:"
-    lines = (
-        f"- {decided.crate} {decided.version}: {decided.outcome.value} "
-        f"({decided.detail})"
-        for decided in verifier.outcomes
-    )
-    return (header, *lines)
-
-
-def render_summary(
-    plan_message: str,
-    staged: StagedWorkspace,
-    verifier: ArchiveVerifier | None,
-) -> str:
-    """Join the plan, staging fate, and archive checks into the run summary.
-
-    Called after the staging block ends, not inside it: the removal happens as
-    the block exits and can fail, so asking about it from within would report
-    a tree as gone whenever `shutil.rmtree` raised.
-
-    Returns
-    -------
-    str
-        The plan, then the staging summary, then any archive-check lines.
-    """
-    lines = format_preparation_summary(staged.preparation, retained=staged.retained)
-    if verifier is not None:
-        lines = (*lines, "", *archive_summary(verifier))
-    return f"{plan_message}\n\n" + "\n".join(lines)

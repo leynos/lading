@@ -12,6 +12,7 @@ from lading.commands import publish_diagnostics, publish_sccache
 from lading.commands.publish_archive_check import PACKAGED, create_verifier
 from lading.commands.publish_digests import ExpectedDigests
 from lading.commands.publish_errors import ArchiveUnavailableError
+from lading.utils.log_redaction import protect_scope_logging
 from lading.utils.redaction import REDACTED
 from lading.utils.secret_scope import use_secrets
 from lading.workspace import WorkspaceModelError
@@ -88,7 +89,7 @@ def test_sccache_statistics_log_hides_the_secret(
     session = publish_sccache.SccacheSession(
         wrapper=WRAPPER, runner=leaky, cwd=tmp_path
     )
-    with use_secrets((_LEAK,)):
+    with use_secrets((_LEAK,)) as scope, protect_scope_logging(scope):
         session.begin()
         session.finish()
 
@@ -102,7 +103,7 @@ def test_log_sink_filter_hides_a_message_built_without_redaction(
     """The handler filter works alone: nothing upstream redacted this message."""
     caplog.set_level(logging.INFO)
 
-    with use_secrets((_LEAK,)):
+    with use_secrets((_LEAK,)) as scope, protect_scope_logging(scope):
         _LOGGER.info("formatted early %s", f"value={_LEAK}")
         built_early = f"f-string {_LEAK}"
         _LOGGER.error(built_early)

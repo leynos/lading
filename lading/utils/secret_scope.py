@@ -8,33 +8,25 @@ enclosing scope: what a scope learned is handed back to the scope that encloses
 it as the block ends, so a token one command revealed stays hidden from later
 diagnostics until the outermost scope ends.
 
-While any scope is open the log hooks of :mod:`lading.utils.log_redaction` are
-installed, so a record built without redaction is still hidden where it leaves
-lading, and an exception leaving a scope is sanitized on its way out. The hooks are
-process-wide and cover Python logging, including records created outside the
-active context. Direct writes to streams still need their own redaction.
-The composition boundaries supply the live scope's redactor to checked
-publish formatters so they can redact before trimming. Global log and
-exception handling still uses the active scopes. :func:`redact_active`
-lets terminal sinks such as the command-line error printer use that context.
+Command entry points choose when to install process-wide log protection.
+The scope owns secret values and sanitizes exceptions leaving the block.
+The enclosing scope inherits the values learned by a child.
 
 Examples
 --------
 >>> with use_secrets(("abc",)) as scope:
 ...     scope.hide(("xyz",))
-...     redact_active("abc xyz")
+...     scope.redact("abc xyz")
 '<redacted> <redacted>'
->>> redact_active("xyz")
-'xyz'
 """
 
 import collections.abc as cabc
 import contextlib
 import contextvars
 import itertools
+import typing as typ
 
 from lading.utils.exception_redaction import sanitize_exception
-from lading.utils.log_redaction import LogRedaction
 from lading.utils.redaction import ordered_secrets, redact_text
 
 
@@ -91,6 +83,11 @@ class SecretScope:
         """
         self._own = ordered_secrets((*self._own, *values))
 
+    def promote(self) -> None:
+        """Carry learned values into the enclosing scope."""
+        if self.parent is not None:
+            self.parent.hide(self.own)
+
     def redact(self, text: str) -> str:
         """Return ``text`` with every secret this scope hides replaced.
 
@@ -106,95 +103,40 @@ class SecretScope:
 _ACTIVE: contextvars.ContextVar[SecretScope | None] = contextvars.ContextVar(
     "lading_active_secrets", default=None
 )
-# Every open scope. The log hooks are process-wide, so they read this rather
-# than the per-context ``_ACTIVE``.
-_LOGGED: list[SecretScope] = []
+
+
+def _raise_replacement(safe: Exception) -> typ.Never:
+    """Raise with the sanitized explicit cause."""
+    raise safe from safe.__cause__
 
 
 @contextlib.contextmanager
 def use_secrets(secrets: cabc.Iterable[str] = ()) -> cabc.Generator[SecretScope]:
-    """Hide ``secrets`` (in addition to any already active) from shown output.
+    """Track known values during the block and sanitize escaping exceptions.
 
-    For the duration of the block the secrets are replaced by
-    :func:`redact_active` and by log hooks installed for every logger and
-    handler (see :mod:`lading.utils.log_redaction`). The hooks are removed
-    afterwards, so nothing changes for a run that never opens a scope. They
-    redact with the secrets of every open scope at once (see
-    :func:`_redact_logged`). An exception that propagates out of the block is
-    sanitized first (see
-    :func:`~lading.utils.exception_redaction.sanitize_exception`).
-
-    When the block ends, what the scope holds is handed to the scope that
-    encloses it, so a value learned inside stays hidden until the outermost
-    scope ends.
+    When the block ends, the scope hands the values it learned to the enclosing
+    scope. A command that needs log protection installs it at its entry point.
 
     Yields
     ------
     SecretScope
-        The open scope, to give to whatever may learn further secrets.
+        The explicit handle to give to a runner that may learn further values.
     """
     scope = SecretScope(secrets, parent=_ACTIVE.get())
     token = _ACTIVE.set(scope)
-    _LOGGED.append(scope)
-    hooks = LogRedaction(_redact_logged)
     try:
         yield scope
     except Exception as exc:
-        # An exception leaving the scope is a sink too: it reaches callers, logs
-        # and tracebacks after the scope has ended.
         safe = sanitize_exception(exc, scope.redact)
         if safe is exc:
             raise
-        raise safe from safe.__cause__
+        try:
+            _raise_replacement(safe)
+        except Exception:
+            # Python sets the implicit context even with an explicit cause.
+            # A bare re-raise preserves the cleared link.
+            safe.__context__ = None
+            raise
     finally:
-        # Another thread can log during teardown. Keep the child visible until
-        # its parent has taken over redaction of the values the child learned.
-        if scope.parent is not None:
-            scope.parent.hide(scope.own)
-        hooks.remove()
-        _LOGGED.remove(scope)
+        scope.promote()
         _ACTIVE.reset(token)
-
-
-def _redact_logged(text: str) -> str:
-    """Redact ``text`` with the secrets of every open scope, in one pass.
-
-    Each scope's log hooks wrap the previous scope's, so the outermost runs
-    first. Were it to use only its own secrets, it could replace the prefix of a
-    longer secret an inner scope added and leave the rest showing. Every hook
-    uses this one combined set instead: the first rewrite hides each secret
-    whole, longest first, and the later hooks find nothing left to replace.
-
-    Returns
-    -------
-    str
-        ``text`` with every open scope's secrets replaced.
-    """
-    scopes = tuple(_LOGGED)
-    return redact_text(
-        text, tuple(itertools.chain.from_iterable(s.secrets for s in scopes))
-    )
-
-
-def active_secrets() -> tuple[str, ...]:
-    """Return the current scope's complete redaction set.
-
-    Returns
-    -------
-    tuple[str, ...]
-        Known values for transformations that must redact before trimming.
-    """
-    scope = _ACTIVE.get()
-    return () if scope is None else scope.secrets
-
-
-def redact_active(text: str) -> str:
-    """Return ``text`` with the currently active secrets replaced.
-
-    Returns
-    -------
-    str
-        ``text`` unchanged when no scope is open in this context.
-    """
-    scope = _ACTIVE.get()
-    return text if scope is None else scope.redact(text)

@@ -10,7 +10,7 @@ Examples
 >>> locator = CargoTargetLocator(
 ...     lambda command, **_: (0, '{"target_directory": "/t"}', "")
 ... )
->>> str(locator(Path("/ws/alpha")).target)
+>>> str(locator.resolve(Path("/ws/alpha")).target)
 '/t'
 """
 
@@ -69,7 +69,7 @@ class CargoTargetLocator:
         default_factory=dict, init=False
     )
 
-    def __call__(self, crate_root: Path) -> CargoOutputDirectories:
+    def resolve(self, crate_root: Path) -> CargoOutputDirectories:
         """Return Cargo's output directories for one crate, asking Cargo once.
 
         Returns

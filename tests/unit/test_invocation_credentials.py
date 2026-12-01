@@ -13,8 +13,9 @@ from pathlib import Path
 
 from lading.runtime.credentials import credential_file_tokens
 from lading.runtime.redacting_runner import redacting_runner
+from lading.utils.log_redaction import protect_scope_logging
 from lading.utils.redaction import REDACTED
-from lading.utils.secret_scope import SecretScope, redact_active, use_secrets
+from lading.utils.secret_scope import SecretScope, use_secrets
 
 if typ.TYPE_CHECKING:
     import pytest
@@ -55,13 +56,13 @@ def test_a_command_hides_the_token_of_its_own_relative_cargo_home(
     collected = credential_file_tokens(first / _HOME)
     logger = logging.getLogger("lading.commands.publish")
 
-    with use_secrets(collected) as scope:
+    with use_secrets(collected) as scope, protect_scope_logging(scope):
         runner = redacting_runner(scope, cargo_home=_HOME)
         exit_code, stdout, _stderr = runner(
             [sys.executable, "-c", _PRINT_FROM_OWN_HOME], cwd=second
         )
         logger.warning("cargo said: %s", stdout)
-        detail = redact_active(stdout)
+        detail = scope.redact(stdout)
 
     relayed = capsys.readouterr().out
     assert exit_code == 0, "the child must have run"
@@ -70,7 +71,10 @@ def test_a_command_hides_the_token_of_its_own_relative_cargo_home(
     assert f"token {REDACTED}" in relayed, "and show the redaction in its place"
     assert _SECOND not in caplog.text, "no log record may show the token"
     assert _SECOND not in detail, "a later diagnostic must hide it as well"
-    assert redact_active(_SECOND) == _SECOND, "the scope's end forgets it again"
+    with use_secrets() as next_scope:
+        assert next_scope.redact(_SECOND) == _SECOND, (
+            "an independent scope starts empty"
+        )
 
 
 def test_a_command_cargo_home_overrides_the_entry_points(

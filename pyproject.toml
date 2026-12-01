@@ -685,6 +685,14 @@ exclude = ["tests"]
 strict = true
 
 [[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "lading.commands.publish_archive_outcomes.ArchiveRecorder.record",
+    "lading.commands.publish_archive_outcomes.ArchiveRecorder.outcome_of",
+]
+reason = "ArchiveVerifier calls these methods through its injected recorder field in the publish archive check module."
+
+[[tool.skylos.dead_code.entrypoints]]
 type = "function"
 full_name = [
     "lading.commands.lockfile.validate_lockfile_freshness",
@@ -747,14 +755,12 @@ reason = "_recorded_stage calls this method through the StageRecorder protocol, 
 type = "method"
 full_name = [
     "lading.commands.publish_archive_check.ArchiveVerifier.check_archive",
-    "lading.commands.publish_archive_check.ArchiveVerifier.outcome_of",
     "lading.commands.publish_archive_check.ArchiveVerifier.mark_unverified",
     "lading.commands.publish_archive_check.ArchiveVerifier.fetch_published_digest",
     "lading.commands.publish_archive_check.ArchiveVerifier.snapshot_archive",
     "lading.commands.publish_archive_check.ArchiveVerifier._archive_paths",
     "lading.commands.publish_archive_check.ArchiveVerifier.decide_published",
     "lading.commands.publish_archive_check.ArchiveVerifier.confirm_already_published",
-    "lading.commands.publish_archive_check.ArchiveVerifier._record",
     "lading.commands.publish_archive_check.ArchiveVerifier._digest_archive",
     "lading.commands.publish_digests.ExpectedDigests.digest_for_filename",
     "lading.commands.publish_digests.ExpectedDigests.digest_for",

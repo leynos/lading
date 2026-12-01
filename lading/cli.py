@@ -96,6 +96,7 @@ from .commands import publish_staging as publish_staging
 from .runtime import subprocess_runner as subprocess_runner
 from .utils import normalize_workspace_root
 from .utils.confinement import BumpPreflightError as BumpPreflightError
+from .utils.log_redaction import protect_scope_logging
 from .utils.secret_scope import use_secrets
 from .workspace import (
     WorkspaceGraph,
@@ -166,7 +167,7 @@ def _run_with_context(
     # Entered before the configuration is loaded: a configuration error can
     # quote `lading.toml`, which may hold a token, and leaving the scope
     # sanitizes it.
-    with hidden as scope:
+    with hidden as scope, protect_scope_logging(scope):
         # The runner is given the open scope, which it extends with the tokens
         # each command brings, so they stay hidden from later messages.
         active_runner = _select_runner(scope, cargo_home=home)

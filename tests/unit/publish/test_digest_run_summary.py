@@ -3,9 +3,9 @@
 import typing as typ
 
 from lading.commands.publish_archive_check import ArchiveVerifier
-from lading.commands.publish_archive_outcomes import LoggingObserver
+from lading.commands.publish_archive_outcomes import ArchiveRecorder, LoggingObserver
 from lading.commands.publish_digest_files import sha256_file
-from lading.commands.publish_digest_run import archive_summary
+from lading.commands.publish_digest_report import archive_summary
 from lading.commands.publish_digests import ExpectedDigests
 from lading.commands.publish_target_dir import CargoOutputDirectories, archive_stamp
 
@@ -21,7 +21,7 @@ def test_summary_names_the_digest_source_then_each_outcome(tmp_path: Path) -> No
         ExpectedDigests("digests.txt", {}),
         lambda root: CargoOutputDirectories(root, root),
         lambda name, version: None,
-        LoggingObserver(),
+        ArchiveRecorder(LoggingObserver()),
         sha256_file,
         archive_stamp,
     )

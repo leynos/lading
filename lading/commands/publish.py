@@ -1,9 +1,4 @@
-"""Coordinate the ``lading publish`` workflow.
-
-``run()`` is the command entry point used by the CLI. It loads configuration
-and the workspace graph, performs preflight checks, creates a publication plan,
-stages it and dispatches per-crate operations to the publication pipeline.
-"""
+"""Prepare, stage and dispatch the ``lading publish`` workflow."""
 
 import dataclasses as dc
 import logging
@@ -17,6 +12,7 @@ from pathlib import Path
 from lading import config as config_module
 from lading.commands import (
     publish_credentials,
+    publish_digest_report,
     publish_digest_run,
     publish_pipeline,
     publish_preflight,
@@ -31,6 +27,7 @@ from lading.commands.publish_outcome_finalizer import PublishOutcomeFinalizer
 from lading.commands.publish_outcomes import PublishLedger
 from lading.commands.publish_plan import PublishPlan, format_plan, plan_publication
 from lading.commands.publish_plan import PublishPlanError as PublishPlanError
+from lading.utils.log_redaction import protect_scope_logging
 from lading.utils.path import normalize_workspace_root
 from lading.workspace import metadata as metadata_module
 
@@ -288,13 +285,13 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
         except PublishPreflightError:
             if verifier is not None:
                 LOGGER.exception(
-                    "\n".join(publish_digest_run.archive_summary(verifier))
+                    "\n".join(publish_digest_report.archive_summary(verifier))
                 )
             raise
         plan_message = format_plan(
             plan, strip_patches=configuration.publish.strip_patches
         )
-    return publish_digest_run.render_summary(plan_message, staged, verifier)
+    return publish_digest_report.render_summary(plan_message, staged, verifier)
 
 
 def _finalize_publication(
@@ -359,7 +356,10 @@ def run(
     )
     # Opened before anything is logged or validated: the start log, the option
     # checks and every error leaving this function are inside the scope.
-    with publish_digest_run.hidden_secrets(effective_options) as scope:
+    with (
+        publish_digest_run.hidden_secrets(effective_options) as scope,
+        protect_scope_logging(scope),
+    ):
         return _publish(workspace_root, effective_options, scope)
 
 

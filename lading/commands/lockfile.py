@@ -146,6 +146,15 @@ def _lockfiles_with_manifests(
     return tuple(lockfiles)
 
 
+@dc.dataclass(frozen=True, slots=True)
+class LockfileDiscoveryOptions:
+    """Manifest inspection, diagnostics and telemetry for lockfile discovery."""
+
+    manifest_exists: _ManifestExists = Path.exists
+    emit_observability: bool = True
+    redact: cabc.Callable[[str], str] = str
+
+
 def discover_tracked_lockfiles(
     workspace_root: Path,
     runner: CommandRunner,
@@ -188,6 +197,9 @@ def discover_tracked_lockfiles(
 
     Notes
     -----
+    Call :func:`inspect_tracked_lockfiles` with :class:`LockfileDiscoveryOptions`
+    to provide a diagnostic redactor.
+
     Filesystem access is confined to the injected ``manifest_exists`` port;
     git access is confined to the injected ``runner``. The function performs
     no direct I/O of its own, so integration tests can exercise it against
@@ -200,15 +212,6 @@ def discover_tracked_lockfiles(
         manifest_exists=manifest_exists, emit_observability=emit_observability
     )
     return inspect_tracked_lockfiles(workspace_root, runner, options)
-
-
-@dc.dataclass(frozen=True, slots=True)
-class LockfileDiscoveryOptions:
-    """Manifest inspection, diagnostics and telemetry for lockfile discovery."""
-
-    manifest_exists: _ManifestExists = Path.exists
-    emit_observability: bool = True
-    redact: cabc.Callable[[str], str] = str
 
 
 def inspect_tracked_lockfiles(

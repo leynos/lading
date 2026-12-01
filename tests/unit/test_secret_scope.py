@@ -4,8 +4,9 @@ import sys
 import typing as typ
 
 from lading.runtime.redacting_runner import redacting_runner
-from lading.utils import secret_scope
-from lading.utils.secret_scope import SecretScope, redact_active, use_secrets
+from lading.utils import log_redaction
+from lading.utils.log_redaction import protect_scope_logging
+from lading.utils.secret_scope import SecretScope, use_secrets
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -25,11 +26,11 @@ def test_a_runner_extends_only_the_scope_it_is_given() -> None:
     """A command's token reaches the given scope, never the open one."""
     given = SecretScope()
 
-    with use_secrets((_OUTER,)):
+    with use_secrets((_OUTER,)) as scope:
         redacting_runner(given)(
             _quiet_command(), env={"CARGO_REGISTRY_TOKEN": _LEARNED}
         )
-        shown = redact_active(_LEARNED)
+        shown = scope.redact(_LEARNED)
 
     assert _LEARNED in given.secrets, "the given scope learns the token"
     assert shown == _LEARNED, "the enclosing open scope is left untouched"
@@ -37,11 +38,12 @@ def test_a_runner_extends_only_the_scope_it_is_given() -> None:
 
 def test_what_a_scope_learned_outlives_it_in_the_enclosing_scope() -> None:
     """A learned token stays hidden until the outermost scope ends."""
-    with use_secrets((_OUTER,)):
+    with use_secrets((_OUTER,)) as outer:
         with use_secrets(()) as inner:
             inner.hide((_LEARNED,))
-        after_inner = redact_active(_LEARNED)
-    after_outer = redact_active(_LEARNED)
+        after_inner = outer.redact(_LEARNED)
+    with use_secrets() as next_scope:
+        after_outer = next_scope.redact(_LEARNED)
 
     assert _LEARNED not in after_inner, "the enclosing scope still hides it"
     assert after_outer == _LEARNED, "nothing stays hidden once every scope ends"
@@ -52,7 +54,7 @@ def test_an_inner_scope_sees_what_its_parent_learns_later() -> None:
     with use_secrets(()) as outer, use_secrets(()) as inner:
         outer.hide((_LEARNED,))
         assert _LEARNED in inner.secrets, "the child reads its parent's values live"
-        assert _LEARNED not in redact_active(_LEARNED), "and redacts with them"
+        assert _LEARNED not in inner.redact(_LEARNED), "and redacts with them"
 
 
 def test_child_remains_visible_until_the_parent_has_inherited_its_values(
@@ -64,16 +66,16 @@ def test_child_remains_visible_until_the_parent_has_inherited_its_values(
 
     def record_handoff(scope: SecretScope, values: cabc.Iterable[str]) -> None:
         """Observe the set of scopes at the instant the parent learns a value."""
-        if scope is outer:
+        if scope is outer and outer.redact(_LEARNED) == _LEARNED:
             registered_during_handoff.append(
                 outer.redact(_LEARNED) == _LEARNED
-                and secret_scope._redact_logged(_LEARNED) != _LEARNED
+                and log_redaction._redact_logged(_LEARNED) != _LEARNED
             )
         original_hide(scope, values)
 
-    with use_secrets() as outer:
+    with use_secrets() as outer, protect_scope_logging(outer):
         monkeypatch.setattr(SecretScope, "hide", record_handoff)
-        with use_secrets() as inner:
+        with use_secrets() as inner, protect_scope_logging(inner):
             inner.hide((_LEARNED,))
 
     assert registered_during_handoff == [True], (

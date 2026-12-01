@@ -14,9 +14,8 @@ are used, each switched on only while a digest-checked run holds secrets:
 - a :class:`RedactingFilter` on the root logger's handlers (and on any handler
   :func:`protect_handler` is given later), as a further layer.
 
-Everything here takes the redaction as a function, so the module depends only on
-:mod:`lading.utils.exception_redaction`, and :func:`~lading.utils.redaction.use_secrets`
-installs and removes the lot through one handle, :class:`LogRedaction`.
+The hooks take the redaction as a function. Command entry points install and
+remove them through :func:`protect_scope_logging` for a checked run.
 
 Both wrappers are removed, not merely disabled, when their scope ends, even if
 scopes overlap rather than nest: a wrapper whose successor is still installed
@@ -34,13 +33,20 @@ True
 """
 
 import collections.abc as cabc
+import contextlib
+import itertools
 import logging
 import typing as typ
 
 from lading.utils.exception_redaction import Redact, scrub_value
+from lading.utils.redaction import redact_text
+
+if typ.TYPE_CHECKING:
+    from lading.utils.secret_scope import SecretScope
 
 _STANDARD_ATTRIBUTES = frozenset(logging.makeLogRecord({}).__dict__)
 _LIVE: list[RedactingFilter] = []
+_LOGGED: list[SecretScope] = []
 
 
 def redact_record(record: logging.LogRecord, redact: Redact) -> None:
@@ -257,6 +263,33 @@ class LogRedaction:
         self._factory.disable()
         _LIVE.remove(self._filter)
         self._filter.detach_all()
+
+
+def _redact_logged(text: str) -> str:
+    """Replace overlapping values whole, using every protected scope."""
+    values = itertools.chain.from_iterable(scope.secrets for scope in tuple(_LOGGED))
+    return redact_text(text, tuple(values))
+
+
+@contextlib.contextmanager
+def protect_scope_logging(scope: SecretScope | None) -> cabc.Generator[None]:
+    """Install log protection for the supplied scope and remove it on exit.
+
+    A plain invocation supplies no scope. Overlapping protected calls use the
+    union of their secrets so either thread can safely emit log records.
+    """
+    if scope is None:
+        yield
+        return
+    _LOGGED.append(scope)
+    hooks = LogRedaction(_redact_logged)
+    try:
+        yield
+    finally:
+        # Keep the child visible until its parent knows what the child learned.
+        scope.promote()
+        hooks.remove()
+        _LOGGED.remove(scope)
 
 
 def protect_handler(handler: logging.Handler) -> None:

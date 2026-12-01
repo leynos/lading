@@ -91,9 +91,8 @@ def redacting_invoke(
         scope's secrets (and registry tokens a call brings) are hidden from
         what it relays to the console and logs. The captured stdout and
         stderr it returns are raw, exactly as the child wrote them, because
-        lading parses them; a message built from them must go through the
-        active redaction helpers (:meth:`SecretScope.redact` or
-        :func:`lading.utils.secret_scope.redact_active`) before it is shown.
+        lading parses them. The caller supplies :meth:`SecretScope.redact`
+        to any formatter that displays the captured streams.
     """
     return _map_errors(redacting_runner(scope, cargo_home=cargo_home))
 

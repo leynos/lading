@@ -2266,7 +2266,7 @@ deliberately narrow and everything it needs is injected:
   after a live publish. The pipeline calls `mark_unverified` when a failed
   Cargo step is downgraded to a warning and `confirm_already_published`
   compares a version Cargo reports as taken.
-- `publish_target_dir.CargoTargetLocator` caches the directory query for
+- `publish_target_dir.CargoTargetLocator.resolve` caches the directory query for
   each crate root and formats failures with the supplied redaction function.
   Archive hashing and file-stamp inspection are injected into the verifier.
   Packaging exposes a copy in `target_directory/package`. Modern Cargo
@@ -2274,12 +2274,12 @@ deliberately narrow and everything it needs is injected:
   used `build_directory/package`. When metadata omits `build_directory`, use
   the reported target directory. The publish check accepts exactly one new or
   changed candidate.
-- `publish_archive_outcomes` holds `ArchiveOutcome`, `CrateOutcome` and the
-  `ArchiveObserver` port; `LoggingObserver` logs each outcome and increments the
-  `publish.archive_check` counter, so the verifier itself neither logs nor
-  counts.
+- `publish_archive_policy` supplies pure digest comparisons and the error
+  vocabulary for each Cargo phase. `publish_archive_outcomes.ArchiveRecorder`
+  stores outcomes and notifies its injected observer. `LoggingObserver` owns
+  the log line and the `publish.archive_check` counter.
 - Rendering for the publish summary is presentation:
-  `publish_digest_run.archive_summary`.
+  `publish_digest_report.archive_summary`.
 
 `publish_digest_run` holds the digest-specific steps of `run()`: the runner
 choice (`command_runner`, `discovery_runner`), early validation
@@ -2337,28 +2337,18 @@ captured output use the live secret scope before any trimming or truncation.
 explicitly. Diagnostics that also classify Cargo or Git failures inspect the
 raw capture for classification and redact the detail they show. The spawn
 error, the logged command line and the debug environment log redact by value
-too. `use_secrets` sanitizes an exception that propagates out of its scope
-(`lading.utils.exception_redaction.sanitize_exception`: strings at any depth of
-`args` and attributes, notes and the whole cause and context chain, in place,
-(containers that contain themselves terminate; any traversal failure falls back
-to a replacement), then a `str`/`repr` check that replaces any exception still
-rendering a secret, at its place in the chain, with a redacted `LadingError`
-carrying its type name), `publish.run` opens the scope before it logs or
-validates anything, and `use_secrets` also installs a log-record factory
-(`RecordFactory`, so a handler on any logger is covered), a wrapper around
-`Logger.makeRecord` (`MakeRecordPatch`, which redacts the `extra` fields
-applied after the factory, replacing any object that would render a secret with
-its redacted text), and `RedactingFilter` on the root log handlers
-(`protect_handler` covers handlers configured later). Those hooks are
-process-wide and stack when scopes nest, the outermost running first, so every
-one of them redacts with the combined secrets of all open scopes (longest
-first) rather than its own: an outer secret that prefixes an inner one cannot
-split it and leave the rest showing. And `lading.cli_environment` activates the
-environment's token values before it reads the credentials file (so a warning
-about it is redacted) and prints errors and summaries through `redact_active`,
-so a message built without any redaction is still hidden where it leaves lading
-for a digest-checked run. The entry point also passes Cyclopts a formatter that
-redacts parse diagnostics before Rich renders them. Every runner logs through
+too. `use_secrets` sanitizes an exception leaving its scope. It cleans the
+exception's arguments, nested attributes and chain in place where possible. It
+raises a redacted replacement with its implicit context cleared when the type
+cannot be sanitized in place.
+
+The CLI and checked publication entry points explicitly activate
+`protect_scope_logging` beside their secret scopes. The hooks protect records
+at creation, cover `Logger.makeRecord` extra fields and filter root handlers.
+Their process-wide lifetime matches the protected call. Open logging boundaries
+share the combined values so overlapping secrets are redacted whole. The CLI
+protects credential-file discovery and passes its scope's redactor to stderr,
+command summaries and the Cyclopts formatter. Every runner logs through
 `subprocess_runner.run_logged`, so the `Running external command` line is
 identical with or without redaction; `env_redaction` is the older key-based
 masking for logged environment overrides. `publish_registry` is the injectable
@@ -2738,15 +2728,13 @@ responsibilities live in dedicated modules, imported by their original homes:
   and results through it.
 - `lading.utils.secret_scope` — `use_secrets` and the `SecretScope` it yields:
   the exact token values a digest-checked run hides, handed explicitly to the
-  redacting runners, plus `redact_active` for the remaining sinks. While a
-  scope is open it installs the log hooks and sanitizes exceptions that leave
-  it.
+  redacting runners and CLI sinks. It sanitizes exceptions that leave the scope.
 - `lading.utils.log_redaction` — the process-wide logging hooks
   (`RecordFactory`, `MakeRecordPatch`, `RedactingFilter`, installed and removed
-  together through `LogRedaction`) that redact every record while a secret
-  scope is open. It is the one deliberate exception to the rule that the
-  library leaves global logging state alone, and it takes the redaction as a
-  function, so it depends on no scope machinery.
+  together through `LogRedaction`) that redact records while an entry point
+  holds `protect_scope_logging`. It is the one deliberate exception to the rule
+  that the library leaves global logging state alone, and it takes the
+  redaction as a function, so it depends on no scope machinery.
 - `lading.runtime.credentials` —
   `credential_file_tokens(cargo_home, *, redact)` reads `registry.token` and
   `registries.<name>.token` from Cargo's `credentials.toml` and legacy
@@ -2918,8 +2906,10 @@ failures so reporting cannot mask the publish result.
 `cargo_registry_output.extract_published_registry` reads Cargo's
 `Published … at registry …` or `Uploaded … to registry …` status line, strips
 forced-colour ANSI escapes, and returns a registry only when the line names the
-current crate and version exactly once. The value is display-only: lading never
-passes `--registry`, and every other case is reported as `registry unknown`.
+current crate and version exactly once. Unconfirmed evidence is reported as
+`registry unknown`. Checked publishes pass `--registry crates-io` to Cargo.
+Ordinary publishes leave registry selection to Cargo. The extracted registry is
+display evidence in both cases.
 
 #### Stream relay helpers
 
@@ -3202,10 +3192,11 @@ observations.
 `_PublicationPipelineState`, and `_dispatch_publication`.
 
 `_package_crate` receives the crate, publication state and runner. It returns a
-`PublishedDecision` for the publish phase. A checked publish returns a skip
-when the registry already holds the matching archive. Otherwise it runs
-`cargo package` in the staged crate root and returns the decision to proceed.
-`_publish_crate` receives that decision with the same crate, state and runner.
+`_PhaseCompletion` carrying a `PhaseResult`. A matching registry archive makes
+`decide_published` return `PublishedDecision.SKIP`, which the package phase
+records as `PhaseResult.ALREADY_PUBLISHED`. Otherwise the phase runs
+`cargo package` in the staged crate root and returns its result.
+`_publish_crate` receives that `PhaseResult` with the crate, state and runner.
 
 The dry-run pipeline collects decisions by crate during the packaging phase and
 passes them into the publish phase. The live pipeline passes each crate's

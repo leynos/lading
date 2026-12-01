@@ -80,6 +80,15 @@ def test_unreconstructible_exception_is_replaced_by_a_redacted_lading_error() ->
     assert safe.__cause__ is None, "it must be chained to nothing"
 
 
+def test_replacement_leaves_scope_without_the_original_exception() -> None:
+    """An escaping replacement carries no reference to the unsafe original."""
+    with pytest.raises(LadingError) as caught, use_secrets((_LEAK,)):
+        raise _StubbornError
+
+    assert caught.value.__context__ is None, "discard the original context"
+    assert caught.value.__cause__ is None, "discard the original cause"
+
+
 def _fail_inside_the_scope() -> None:
     """Raise an error quoting the secret from inside an active scope."""
     with use_secrets((_LEAK,)):

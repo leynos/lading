@@ -11,9 +11,13 @@ from lading.commands.publish_archive_check import (
     PublishedDecision,
     create_verifier,
 )
-from lading.commands.publish_archive_outcomes import ArchiveOutcome, CrateOutcome
+from lading.commands.publish_archive_outcomes import (
+    ArchiveOutcome,
+    ArchiveRecorder,
+    CrateOutcome,
+)
 from lading.commands.publish_digest_files import sha256_file
-from lading.commands.publish_digest_run import archive_summary
+from lading.commands.publish_digest_report import archive_summary
 from lading.commands.publish_digests import ExpectedDigests
 from lading.commands.publish_errors import (
     ArchiveMismatchError,
@@ -53,7 +57,7 @@ def test_missing_archive_is_reported_with_its_path(tmp_path: Path) -> None:
         verifier.check_archive(crate, crate.root_path, PACKAGED)
 
     assert "alpha-0.1.0.crate" in str(excinfo.value), "the path must be named"
-    assert [decided.outcome for decided in verifier.outcomes] == [
+    assert [decided.outcome for decided in verifier.recorder.outcomes] == [
         ArchiveOutcome.UNAVAILABLE
     ], "the crate is recorded as unavailable, never as verified"
 
@@ -69,10 +73,11 @@ def test_outcomes_are_kept_in_decision_order(tmp_path: Path) -> None:
     verifier.mark_unverified(second, "no archive")
     verifier.check_archive(first, first.root_path, PACKAGED)
 
-    assert [outcome.crate for outcome in verifier.outcomes] == ["beta", "alpha"], (
-        "outcomes must keep the order they were decided in"
-    )
-    assert verifier.outcomes[0].outcome is ArchiveOutcome.UNVERIFIED, (
+    assert [outcome.crate for outcome in verifier.recorder.outcomes] == [
+        "beta",
+        "alpha",
+    ], "outcomes must keep the order they were decided in"
+    assert verifier.recorder.outcomes[0].outcome is ArchiveOutcome.UNVERIFIED, (
         "the unmatched crate must be recorded as unverified"
     )
 
@@ -87,7 +92,7 @@ def test_mismatch_leaves_a_mismatch_outcome(tmp_path: Path) -> None:
     with pytest.raises(ArchiveMismatchError):
         verifier.check_archive(crate, crate.root_path, PACKAGED)
 
-    assert verifier.outcomes[0].outcome is ArchiveOutcome.MISMATCH, (
+    assert verifier.recorder.outcomes[0].outcome is ArchiveOutcome.MISMATCH, (
         "a refused archive must be recorded as a mismatch"
     )
 
@@ -142,7 +147,7 @@ def _injected(
         expected,
         lambda root: CargoOutputDirectories(root / "target", root / "target"),
         lambda name, version: published,
-        observer,
+        ArchiveRecorder(observer),
         sha256_file,
         archive_stamp,
     )
@@ -159,7 +164,7 @@ def test_fetching_a_digest_does_not_decide_an_archive_outcome(
     result = verifier.fetch_published_digest(crate)
 
     assert result == digest(OTHER_ARCHIVE), "the lookup must return the registry digest"
-    assert not verifier.outcomes, "no outcome may be recorded by a lookup"
+    assert not verifier.recorder.outcomes, "no outcome may be recorded by a lookup"
     assert not observer.seen, "the observer must not be told"
 
 
@@ -170,7 +175,9 @@ def test_outcome_query_does_not_fetch_or_notify(tmp_path: Path) -> None:
     fetch = mock.Mock()
     verifier.fetch = fetch
 
-    assert verifier.outcome_of(crate) is None, "the crate has no recorded outcome"
+    assert verifier.recorder.outcome_of(crate) is None, (
+        "the crate has no recorded outcome"
+    )
     fetch.assert_not_called()
     assert not observer.seen, "a query cannot notify the archive observer"
 
@@ -185,7 +192,7 @@ def test_settling_a_published_version_is_an_explicit_command(tmp_path: Path) -> 
     assert skipped is PublishedDecision.SKIP, (
         "an identical archive means the crate is skipped"
     )
-    assert verifier.outcome_of(crate) is ArchiveOutcome.ALREADY_PUBLISHED, (
+    assert verifier.recorder.outcome_of(crate) is ArchiveOutcome.ALREADY_PUBLISHED, (
         "the outcome must be recorded"
     )
     assert [item.outcome for item in observer.seen] == [
@@ -201,7 +208,7 @@ def test_settling_an_unpublished_version_decides_nothing(tmp_path: Path) -> None
     assert verifier.decide_published(crate) is PublishedDecision.PROCEED, (
         "not published means proceed"
     )
-    assert not verifier.outcomes, "nothing may be recorded"
+    assert not verifier.recorder.outcomes, "nothing may be recorded"
     assert not observer.seen, "nothing may be announced"
 
 
@@ -232,7 +239,7 @@ def test_failed_lookup_query_raises_without_recording(tmp_path: Path) -> None:
     with pytest.raises(PublishedArchiveUnavailableError):
         verifier.fetch_published_digest(crate)
 
-    assert not verifier.outcomes, "a query records no outcome"
+    assert not verifier.recorder.outcomes, "a query records no outcome"
 
 
 def _unavailable_fetch(name: str, version: str) -> str | None:
@@ -256,7 +263,7 @@ def test_failed_lookup_is_recorded_and_counted_as_unavailable(tmp_path: Path) ->
     with pytest.raises(PublishedArchiveUnavailableError):
         verifier.decide_published(crate)
 
-    assert verifier.outcome_of(crate) is ArchiveOutcome.UNAVAILABLE, (
+    assert verifier.recorder.outcome_of(crate) is ArchiveOutcome.UNAVAILABLE, (
         "the failed lookup is recorded as unavailable"
     )
     assert metrics.counter_value("publish.archive_check", outcome="unavailable") == 1, (
@@ -278,7 +285,7 @@ def test_cargo_reported_version_missing_from_crates_io_is_unavailable(
     with pytest.raises(ArchiveUnavailableError):
         verifier.confirm_already_published(crate)
 
-    assert verifier.outcome_of(crate) is ArchiveOutcome.UNAVAILABLE, (
+    assert verifier.recorder.outcome_of(crate) is ArchiveOutcome.UNAVAILABLE, (
         "the uncomparable version is recorded as unavailable"
     )
 

@@ -6,7 +6,7 @@ announces each decision, so the verifier itself neither logs nor counts;
 :class:`LoggingObserver` is the production observer, which writes the log line
 and increments the ``publish.archive_check`` counter. Rendering outcomes for the
 publish summary is presentation, and lives in
-:mod:`lading.commands.publish_digest_run`.
+:mod:`lading.commands.publish_digest_report`.
 
 Examples
 --------
@@ -18,12 +18,16 @@ True
 True
 """
 
+import collections.abc as cabc
 import dataclasses as dc
 import enum
 import logging
 import typing as typ
 
 from lading.utils import metrics
+
+if typ.TYPE_CHECKING:
+    from lading.workspace import WorkspaceCrate
 
 LOGGER = logging.getLogger(__name__)
 
@@ -77,6 +81,32 @@ class ArchiveObserver(typ.Protocol):
     def outcome_decided(self, decided: CrateOutcome) -> None:
         """Handle one decided outcome."""
         ...
+
+
+@dc.dataclass(slots=True)
+class ArchiveRecorder:
+    """Own one run's recorded decisions and announce new outcomes."""
+
+    observer: ArchiveObserver
+    _outcomes: dict[str, CrateOutcome] = dc.field(default_factory=dict, init=False)
+
+    def record(
+        self, crate: WorkspaceCrate, outcome: ArchiveOutcome, detail: str
+    ) -> None:
+        """Store an outcome before notifying its observer."""
+        decided = CrateOutcome(crate.name, crate.version, outcome, detail)
+        self._outcomes[crate.name] = decided
+        self.observer.outcome_decided(decided)
+
+    def outcome_of(self, crate: WorkspaceCrate) -> ArchiveOutcome | None:
+        """Return the current outcome without I/O or notification."""
+        decided = self._outcomes.get(crate.name)
+        return None if decided is None else decided.outcome
+
+    @property
+    def outcomes(self) -> cabc.Sequence[CrateOutcome]:
+        """Entries in the order they were initially recorded."""
+        return tuple(self._outcomes.values())
 
 
 class LoggingObserver:

@@ -12,11 +12,19 @@ from lading import config as config_module
 from lading.commands import publish
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import ExpectedDigestsError
+from lading.utils.log_redaction import protect_scope_logging
 from lading.utils.redaction import REDACTED, redact_text
-from lading.utils.secret_scope import redact_active, use_secrets
+from lading.utils.secret_scope import use_secrets
 from tests.helpers.publish_digests import PublishRig
 
 _LEAK = "exc-credential-44dd55ee66ff"
+
+
+@contextlib.contextmanager
+def _logged_scope(secrets: cabc.Iterable[str]) -> cabc.Generator[None]:
+    """Use the same explicit logging boundary as a checked command."""
+    with use_secrets(secrets) as scope, protect_scope_logging(scope):
+        yield
 
 
 def _redact(text: str) -> str:
@@ -99,7 +107,7 @@ def test_extra_fields_are_redacted_for_a_handler_on_a_specific_logger() -> None:
     target.setLevel(logging.INFO)
     target.addHandler(handler)
     try:
-        with use_secrets((_LEAK,)):
+        with _logged_scope((_LEAK,)):
             target.info(
                 "event",
                 extra={"note": f"token {_LEAK}", "nested": {"k": [f"v {_LEAK}"]}},
@@ -142,7 +150,7 @@ def test_nested_scopes_hide_a_longer_token_whole() -> None:
     target.setLevel(logging.INFO)
     target.addHandler(handler)
     try:
-        with use_secrets((short,)), use_secrets((long,)):
+        with _logged_scope((short,)), _logged_scope((long,)):
             target.info("token %s", long, extra={"note": [f"also {long}"]})
     finally:
         target.removeHandler(handler)
@@ -171,7 +179,7 @@ def test_nested_scope_filters_hide_a_longer_token_whole() -> None:
     root = logging.getLogger()
     root.addHandler(handler)
     try:
-        with use_secrets((short,)), use_secrets((long,)):
+        with _logged_scope((short,)), _logged_scope((long,)):
             # Built directly, so only the handler filters can redact it.
             handler.handle(logging.makeLogRecord({"msg": f"token {long}"}))
     finally:
@@ -208,7 +216,7 @@ def test_rendered_objects_in_extra_fields_are_redacted() -> None:
     target.setLevel(logging.INFO)
     target.addHandler(handler)
     try:
-        with use_secrets((_LEAK,)):
+        with _logged_scope((_LEAK,)):
             target.info(
                 "event", extra={"note": Path(f"/work/{_LEAK}"), "odd": _Unrenderable()}
             )
@@ -221,12 +229,21 @@ def test_rendered_objects_in_extra_fields_are_redacted() -> None:
     assert REDACTED in seen[0], "the redaction must show"
 
 
+def test_secret_scope_alone_leaves_process_logging_unchanged() -> None:
+    """Only the explicit logging boundary installs process-wide hooks."""
+    original_factory = logging.getLogRecordFactory()
+    original_make_record = logging.Logger.makeRecord
+    with use_secrets((_LEAK,)):
+        assert logging.getLogRecordFactory() is original_factory, "keep the factory"
+        assert logging.Logger.makeRecord is original_make_record, "keep record creation"
+
+
 def test_log_hooks_are_restored_after_nested_and_overlapping_scopes() -> None:
     """The process-wide logging hooks are exactly as before once scopes end."""
     original_factory = logging.getLogRecordFactory()
     original_make_record = logging.Logger.makeRecord
-    outer = use_secrets((_LEAK,))
-    inner = use_secrets(("other-secret-value",))
+    outer = _logged_scope((_LEAK,))
+    inner = _logged_scope(("other-secret-value",))
 
     # Nested: inner opens and closes inside outer.
     with outer:
@@ -256,8 +273,7 @@ def _run_overlapping_scopes(
     tasks or threads would, so each ``ContextVar.reset`` restores only what its
     own scope changed and no secret stays active once both have ended.
     """
-    before = redact_active(_LEAK)
-    first, second = use_secrets((_LEAK,)), use_secrets(("another-secret-value",))
+    first, second = _logged_scope((_LEAK,)), _logged_scope(("another-secret-value",))
     first_context, second_context = (
         contextvars.copy_context(),
         contextvars.copy_context(),
@@ -282,6 +298,5 @@ def _run_overlapping_scopes(
     assert logging.Logger.makeRecord is original_make_record, (
         "overlapping: makeRecord restored"
     )
-    assert redact_active(_LEAK) == before == _LEAK, (
-        "no secret may stay active once both scopes have ended"
-    )
+    with use_secrets() as next_scope:
+        assert next_scope.redact(_LEAK) == _LEAK, "a new scope has no inherited value"

@@ -59,6 +59,7 @@ from lading.commands.publish_preflight_arguments import (
 )
 from lading.commands.publish_skip import SkipPreflightDecision, resolve_skip_preflight
 from lading.utils import metrics
+from lading.utils.log_redaction import protect_scope_logging
 from lading.utils.process import append_detail, command_detail, selected_command_output
 from lading.utils.redaction import ordered_secrets, redact_text, registry_token_values
 from lading.utils.secret_scope import use_secrets
@@ -97,8 +98,12 @@ class _PreflightCommandContext:
 
     def hidden(self) -> tuple[str, ...]:
         """Return current secrets plus registry tokens in ``env``, longest first."""
-        known = () if self.scope is None else self.scope.secrets
-        return ordered_secrets((*known, *registry_token_values(self.env or {})))
+        if self.scope is None:
+            return ()
+        return ordered_secrets((
+            *self.scope.secrets,
+            *registry_token_values(self.env or {}),
+        ))
 
 
 def _run_aux_build_commands(
@@ -259,7 +264,7 @@ def _run_preflight_checks(workspace_root: Path, request: PreflightRequest) -> No
         return
     overrides = request.configuration.preflight.env_overrides
     hidden = (*request.secrets, *registry_token_values(dict(overrides)))
-    with use_secrets(hidden) as scope:
+    with use_secrets(hidden) as scope, protect_scope_logging(scope):
         _run_checks(workspace_root, request, scope=scope)
 
 

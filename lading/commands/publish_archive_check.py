@@ -1,11 +1,12 @@
 """Compare crate archives with the digests ``--expect-digests`` recorded.
 
 :class:`ArchiveVerifier` is the unit that computes and compares digests and
-records outcomes. Everything else it needs is injected: where Cargo wrote an
+coordinates comparisons and publishes outcomes through its recorder. Its
+ports supply where Cargo wrote an
 archive (:mod:`lading.commands.publish_target_dir`), what crates.io holds
 (:mod:`lading.commands.publish_registry`), and who is told of each decision
 (:class:`~lading.commands.publish_archive_outcomes.ArchiveObserver`). Rendering
-for the publish summary lives in :mod:`lading.commands.publish_digest_run`.
+for the publish summary lives in :mod:`lading.commands.publish_digest_report`.
 
 The pipeline records registry decisions before packaging, checks the archive
 after packaging and publishing, and records unverified crates when dry runs
@@ -24,20 +25,29 @@ import typing as typ
 from pathlib import Path
 
 from lading.commands.publish_archive_outcomes import (
-    ArchiveObserver,
     ArchiveOutcome,
-    CrateOutcome,
+    ArchiveRecorder,
     LoggingObserver,
+)
+from lading.commands.publish_archive_policy import (
+    DRY_RUN_PUBLISH as DRY_RUN_PUBLISH,
+)
+from lading.commands.publish_archive_policy import (
+    PACKAGED as PACKAGED,
+)
+from lading.commands.publish_archive_policy import (
+    UPLOADED as UPLOADED,
+)
+from lading.commands.publish_archive_policy import (
+    ArchiveComparison,
+    ArchivePhase,
 )
 from lading.commands.publish_digest_files import sha256_file
 from lading.commands.publish_digests import ExpectedDigests, crate_archive_filename
 from lading.commands.publish_errors import (
-    ArchiveMismatchError,
     ArchiveUnavailableError,
     PublishedArchiveConflictError,
     PublishedArchiveUnavailableError,
-    PublishPreflightError,
-    UploadedArchiveMismatchError,
 )
 from lading.commands.publish_target_dir import (
     CargoTargetLocator,
@@ -63,66 +73,6 @@ class PublishedDecision(enum.Enum):
     SKIP = enum.auto()
 
 
-@dc.dataclass(frozen=True, slots=True)
-class _Comparison:
-    """An expected digest set against the digest actually found."""
-
-    expected: str
-    actual: str
-
-    @property
-    def is_match(self) -> bool:
-        """Whether the two digests are the same."""
-        return self.expected == self.actual
-
-    def describe(self) -> str:
-        """Render both digests the way every mismatch message presents them."""
-        return f"expected sha256 {self.expected}, actual sha256 {self.actual}"
-
-
-@dc.dataclass(frozen=True, slots=True)
-class ArchivePhase:
-    """How a check on a local archive words and classifies its failure.
-
-    The packaged and uploaded checks differ only in this vocabulary and in the
-    error class, so one method owns the comparison and each phase supplies it.
-    """
-
-    error_cls: type[PublishPreflightError]
-    differs_message: str
-    matches_detail: str
-    differs_detail: str
-
-
-PACKAGED = ArchivePhase(
-    error_cls=ArchiveMismatchError,
-    differs_message=(
-        "The archive for crate {crate} differs from the digest expected in "
-        "{source}; refusing to publish it"
-    ),
-    matches_detail="packaged archive matches",
-    differs_detail="packaged archive differs",
-)
-DRY_RUN_PUBLISH = ArchivePhase(
-    error_cls=ArchiveMismatchError,
-    differs_message=(
-        "The archive cargo publish --dry-run packaged for crate {crate} differs "
-        "from the digest expected in {source}"
-    ),
-    matches_detail="dry-run publish archive matches",
-    differs_detail="dry-run publish archive differs",
-)
-UPLOADED = ArchivePhase(
-    error_cls=UploadedArchiveMismatchError,
-    differs_message=(
-        "The uploaded bytes for crate {crate} differ from the digest expected "
-        "in {source}, and the upload cannot be undone"
-    ),
-    matches_detail="uploaded archive matches",
-    differs_detail="uploaded archive differs",
-)
-
-
 @dc.dataclass(slots=True)
 class ArchiveVerifier:
     """Compare crate archives with the caller's expected digests.
@@ -137,8 +87,8 @@ class ArchiveVerifier:
         Returns Cargo's target and build directories for a crate root.
     fetch : PublishedDigestFetcher
         Reports the digest of an already-published archive.
-    observer : ArchiveObserver
-        Told of every outcome as it is decided.
+    recorder : ArchiveRecorder
+        Stores and announces resolved archive outcomes.
     hash_archive : Callable[[Path], str]
         Read and hash the selected archive.
     stamp_archive : Callable[[Path], ArchiveStamp | None]
@@ -148,18 +98,9 @@ class ArchiveVerifier:
     expected: ExpectedDigests
     locate_target: cabc.Callable[[Path], CargoOutputDirectories]
     fetch: PublishedDigestFetcher
-    observer: ArchiveObserver
+    recorder: ArchiveRecorder
     hash_archive: cabc.Callable[[Path], str]
     stamp_archive: cabc.Callable[[Path], ArchiveStamp | None]
-    _outcomes: dict[str, CrateOutcome] = dc.field(default_factory=dict, init=False)
-
-    def _record(
-        self, crate: WorkspaceCrate, outcome: ArchiveOutcome, detail: str
-    ) -> None:
-        """Remember ``outcome`` for ``crate`` and tell the observer."""
-        decided = CrateOutcome(crate.name, crate.version, outcome, detail)
-        self._outcomes[crate.name] = decided
-        self.observer.outcome_decided(decided)
 
     def _archive_paths(
         self, crate: WorkspaceCrate, crate_root: Path, phase: ArchivePhase
@@ -191,7 +132,7 @@ class ArchiveVerifier:
                 for path in self._archive_paths(crate, crate_root, phase)
             )
         except ArchiveUnavailableError:
-            self._record(
+            self.recorder.record(
                 crate, ArchiveOutcome.UNAVAILABLE, "archive path could not be inspected"
             )
             raise
@@ -243,26 +184,28 @@ class ArchiveVerifier:
             )
             actual = self._digest_archive(candidates)
         except ArchiveUnavailableError:
-            self._record(crate, ArchiveOutcome.UNAVAILABLE, "archive could not be read")
+            self.recorder.record(
+                crate, ArchiveOutcome.UNAVAILABLE, "archive could not be read"
+            )
             raise
-        comparison = _Comparison(self.expected.digest_for(crate), actual)
+        comparison = ArchiveComparison(self.expected.digest_for(crate), actual)
         if not comparison.is_match:
-            self._record(crate, ArchiveOutcome.MISMATCH, phase.differs_detail)
+            self.recorder.record(crate, ArchiveOutcome.MISMATCH, phase.differs_detail)
             summary = phase.differs_message.format(
                 crate=f"{crate.name} {crate.version}", source=self.expected.source
             )
             message = f"{summary} ({comparison.describe()})"
             raise phase.error_cls(message)
-        if self.outcome_of(crate) is ArchiveOutcome.UNVERIFIED:
+        if self.recorder.outcome_of(crate) is ArchiveOutcome.UNVERIFIED:
             # A dry run that could not package the crate keeps saying so: a
             # later archive matching does not undo that it went unchecked
             # where the failure was downgraded.
             return
-        self._record(crate, ArchiveOutcome.VERIFIED, phase.matches_detail)
+        self.recorder.record(crate, ArchiveOutcome.VERIFIED, phase.matches_detail)
 
     def mark_unverified(self, crate: WorkspaceCrate, reason: str) -> None:
         """Record that no archive for ``crate`` could be compared."""
-        self._record(crate, ArchiveOutcome.UNVERIFIED, reason)
+        self.recorder.record(crate, ArchiveOutcome.UNVERIFIED, reason)
 
     def fetch_published_digest(self, crate: WorkspaceCrate) -> str | None:
         """Fetch the digest crates.io holds for ``crate``'s version.
@@ -307,31 +250,28 @@ class ArchiveVerifier:
             published = self.fetch_published_digest(crate)
         except PublishedArchiveUnavailableError:
             detail = "published archive lookup failed"
-            self._record(crate, ArchiveOutcome.UNAVAILABLE, detail)
+            self.recorder.record(crate, ArchiveOutcome.UNAVAILABLE, detail)
             raise
         if published is None:
             return PublishedDecision.PROCEED
-        comparison = _Comparison(self.expected.digest_for(crate), published)
+        comparison = ArchiveComparison(self.expected.digest_for(crate), published)
         if not comparison.is_match:
-            self._record(crate, ArchiveOutcome.CONFLICT, "published archive differs")
+            self.recorder.record(
+                crate, ArchiveOutcome.CONFLICT, "published archive differs"
+            )
             message = (
                 f"Crate {crate.name} {crate.version} is already published with a "
                 f"different archive ({comparison.describe()}). A "
                 "published version cannot be replaced; release a new version"
             )
             raise PublishedArchiveConflictError(message)
-        if self.outcome_of(crate) is not ArchiveOutcome.UNVERIFIED:
+        if self.recorder.outcome_of(crate) is not ArchiveOutcome.UNVERIFIED:
             # An unverified crate keeps saying so: nothing was compared locally,
             # and the published bytes are not the archive this run packaged.
-            self._record(
+            self.recorder.record(
                 crate, ArchiveOutcome.ALREADY_PUBLISHED, "skipping cargo publish"
             )
         return PublishedDecision.SKIP
-
-    def outcome_of(self, crate: WorkspaceCrate) -> ArchiveOutcome | None:
-        """Return the outcome decided so far for ``crate``, if any."""
-        decided = self._outcomes.get(crate.name)
-        return None if decided is None else decided.outcome
 
     def confirm_already_published(self, crate: WorkspaceCrate) -> None:
         """Compare a version Cargo says exists, when the pre-publish check missed it.
@@ -347,7 +287,7 @@ class ArchiveVerifier:
             If the published archive cannot be fetched or hashed.
         """  # ruff: ignore[docstring-extraneous-exception]  # raised by decide_published
         if self.decide_published(crate) is PublishedDecision.PROCEED:
-            self._record(
+            self.recorder.record(
                 crate, ArchiveOutcome.UNAVAILABLE, "crates.io does not serve it"
             )
             message = (
@@ -356,11 +296,6 @@ class ArchiveVerifier:
                 "it cannot be compared with the expected digest"
             )
             raise ArchiveUnavailableError(message)
-
-    @property
-    def outcomes(self) -> cabc.Sequence[CrateOutcome]:
-        """Each decided crate's outcome, in the order they were decided."""
-        return tuple(self._outcomes.values())
 
 
 def create_verifier(
@@ -391,9 +326,9 @@ def create_verifier(
     """
     return ArchiveVerifier(
         expected,
-        CargoTargetLocator(runner, redact),
+        CargoTargetLocator(runner, redact).resolve,
         fetch,
-        LoggingObserver(),
+        ArchiveRecorder(LoggingObserver()),
         sha256_file,
         archive_stamp,
     )

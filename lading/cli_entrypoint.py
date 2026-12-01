@@ -8,6 +8,7 @@ and diagnostics. Command adapters live in :mod:`lading.cli`.
 import collections.abc as cabc
 import os
 import sys
+from functools import partial
 
 from cyclopts import CycloptsError
 
@@ -25,21 +26,24 @@ from .commands.bump import BumpOptionsError
 from .commands.bump_manifest_rewrite_model import ManifestRewriteError
 from .utils import metrics, normalize_workspace_root
 from .utils.confinement import BumpPreflightError
-from .utils.secret_scope import active_secrets, redact_active
 from .workspace import WorkspaceModelError
 
 
-def _redact_parse_error(error: CycloptsError) -> CycloptsError:
+def _redact_parse_error(
+    error: CycloptsError, *, redact: cabc.Callable[[str], str]
+) -> CycloptsError:
     """Replace the diagnostic text before Cyclopts sends it to Rich."""
-    return CycloptsError(msg=redact_active(str(error)))
+    return CycloptsError(msg=redact(str(error)))
 
 
-def _dispatch_and_print(tokens: cabc.Sequence[str]) -> int:
+def _dispatch_and_print(
+    tokens: cabc.Sequence[str], *, redact: cabc.Callable[[str], str] = str
+) -> int:
     """Execute the Cyclopts app and print command results."""
     try:
         result = (
-            app(tokens, error_formatter=_redact_parse_error)
-            if active_secrets()
+            app(tokens, error_formatter=partial(_redact_parse_error, redact=redact))
+            if redact is not str
             else app(tokens)
         )
     except SystemExit as err:
@@ -48,7 +52,7 @@ def _dispatch_and_print(tokens: cabc.Sequence[str]) -> int:
             return 0
         if isinstance(code, int):
             return code
-        print_error(str(code))
+        print_error(str(code), redact=redact)
         return 1
     match result:
         case None:
@@ -60,7 +64,7 @@ def _dispatch_and_print(tokens: cabc.Sequence[str]) -> int:
         case int():
             status = result
         case _:
-            print(redact_active(str(result)))
+            print(redact(str(result)))
             status = 0
     return status
 
@@ -87,11 +91,11 @@ def main(argv: cabc.Sequence[str] | None = None) -> int:
     """
     tokens = list(sys.argv[1:] if argv is None else argv)
     # The composition root: the one place the ambient environment is read.
-    with hidden_for(tokens, os.environ):
-        return _main(tokens)
+    with hidden_for(tokens, os.environ) as scope:
+        return _main(tokens, redact=str if scope is None else scope.redact)
 
 
-def _main(argv: cabc.Sequence[str]) -> int:
+def _main(argv: cabc.Sequence[str], *, redact: cabc.Callable[[str], str]) -> int:
     """Run the command line for ``argv``; see :func:`main`.
 
     Returns
@@ -112,14 +116,14 @@ def _main(argv: cabc.Sequence[str]) -> int:
         workspace_override, remaining = _extract_workspace_override(list(argv))
         workspace_root = normalize_workspace_root(workspace_override)
         if not remaining:
-            _dispatch_and_print(remaining)  # Print usage message
+            _dispatch_and_print(remaining, redact=redact)  # Print usage message
             return 2  # Standard exit code for missing subcommand
         previous_config = app.config
         config_loader = config.build_loader(workspace_root)
         try:
             configuration = config.load_from_loader(config_loader)
         except config.ConfigurationError as exc:
-            print_error(f"Configuration error: {exc}")
+            print_error(f"Configuration error: {exc}", redact=redact)
             return 1
         app.config = (config_loader,)
         try:
@@ -128,14 +132,14 @@ def _main(argv: cabc.Sequence[str]) -> int:
                 config.use_configuration(configuration),
                 _recorded_command_tokens(remaining),
             ):
-                return _dispatch_with_diagnostics(remaining)
+                return _dispatch_with_diagnostics(remaining, redact=redact)
         finally:
             app.config = previous_config
     except KeyboardInterrupt:
-        print_error("\nOperation cancelled by user.")
+        print_error("\nOperation cancelled by user.", redact=redact)
         return 130
     except Exception as exc:  # ruff: ignore[blind-except] - fallback guard for CLI entry point
-        print_error(f"Unexpected error: {exc}")
+        print_error(f"Unexpected error: {exc}", redact=redact)
         return 1
 
 
@@ -151,7 +155,9 @@ def _manifest_rewrite_detail(error: ManifestRewriteError) -> str:
     return "" if not parts else f" ({', '.join(parts)})"
 
 
-def _dispatch_with_diagnostics(remaining: cabc.Sequence[str]) -> int:
+def _dispatch_with_diagnostics(
+    remaining: cabc.Sequence[str], *, redact: cabc.Callable[[str], str] = str
+) -> int:
     """Dispatch ``remaining`` and translate expected domain failures.
 
     Parameters
@@ -167,22 +173,22 @@ def _dispatch_with_diagnostics(remaining: cabc.Sequence[str]) -> int:
         model failure keeps its established ``Workspace error:`` diagnostic.
     """
     try:
-        return _dispatch_and_print(remaining)
+        return _dispatch_and_print(remaining, redact=redact)
     except ManifestRewriteError as exc:
         # A configured fixture rewrite failed before or during the commit;
         # the message names the offending manifest or pattern, and a write
         # failure also reports its path and progress.
         detail = _manifest_rewrite_detail(exc)
-        print(f"Manifest rewrite error: {exc}{detail}", file=sys.stderr)
+        print_error(f"Manifest rewrite error: {exc}{detail}", redact=redact)
         return 1
     except BumpPreflightError as exc:
         # A rejected write plan is a validation failure, not an unexpected
         # error: it exits before any workspace file was touched (issue #409).
-        print_error(f"Preflight error: {exc}")
+        print_error(f"Preflight error: {exc}", redact=redact)
         return 1
     except BumpOptionsError as exc:
-        print(str(exc), file=sys.stderr)
+        print_error(str(exc), redact=redact)
         return 1
     except WorkspaceModelError as exc:
-        print_error(f"Workspace error: {exc}")
+        print_error(f"Workspace error: {exc}", redact=redact)
         return 1

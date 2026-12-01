@@ -1041,10 +1041,10 @@ failures, so reporting cannot mask the publish result.
 
 The registry comes from Cargo's captured `Published … at registry …` or
 `Uploaded … to registry …` status line, matched against the current crate and
-version. Lading does not pass `--registry`, and a manifest `publish` allowlist
-does not prove the effective target, so the adapter reports `unknown` for a dry
-run, an already-published skip, a failure, and any absent, ambiguous, or
-conflicting line. Registry reporting is display-only.
+version. Checked publishes pass `--registry crates-io`, and ordinary publishes
+leave registry selection to Cargo. The adapter reports `unknown` for a dry run,
+an already-published skip, a failure, and any absent, ambiguous, or conflicting
+line. The reported value records what Cargo stated.
 
 Two limits are inherent. `SIGTERM` and hard termination end the process before
 the finalizer runs, and a CLI workspace-discovery failure happens before
@@ -1069,13 +1069,12 @@ publishes and every other command are unchanged.
   what it learned passes to the enclosing scope, so a token stays hidden until
   the outermost scope ends. An exception leaving a scope is sanitized on its
   way out.
-- **Process-wide log hooks.** While any scope is open,
-  `lading.utils.log_redaction` installs a log-record factory, a wrapper around
-  `Logger.makeRecord` for `extra` fields, and a filter on the root handlers.
-  These are process-wide, so a record from any logger is redacted with the
-  combined values of every open scope; they are removed when the last scope
-  ends. This is a deliberate, isolated exception to the rule that a library
-  leaves global logging state alone.
+- **Process-wide log hooks.** Checked entry points activate
+  `protect_scope_logging` for their invocation. It installs a log-record
+  factory, a wrapper around `Logger.makeRecord` for `extra` fields, and a
+  filter on the root handlers. Logs use the combined values of every protected
+  scope until its hooks are removed. This is the isolated exception to the rule
+  that the library leaves global logging state alone.
 - **Cargo credentials-file reads.** `lading.runtime.credentials` reads
   `registry.token` and `registries.<name>.token` from `credentials.toml` and
   the legacy `credentials` file: once at the entry point and again for each

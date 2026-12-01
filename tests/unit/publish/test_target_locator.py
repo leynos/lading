@@ -48,9 +48,9 @@ def test_each_crate_root_is_asked_once_and_remembered() -> None:
     cargo = _Cargo()
     locator = CargoTargetLocator(cargo)
 
-    first = locator(Path("/ws/alpha"))
-    again = locator(Path("/ws/alpha"))
-    other = locator(Path("/ws/beta"))
+    first = locator.resolve(Path("/ws/alpha"))
+    again = locator.resolve(Path("/ws/alpha"))
+    other = locator.resolve(Path("/ws/beta"))
 
     assert (
         first
@@ -71,7 +71,7 @@ def test_unusable_cargo_metadata_is_reported(stdout: str) -> None:
     locator = CargoTargetLocator(_Cargo(stdout))
 
     with pytest.raises(ArchiveUnavailableError, match="target directory"):
-        locator(Path("/ws/alpha"))
+        locator.resolve(Path("/ws/alpha"))
 
 
 def test_multiple_fresh_publish_candidates_are_ambiguous(tmp_path: Path) -> None:
@@ -99,7 +99,7 @@ def test_locator_uses_the_supplied_redaction_outside_ambient_scope() -> None:
         use_secrets(("illustrative phrase",)),
         pytest.raises(ArchiveUnavailableError) as failed,
     ):
-        locator(Path("/ws/sample"))
+        locator.resolve(Path("/ws/sample"))
 
     assert str(failed.value).endswith("illustrative phrase"), (
         "only the supplied transform should determine the adapter's message"
@@ -113,9 +113,9 @@ def test_failed_metadata_with_valid_output_cannot_supply_directories() -> None:
     locator = CargoTargetLocator(cargo)
 
     with pytest.raises(ArchiveUnavailableError, match="cargo metadata exited 101"):
-        locator(crate)
+        locator.resolve(crate)
 
     cargo.exit_code = 0
-    assert locator(crate).target == Path("/targets/alpha"), (
+    assert locator.resolve(crate).target == Path("/targets/alpha"), (
         "a failed answer must not be cached"
     )

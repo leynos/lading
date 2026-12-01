@@ -44,10 +44,10 @@ def test_active_cli_scope_formats_backend_diagnostics_before_rendering(
         raise SystemExit(1)
 
     monkeypatch.setattr(cli_entrypoint, "app", app)
-    with use_secrets((_DISPLAY_MARKER,)):
-        assert cli_entrypoint._dispatch_and_print(("publish",)) == 1, (
-            "the parser's exit status must be preserved"
-        )
+    with use_secrets((_DISPLAY_MARKER,)) as scope:
+        assert (
+            cli_entrypoint._dispatch_and_print(("publish",), redact=scope.redact) == 1
+        ), "the parser's exit status must be preserved"
 
     assert emitted == [f"Example text with{REDACTED}inside."], (
         "the console formatter should receive the redacted diagnostic"
@@ -109,7 +109,7 @@ def test_target_locator_redacts_before_shortening(
         use_secrets((_DISPLAY_MARKER,)) as scope,
         pytest.raises(ArchiveUnavailableError) as raised,
     ):
-        CargoTargetLocator(metadata, scope.redact)(tmp_path)
+        CargoTargetLocator(metadata, scope.redact).resolve(tmp_path)
 
     assert REDACTED in str(raised.value), "the target lookup should show the marker"
 

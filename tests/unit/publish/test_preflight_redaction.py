@@ -19,7 +19,7 @@ _LEAK = "aux-credential-5e4d3c2b1a09"
 
 
 def _request(
-    *, secrets: tuple[str, ...], env_overrides: tuple[tuple[str, str], ...] = ()
+    *, secrets: tuple[str, ...] | None, env_overrides: tuple[tuple[str, str], ...] = ()
 ) -> publish_preflight.PreflightRequest:
     """Return a pre-flight request whose auxiliary build quotes ``_LEAK``."""
     configuration = config_module.LadingConfig(
@@ -69,3 +69,19 @@ def test_override_supplied_registry_token_is_hidden_too(tmp_path: Path) -> None:
         _real_preflight(tmp_path, request)
 
     assert _LEAK not in str(excinfo.value), "the override's value must be hidden"
+
+
+def test_ordinary_auxiliary_diagnostics_keep_their_previous_rendering(
+    tmp_path: Path,
+) -> None:
+    """Plain pre-flight uses the normal formatter for ordinary values."""
+    request = _request(secrets=None, env_overrides=(("CARGO_REGISTRY_TOKEN", "make"),))
+
+    with pytest.raises(
+        PublishPreflightError, match="Auxiliary build command failed"
+    ) as caught:
+        _real_preflight(tmp_path, request)
+
+    assert "make --token=" in str(caught.value), (
+        "ordinary diagnostics retain the command"
+    )
