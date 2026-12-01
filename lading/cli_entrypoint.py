@@ -93,6 +93,9 @@ def _execute(
 def main(argv: cabc.Sequence[str] | None = None) -> int:
     """Entry point for ``python -m lading.cli``.
 
+    Checked publication temporarily protects all process logs while it parses
+    arguments, resolves credentials and executes the command.
+
     Parameters
     ----------
     argv : cabc.Sequence[str] | None
@@ -112,8 +115,14 @@ def main(argv: cabc.Sequence[str] | None = None) -> int:
     """
     tokens = list(sys.argv[1:] if argv is None else argv)
     # The composition root: the one place the ambient environment is read.
-    with hidden_for(tokens, os.environ) as scope:
-        return _main(tokens, scope=scope)
+    try:
+        with hidden_for(tokens, os.environ) as scope:
+            return _main(tokens, scope=scope)
+    except (OSError, RuntimeError) as exc:
+        # Credential resolution runs inside the scope and sanitizes the exception
+        # before it reaches this startup boundary.
+        print_error(f"Could not start lading: {exc}")
+        return 1
 
 
 def _main(argv: cabc.Sequence[str], *, scope: SecretScope | None) -> int:
@@ -126,7 +135,7 @@ def _main(argv: cabc.Sequence[str], *, scope: SecretScope | None) -> int:
     """
     redact = str if scope is None else scope.redact
     try:
-        _configure_logging()
+        _start_logging(scope)
         # Flush the accumulated metrics summary when this CLI process exits.
         # Registered here in bootstrap so the lifecycle is explicit rather than
         # an import-time side effect of lading.utils.metrics.
@@ -163,6 +172,16 @@ def _main(argv: cabc.Sequence[str], *, scope: SecretScope | None) -> int:
     except Exception as exc:  # ruff: ignore[blind-except] - fallback guard for CLI entry point
         print_error(f"Unexpected error: {exc}", redact=redact)
         return 1
+
+
+def _start_logging(scope: SecretScope | None) -> None:
+    """Protect startup's string-valued SystemExit diagnostic when checked."""
+    try:
+        _configure_logging()
+    except SystemExit as error:
+        if scope is not None and isinstance(error.code, str):
+            raise SystemExit(scope.redact(error.code)) from None
+        raise
 
 
 def _manifest_rewrite_detail(error: ManifestRewriteError) -> str:

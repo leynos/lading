@@ -7,7 +7,7 @@ import typing as typ
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 
 from lading.cli_environment import cargo_environment
-from lading.utils.log_redaction import protect_scope_logging
+from lading.utils.log_redaction import protect_process_logging
 from lading.utils.redaction import registry_token_values
 from lading.utils.secret_scope import use_secrets
 
@@ -67,7 +67,7 @@ def protected_environment(
     """
     with (
         use_secrets(registry_token_values(environ), parent=parent) as scope,
-        protect_scope_logging(scope),
+        protect_process_logging(scope),
     ):
         environment = cargo_environment(environ)
         scope.hide(environment.secrets)

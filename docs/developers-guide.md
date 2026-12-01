@@ -2255,7 +2255,7 @@ deliberately narrow and everything it needs is injected:
 - `publish_archive_check.ArchiveVerifier` computes and compares digests and
   records outcomes. `publish_digest_run` selects the registry adapter and
   `create_verifier` binds it with the target locator and outcome observer.
-  Before packaging, `decide_published` calls the injected registry adapter,
+  Before packaging, `settle_published` calls the injected registry adapter,
   compares the result and records the outcome. Packaging precedes publishing
   for each crate in both pipeline modes. Its explicit decision tells the
   publish step whether to skip. Before each Cargo command, `snapshot_archive`
@@ -2340,7 +2340,7 @@ raises a redacted replacement with its implicit context cleared when the type
 cannot be sanitized in place.
 
 The CLI and checked publication entry points explicitly activate
-`protect_scope_logging` beside their secret scopes. The hooks protect records
+`protect_process_logging` beside their secret scopes. The hooks protect records
 at creation, cover `Logger.makeRecord` extra fields and filter root handlers.
 Their process-wide lifetime matches the protected call. Open logging boundaries
 share the combined values so overlapping secrets are redacted whole. The CLI
@@ -3192,7 +3192,7 @@ observations.
 
 `_package_crate` receives the crate, publication state and runner. It returns a
 `_PhaseCompletion` carrying a `PhaseResult`. A matching registry archive makes
-`decide_published` return `PublishedDecision.SKIP`, which the package phase
+`settle_published` return `PublishedDecision.SKIP`, which the package phase
 records as `PhaseResult.ALREADY_PUBLISHED`. Otherwise the phase runs
 `cargo package` in the staged crate root and returns its result.
 `_publish_crate` receives that `PhaseResult` with the crate, state and runner.

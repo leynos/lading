@@ -13,6 +13,7 @@ from lading.commands.publish_index_check import (
     INDEX_LOOKUP_DOWNGRADE_METRIC as _METRIC,
 )
 from lading.utils import metrics
+from lading.utils.redaction import REDACTED
 
 from .conftest import (
     make_config,
@@ -43,7 +44,7 @@ def _invoke_handler(
     *,
     stderr: str,
     missing_crate: str,
-    allow_unpublished_workspace_deps: bool,
+    options: publish_result.PublishExecutionOptions,
 ) -> None:
     """Drive ``_handle_index_missing_version`` for crate beta."""
     workspace_root = tmp_path / "workspace"
@@ -62,29 +63,37 @@ def _invoke_handler(
     publish_result.handle_index_missing_version(
         failure,
         plan=plan,
-        options=publish_pipeline._PublishExecutionOptions(
-            live=False,
-            allow_dirty=True,
-            allow_unpublished_workspace_deps=allow_unpublished_workspace_deps,
-        ),
+        options=options,
     )
 
 
+@pytest.mark.parametrize("redact_label", [False, True])
 def test_downgrade_path_increments_counter(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, *, redact_label: bool
 ) -> None:
     """The in-plan downgrade increments the labelled counter once."""
     caplog.set_level(logging.WARNING, logger="lading.commands.publish")
+
+    label = REDACTED if redact_label else "alpha"
+
+    def redact(text: str) -> str:
+        """Replace the example plan label when the caller requests redaction."""
+        return text.replace("alpha", label)
 
     _invoke_handler(
         tmp_path,
         stderr=INDEX_MISSING_STDERR_BETA,
         missing_crate="alpha",
-        allow_unpublished_workspace_deps=True,
+        options=publish_pipeline._PublishExecutionOptions(
+            live=False,
+            allow_dirty=True,
+            allow_unpublished_workspace_deps=True,
+            redact=redact,
+        ),
     )
 
     assert (
-        metrics.counter_value(_METRIC, subcommand="package", missing_crate="alpha") == 1
+        metrics.counter_value(_METRIC, subcommand="package", missing_crate=label) == 1
     ), "the in-plan downgrade must increment the counter exactly once"
 
 
@@ -121,7 +130,11 @@ def test_raise_paths_do_not_increment_counter(
             tmp_path,
             stderr=stderr,
             missing_crate=missing_crate,
-            allow_unpublished_workspace_deps=allow_unpublished_workspace_deps,
+            options=publish_pipeline._PublishExecutionOptions(
+                live=False,
+                allow_dirty=True,
+                allow_unpublished_workspace_deps=allow_unpublished_workspace_deps,
+            ),
         )
 
     assert not metrics.snapshot(), (

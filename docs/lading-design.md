@@ -1070,7 +1070,7 @@ publishes and every other command are unchanged.
   the outermost scope ends. An exception leaving a scope is sanitized on its
   way out.
 - **Process-wide log hooks.** Checked entry points activate
-  `protect_scope_logging` for their invocation. It installs a log-record
+  `protect_process_logging` for their invocation. It installs a log-record
   factory, a wrapper around `Logger.makeRecord` for `extra` fields, and a
   filter on the root handlers. Logs use the combined values of every protected
   scope until its hooks are removed. This is the isolated exception to the rule

@@ -275,3 +275,33 @@ def test_auxiliary_context_reads_values_learned_after_it_was_created() -> None:
     assert set(context.hidden()) == {_FROM_FILE, _FROM_NAMED}, (
         "a diagnostic must use the latest values in the scope"
     )
+
+
+def test_checked_discovery_uses_a_falsey_runner_override() -> None:
+    """A callable override can define false truthiness and still be supplied."""
+
+    class _FalseyRunner:
+        """Record a harmless discovery invocation without running Cargo."""
+
+        def __init__(self) -> None:
+            """Start with no observed command."""
+            self.observed: tuple[str, ...] | None = None
+
+        def __bool__(self) -> bool:
+            """Report false truthiness independently of whether the runner exists."""
+            return False
+
+        def __call__(
+            self, command: cabc.Sequence[str], **_kwargs: object
+        ) -> tuple[int, str, str]:
+            """Capture the command the checked discovery uses."""
+            self.observed = tuple(command)
+            return (0, "", "")
+
+    override = _FalseyRunner()
+    runner = publish_execution.discovery_runner(SecretScope(), None, override)
+    assert runner is override, "an explicit callable takes precedence"
+    runner(("cargo", "metadata", "--locked"))
+    assert override.observed == ("cargo", "metadata", "--locked"), (
+        "use the supplied runner"
+    )

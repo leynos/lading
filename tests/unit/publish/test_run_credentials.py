@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import publish, publish_preflight
+from lading import workspace as workspace_module
+from lading.commands import publish, publish_plan, publish_preflight
 from lading.commands.publish_credentials import (
     PUBLISH_CREDENTIALS_CHECK_METRIC,
     CredentialCheckOutcome,
@@ -288,9 +289,7 @@ def test_live_publish_without_a_supplied_graph_checks_plan_registries(
     root.mkdir()
     crate = crate_with_registries(root, "alpha", registries=("internal",))
     workspace = make_workspace(root, crate)
-    monkeypatch.setattr(
-        publish, "_ensure_workspace", lambda _workspace, _root: workspace
-    )
+    monkeypatch.setattr(workspace_module, "load_workspace", lambda _root: workspace)
     monkeypatch.setenv("CARGO_HOME", str(_missing_credentials_home(tmp_path)))
 
     with pytest.raises(PublishCredentialsError) as excinfo:
@@ -324,17 +323,17 @@ def test_live_run_rediscovers_the_workspace_after_preflight(
     crate = crate_with_registries(root, "alpha")
     gate_workspace = make_workspace(root, crate)
     fresh_workspace = make_workspace(root, crate)
-    loaded: list[object] = []
+    loaded: list[Path] = []
 
-    def _load_fresh(_workspace: object, _root: Path) -> WorkspaceGraph:
-        """Return a different graph for each discovery and record the input."""
-        loaded.append(_workspace)
+    def _load_fresh(workspace_root: Path) -> WorkspaceGraph:
+        """Return a different graph for each discovery and record the root."""
+        loaded.append(workspace_root)
         if len(loaded) > 2:
             message = "more than two discoveries ran"
             raise AssertionError(message)
         return gate_workspace if len(loaded) == 1 else fresh_workspace
 
-    monkeypatch.setattr(publish, "_ensure_workspace", _load_fresh)
+    monkeypatch.setattr(workspace_module, "load_workspace", _load_fresh)
     captured: list[WorkspaceGraph] = []
 
     def _capture_plan(
@@ -348,7 +347,7 @@ def test_live_run_rediscovers_the_workspace_after_preflight(
         message = "stop after planning"
         raise PublishPreflightError(message)
 
-    monkeypatch.setattr(publish, "plan_publication", _capture_plan)
+    monkeypatch.setattr(publish_plan, "plan_publication", _capture_plan)
 
     with pytest.raises(PublishPreflightError):
         publish.run(
@@ -362,7 +361,7 @@ def test_live_run_rediscovers_the_workspace_after_preflight(
             ),
         )
 
-    assert len(loaded) == 2, (
+    assert loaded == [root, root], (
         "the gate must load the graph, and planning must discover it again"
     )
     assert captured[0] is fresh_workspace, (

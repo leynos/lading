@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from lading import workspace as workspace_module
 from lading.commands import publish, publish_preflight
 
 from .conftest import _real_preflight, make_config, make_crate, make_workspace
@@ -276,7 +277,7 @@ def test_guard_failure_stops_before_later_publish_work(
         raise AssertionError(message)
 
     monkeypatch.setattr(publish_preflight, "_run_preflight_checks", fail_later_work)
-    monkeypatch.setattr(publish, "_ensure_workspace", fail_later_work)
+    monkeypatch.setattr(workspace_module, "load_workspace", fail_later_work)
 
     def dirty_invoke(
         command: cabc.Sequence[str],

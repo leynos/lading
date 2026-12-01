@@ -59,7 +59,7 @@ from lading.commands.publish_preflight_arguments import (
 )
 from lading.commands.publish_skip import SkipPreflightDecision, resolve_skip_preflight
 from lading.utils import metrics
-from lading.utils.log_redaction import protect_scope_logging
+from lading.utils.log_redaction import protect_process_logging
 from lading.utils.process import append_detail, command_detail, selected_command_output
 from lading.utils.redaction import ordered_secrets, redact_text, registry_token_values
 from lading.utils.secret_scope import use_secrets
@@ -270,7 +270,7 @@ def _run_preflight_checks(workspace_root: Path, request: PreflightRequest) -> No
     hidden = (*(request.secrets or ()), *registry_token_values(dict(overrides)))
     with (
         use_secrets(hidden, parent=request.scope) as scope,
-        protect_scope_logging(scope),
+        protect_process_logging(scope),
     ):
         _run_checks(workspace_root, request, scope=scope)
 
@@ -303,7 +303,7 @@ def _run_checks(
     failing ``git status`` is excluded from these metrics.
     """
     started_at = request.clock()
-    command_runner = request.runner or invoke
+    command_runner = invoke if request.runner is None else request.runner
     preflight_config = request.configuration.preflight
     base_env = _build_preflight_environment(preflight_config.env_overrides)
     context = _PreflightCommandContext(command_runner, base_env, scope)

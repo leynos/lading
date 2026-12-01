@@ -37,8 +37,7 @@ from .cli_helpers import _configure_logging as _configure_logging
 from .cli_helpers import _environment_boolean as _environment_boolean
 from .cli_helpers import _extract_workspace_override as _extract_workspace_override
 from .cli_helpers import (
-    _resolve_allow_unpublished_workspace_deps,
-    _skip_preflight_override,
+    _resolve_allow_unpublished_workspace_deps as _resolve_allow_unpublished_workspace_deps,  # ruff: ignore[line-too-long] -- existing facade name requires an explicit re-export
 )
 from .cli_helpers import _resolve_log_level as _resolve_log_level
 from .cli_helpers import _workspace_env as _workspace_env
@@ -90,6 +89,8 @@ from .cli_options import (
 from .cli_options import (
     WorkspaceRootOption as WorkspaceRootOption,
 )
+from .cli_publish_options import _resolve_allow_dirty as _resolve_allow_dirty
+from .cli_publish_options import publish_options
 from .cli_redaction import protected_environment
 from .cli_runner import _CMD_MOX_STUB_ENV as _CMD_MOX_STUB_ENV
 from .cli_runner import _select_runner as _select_runner
@@ -379,63 +380,9 @@ def _publish_with_context(
             root,
             configuration,
             workspace,
-            options=_publish_options(flags, command_runner, checked),
+            options=publish_options(flags, command_runner, checked, os.environ),
         ),
         checked=checked,
-    )
-
-
-def _resolve_allow_dirty(flags: PublishFlags) -> bool:
-    """Resolve ``--forbid-dirty`` against the publish mode.
-
-    An explicit flag wins in both directions. When omitted, live publication
-    forbids a dirty working tree and a dry run allows one, where rehearsing
-    uncommitted work is useful.
-
-    Returns
-    -------
-    bool
-        ``True`` when a dirty working tree is allowed, ``False`` when it is
-        forbidden.
-    """
-    if flags.forbid_dirty is not None:
-        return not flags.forbid_dirty
-    return not flags.live
-
-
-def _publish_options(
-    flags: PublishFlags,
-    command_runner: CommandRunner,
-    checked: CheckedPublishContext | None = None,
-) -> commands.publish.PublishOptions:
-    """Translate the CLI flag bundle into the publish command's options."""
-    return commands.publish.PublishOptions(
-        allow_dirty=_resolve_allow_dirty(flags),
-        live=flags.live,
-        allow_unpublished_workspace_deps=_resolve_allow_unpublished_workspace_deps(
-            live=flags.live,
-            allow_unpublished_workspace_deps=flags.allow_unpublished_workspace_deps,
-        ),
-        # Labelled, not resolved: only the CLI can tell the flag from its
-        # environment variable, while resolving an absent value against
-        # `[preflight] skip` stays with the publish command.
-        skip_preflight=_skip_preflight_override(
-            skip_preflight=flags.skip_preflight, environment=os.environ
-        ),
-        # Forwarded unresolved: a report path implying the measurement is the
-        # publish command's decision, so library callers behave the same.
-        sccache_stats=flags.sccache_stats,
-        sccache_stats_json=flags.sccache_stats_json,
-        summary_json=flags.summary_json,
-        # --keep-staging is the negative of the option it sets: retaining the
-        # staged copy is the exception, so the flag names the exception.
-        cleanup=not flags.keep_staging,
-        expect_digests=flags.expect_digests,
-        # Read here, at the composition root, so the publish command stays
-        # free of ambient state. Only an expectation run consults it.
-        cargo_environment=None if checked is None else checked.environment,
-        scope=None if checked is None else checked.scope,
-        command_runner=command_runner,
     )
 
 

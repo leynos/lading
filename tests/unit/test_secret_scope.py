@@ -4,7 +4,7 @@ import sys
 import typing as typ
 
 from lading.runtime.redacting_runner import redacting_runner
-from lading.utils.log_redaction import protect_scope_logging
+from lading.utils.log_redaction import protect_process_logging
 from lading.utils.secret_scope import SecretScope, use_secrets
 
 if typ.TYPE_CHECKING:
@@ -71,11 +71,11 @@ def test_child_remains_visible_until_the_parent_has_inherited_its_values(
             )
         original_hide(scope, values)
 
-    with use_secrets() as outer, protect_scope_logging(outer) as hooks:
+    with use_secrets() as outer, protect_process_logging(outer) as hooks:
         assert hooks is not None, "the checked caller installs log protection"
         redact_log = hooks.redact
         monkeypatch.setattr(SecretScope, "hide", record_handoff)
-        with use_secrets(parent=outer) as inner, protect_scope_logging(inner):
+        with use_secrets(parent=outer) as inner, protect_process_logging(inner):
             inner.hide((_LEARNED,))
 
     assert registered_during_handoff == [True], (

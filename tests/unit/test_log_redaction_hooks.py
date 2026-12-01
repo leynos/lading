@@ -4,16 +4,20 @@ import collections.abc as cabc
 import contextlib
 import logging
 import threading
+import typing as typ
 from concurrent.futures import ThreadPoolExecutor
+from io import StringIO
 from pathlib import Path
 
 import pytest
+from rich.console import Console
+from rich.logging import RichHandler
 
 from lading import config as config_module
 from lading.commands import publish
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import ExpectedDigestsError
-from lading.utils.log_redaction import protect_scope_logging
+from lading.utils.log_redaction import protect_process_logging
 from lading.utils.redaction import REDACTED, redact_text
 from lading.utils.secret_scope import use_secrets
 from tests.helpers.publish_digests import PublishRig
@@ -24,7 +28,7 @@ _LEAK = "exc-credential-44dd55ee66ff"
 @contextlib.contextmanager
 def _logged_scope(secrets: cabc.Iterable[str]) -> cabc.Generator[None]:
     """Use the same explicit logging boundary as a checked command."""
-    with use_secrets(secrets) as scope, protect_scope_logging(scope):
+    with use_secrets(secrets) as scope, protect_process_logging(scope):
         yield
 
 
@@ -129,9 +133,8 @@ def test_extra_fields_are_redacted_for_a_handler_on_a_specific_logger() -> None:
 def test_nested_scopes_hide_a_longer_token_whole() -> None:
     """An outer secret that prefixes an inner one must not split it.
 
-    Each scope's hooks wrap the previous ones, so the outer scope's hooks see
-    the record first. If they used only the outer secret they would replace the
-    prefix and leave the inner token's suffix in the output.
+    The installed handle must hide the complete value using both scopes.
+    Replacing the outer value first would leave the inner value's suffix.
     """
     short = "token-0123456789abcdef"
     long = f"{short}9876543210"
@@ -164,7 +167,7 @@ def test_nested_scopes_hide_a_longer_token_whole() -> None:
 
 
 def test_nested_scope_filters_hide_a_longer_token_whole() -> None:
-    """The stacked root-handler filters use the one combined set as well."""
+    """The root-handler filter uses the same combined set."""
     short = "token-0123456789abcdef"
     long = f"{short}9876543210"
     seen: list[str] = []
@@ -311,3 +314,67 @@ def test_log_hooks_keep_the_second_thread_protected_after_the_first_exits() -> N
     assert vars(record)["note"] == REDACTED, "the live scope still wraps makeRecord"
     assert logging.getLogRecordFactory() is original_factory, "restore the factory"
     assert logging.Logger.makeRecord is original_make_record, "restore makeRecord"
+
+
+def test_overlapping_scope_joins_handle_under_a_host_factory() -> None:
+    """A host wrapper preserves both the active scope union and its own hook."""
+    old_factory = logging.getLogRecordFactory()
+    short = "illustrative-value"
+    longer = f"{short}-suffix"
+    logger = logging.getLogger("third_party.example")
+    try:
+        with _logged_scope((short,)):
+            protected_factory = logging.getLogRecordFactory()
+
+            def host_factory(*args: object, **kwargs: object) -> logging.LogRecord:
+                """Apply the host wrapper over the existing protection."""
+                return protected_factory(*args, **kwargs)
+
+            logging.setLogRecordFactory(host_factory)
+            with _logged_scope((longer,)):
+                record = logger.makeRecord(
+                    logger.name, logging.INFO, __file__, 0, "%s", (longer,), None
+                )
+                assert record.getMessage() == REDACTED, (
+                    "replace the entire longer value"
+                )
+        assert logging.getLogRecordFactory() is host_factory, (
+            "retain the host's wrapper"
+        )
+        record = logger.makeRecord(
+            logger.name, logging.INFO, __file__, 0, "%s", (longer,), None
+        )
+        assert record.getMessage() == longer, (
+            "leave an unrelated logger alone after exit"
+        )
+    finally:
+        logging.setLogRecordFactory(old_factory)
+
+
+def test_rich_tracebacks_use_redacted_exception_text() -> None:
+    """A rich traceback handler cannot re-render the raw exception."""
+    displayed = StringIO()
+    handler = RichHandler(
+        console=Console(file=displayed, width=100), rich_tracebacks=True
+    )
+    logger = logging.getLogger("third_party.example")
+
+    def fail() -> typ.NoReturn:
+        """Raise a handled exception containing the example value."""
+        message = f"operation failed with {_LEAK}"
+        raise RuntimeError(message)
+
+    logger.addHandler(handler)
+    try:
+        with _logged_scope((_LEAK,)):
+            try:
+                fail()
+            except RuntimeError:
+                logger.exception("handled example")
+    finally:
+        logger.removeHandler(handler)
+
+    rendered = displayed.getvalue()
+    assert "RuntimeError" in rendered, "preserve the visible exception"
+    assert REDACTED in rendered, "show the replacement"
+    assert _LEAK not in rendered, "the original exception data must remain hidden"

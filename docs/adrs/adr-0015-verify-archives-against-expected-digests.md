@@ -113,6 +113,17 @@ with one `<64 hex digits>  <name>-<version>.crate` entry per line.
   never pass through lading, so they cannot be redacted, and only exact values
   are replaced.
 
+A checked entry point installs one temporary process-wide record factory and
+`Logger.makeRecord` wrapper. Dependencies and caller-provided Cargo runners can
+log through their own loggers and handlers, including loggers that do not
+propagate to the root. The factory protects message and exception text before
+any handler receives the record. The wrapper protects structured extras that
+logging adds after the factory runs. A root handler filter also covers records
+constructed outside logging's factory. Ordinary invocations leave these hooks
+alone. Overlapping checked invocations share the same protection, and the last
+scope restores hooks still owned by Lading while preserving wrappers installed
+by the host.
+
 The publish coordinator sets the lockfile flag and supplies the verifier through
 `_PublishExecutionOptions`. Archive reporting is independent of Cargo flag
 selection.

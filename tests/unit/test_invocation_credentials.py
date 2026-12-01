@@ -13,7 +13,7 @@ from pathlib import Path
 
 from lading.runtime.credentials import credential_file_tokens
 from lading.runtime.redacting_runner import redacting_runner
-from lading.utils.log_redaction import protect_scope_logging
+from lading.utils.log_redaction import protect_process_logging
 from lading.utils.redaction import REDACTED
 from lading.utils.secret_scope import SecretScope, use_secrets
 
@@ -56,7 +56,7 @@ def test_a_command_hides_the_token_of_its_own_relative_cargo_home(
     collected = credential_file_tokens(first / _HOME)
     logger = logging.getLogger("lading.commands.publish")
 
-    with use_secrets(collected) as scope, protect_scope_logging(scope):
+    with use_secrets(collected) as scope, protect_process_logging(scope):
         runner = redacting_runner(scope, cargo_home=_HOME)
         exit_code, stdout, _stderr = runner(
             [sys.executable, "-c", _PRINT_FROM_OWN_HOME], cwd=second

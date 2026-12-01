@@ -133,7 +133,9 @@ def _run_recorded_cargo(
     runner: CommandRunner,
 ) -> _TimedCargoResult:
     """Run one timed cargo invocation and record it with the sccache session."""
-    result = _run_timed_cargo(invocation, runner=runner, clock=state.clock)
+    result = _run_timed_cargo(
+        invocation, runner=runner, clock=state.clock, redact=state.options.redact
+    )
     if state.sccache is not None:
         state.sccache.record(
             invocation.crate_name, invocation.subcommand, result.elapsed_seconds
@@ -169,7 +171,7 @@ def _package_crate(
     verifier = options.verifier
     if (
         verifier is not None
-        and verifier.decide_published(crate) is PublishedDecision.SKIP
+        and verifier.settle_published(crate) is PublishedDecision.SKIP
     ):
         return _PhaseCompletion(PhaseResult.ALREADY_PUBLISHED)
     package_args = _cargo_flags(options)

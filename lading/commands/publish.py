@@ -6,7 +6,6 @@ import logging
 import os
 import tempfile
 import typing as typ
-from functools import partial
 from pathlib import Path
 
 from lading import config as config_module
@@ -27,12 +26,14 @@ from lading.commands.publish_options import PublishOptions as PublishOptions
 from lading.commands.publish_options import validate_publication_options
 from lading.commands.publish_outcome_finalizer import PublishOutcomeFinalizer
 from lading.commands.publish_outcomes import PublishLedger
-from lading.commands.publish_plan import PublishPlan, format_plan, plan_publication
+from lading.commands.publish_plan import PublishPlan as PublishPlan
 from lading.commands.publish_plan import PublishPlanError as PublishPlanError
-from lading.utils.log_redaction import protect_scope_logging
+from lading.commands.publish_plan import format_plan
+from lading.commands.publish_plan import plan_publication as plan_publication
+from lading.commands.publish_planning import PublicationPlanning
+from lading.utils.log_redaction import protect_process_logging
 from lading.utils.path import normalize_workspace_root
 from lading.utils.secret_scope import use_secrets
-from lading.workspace import metadata as metadata_module
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -65,38 +66,6 @@ def _ensure_configuration(
         return config_module.load_configuration(workspace_root)
 
 
-def _ensure_workspace(
-    workspace: WorkspaceGraph | None,
-    workspace_root: Path,
-    *,
-    locked: bool = False,
-    redact: cabc.Callable[[str], str] = str,
-) -> WorkspaceGraph:
-    """Return the workspace graph rooted at ``workspace_root``.
-
-    ``locked`` makes discovery fail on a stale lockfile rather than update it.
-
-    Returns
-    -------
-    WorkspaceGraph
-        ``workspace`` when given, otherwise the discovered graph.
-    """
-    if workspace is not None:
-        return workspace
-    from lading.workspace import WorkspaceModelError, load_workspace
-
-    discover = (
-        partial(load_workspace, locked=True, redact=redact)
-        if locked
-        else load_workspace
-    )
-    try:
-        return discover(workspace_root)
-    except FileNotFoundError as exc:  # pragma: no cover - defensive
-        message = f"Workspace root not found: {workspace_root}"
-        raise WorkspaceModelError(message) from exc
-
-
 def _execution_options(
     options: PublishOptions,
     verifier: ArchiveVerifier | None,
@@ -118,47 +87,10 @@ def _execution_options(
 
 
 @dc.dataclass(frozen=True, slots=True)
-class _Planning:
-    """What it takes to plan publication, so it can be done at either point."""
-
-    workspace: WorkspaceGraph | None
-    configuration: config_module.LadingConfig
-    workspace_root: Path
-    # Discovery must not update Cargo.lock when digests are expected.
-    locked: bool = False
-    # Runs workspace discovery when this plan has to discover it, so metadata
-    # output passes through the same redaction as every other command.
-    runner: CommandRunner | None = None
-    redact: cabc.Callable[[str], str] = str
-
-    def workspace_graph(self) -> WorkspaceGraph:
-        """Use the supplied graph or discover it through the checked runner."""
-        scope = (
-            contextlib.nullcontext()
-            if self.runner is None
-            else metadata_module.use_command_runner(self.runner)
-        )
-        with scope:
-            if self.locked:
-                return _ensure_workspace(
-                    self.workspace, self.workspace_root, locked=True, redact=self.redact
-                )
-            return _ensure_workspace(self.workspace, self.workspace_root)
-
-    def plan(self) -> PublishPlan:
-        """Plan publication for the workspace (discovering it when needed)."""
-        return plan_publication(
-            self.workspace_graph(),
-            self.configuration,
-            workspace_root=self.workspace_root,
-        )
-
-
-@dc.dataclass(frozen=True, slots=True)
 class _PreparedPublication:
     """The plan, configuration, verifier and main's run-owned ledger."""
 
-    planning: _Planning
+    planning: PublicationPlanning
     plan: PublishPlan
     verifier: ArchiveVerifier | None
     ledger: PublishLedger
@@ -190,7 +122,9 @@ class _PublicationRun:
         )
 
 
-def _run_live_credential_gate(run: _PublicationRun, planning: _Planning) -> None:
+def _run_live_credential_gate(
+    run: _PublicationRun, planning: PublicationPlanning
+) -> None:
     """Check the live registry before any pre-flight builds."""
     parent = (
         Path(tempfile.gettempdir())
@@ -207,8 +141,8 @@ def _run_live_credential_gate(run: _PublicationRun, planning: _Planning) -> None
     )
 
 
-def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
-    """Check the source, resolve credentials, pre-flight and plan publication."""
+def _validated_configuration(run: _PublicationRun) -> config_module.LadingConfig:
+    """Validate options and guard the source before pre-flight can modify it."""
     options = run.options
     validate_publication_options(options, logger=LOGGER)
     configuration = _ensure_configuration(options.configuration, run.root)
@@ -216,7 +150,15 @@ def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
         LOGGER.warning(_DIRTY_LIVE_PUBLISH_WARNING)
     if not options.allow_dirty:
         run.check_working_tree(configuration)
-    planning = _Planning(
+    return configuration
+
+
+def _plan_and_check_digests(
+    run: _PublicationRun, configuration: config_module.LadingConfig
+) -> tuple[PublicationPlanning, ArchiveVerifier | None]:
+    """Build the planning context and validate supplied digests before pre-flight."""
+    options = run.options
+    planning = PublicationPlanning(
         options.workspace,
         configuration,
         run.root,
@@ -237,12 +179,20 @@ def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
             fetch=options.published_digest_fetcher,
         ),
     )
-    if options.live:
-        _run_live_credential_gate(run, planning)
+    return planning, verifier
+
+
+def _preflight_and_refresh_plan(
+    run: _PublicationRun,
+    planning: PublicationPlanning,
+    verifier: ArchiveVerifier | None,
+) -> PublishPlan:
+    """Run pre-flight and require a fresh checked plan to match expectations."""
+    options = run.options
     publish_preflight._run_preflight_checks(
         run.root,
         publish_preflight.PreflightRequest(
-            configuration=configuration,
+            configuration=planning.configuration,
             runner=run.runner,
             skip=options.skip_preflight,
             scope=run.scope,
@@ -256,12 +206,22 @@ def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
             plan, verifier.expected, options.cargo_environment
         )
     if not options.allow_dirty:
-        run.check_working_tree(configuration)
+        run.check_working_tree(planning.configuration)
+    return plan
+
+
+def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
+    """Prepare a publishable plan and its outcome ledger."""
+    configuration = _validated_configuration(run)
+    planning, verifier = _plan_and_check_digests(run, configuration)
+    if run.options.live:
+        _run_live_credential_gate(run, planning)
+    plan = _preflight_and_refresh_plan(run, planning, verifier)
     return _PreparedPublication(
         planning,
         plan,
         verifier,
-        PublishLedger(live=options.live, crates=plan.publishable),
+        PublishLedger(live=run.options.live, crates=plan.publishable),
     )
 
 
@@ -351,6 +311,10 @@ def run(
 ) -> str:
     """Plan, stage, and execute publication from a workspace root.
 
+    Checked publication temporarily installs process-wide logging protection,
+    including for loggers owned by Cargo adapters or user callbacks. The last
+    checked scope to close restores hooks that Lading still owns.
+
     Parameters
     ----------
     workspace_root : Path
@@ -384,7 +348,7 @@ def run(
             effective_options.cargo_environment,
             parent=effective_options.scope,
         ) as scope,
-        protect_scope_logging(scope),
+        protect_process_logging(scope),
     ):
         return _publish(workspace_root, effective_options, scope)
 

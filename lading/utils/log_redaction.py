@@ -15,7 +15,7 @@ are used, each switched on only while a digest-checked run holds secrets:
   :func:`protect_handler` is given later), as a further layer.
 
 Command entry points acquire a protection handle through
-:func:`protect_scope_logging`. Overlapping runs share one installed hook.
+:func:`protect_process_logging`. Overlapping runs share one installed hook.
 The handle owns the active scopes and removes the hook when the last scope
 leaves. The previous logging factory and method then take over again.
 """
@@ -33,9 +33,6 @@ if typ.TYPE_CHECKING:
     from lading.utils.secret_scope import SecretScope
 
 _STANDARD_ATTRIBUTES = frozenset(logging.makeLogRecord({}).__dict__)
-# Serialize hook registration and restoration. Record emission only reads a
-# snapshot of the active scopes and never needs to acquire this lock.
-_HOOK_LOCK = threading.Lock()
 
 
 def redact_record(record: logging.LogRecord, redact: Redact) -> None:
@@ -47,8 +44,11 @@ def redact_record(record: logging.LogRecord, redact: Redact) -> None:
     """
     record.msg = redact(record.getMessage())
     record.args = ()
-    if record.exc_info and not record.exc_text:
-        record.exc_text = logging.Formatter().formatException(record.exc_info)
+    if record.exc_info:
+        if not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        # Some handlers render exc_info independently of cached exception text.
+        record.exc_info = None
     if record.exc_text:
         record.exc_text = redact(record.exc_text)
     if record.stack_info:
@@ -106,9 +106,8 @@ class RedactingFilter(logging.Filter):
 class LogRedaction:
     """Own the three process-wide hooks while protected runs are active.
 
-    The instance is also the installed record factory, allowing overlapping
-    entry points to join the same protection without a global registry. The
-    previous hooks are supplied by the entry point that first installs it.
+    The instance also serves as the installed record factory. The previous
+    hooks are supplied by the entry point that first installs it.
     """
 
     def __init__(
@@ -166,23 +165,74 @@ class LogRedaction:
         """Make a new invocation's secrets visible to the installed hooks."""
         self._scopes = (*self._scopes, scope)
 
-    def release(self, scope: SecretScope) -> None:
-        """Hand off the scope's secrets before withdrawing protection."""
+    def release(self, scope: SecretScope) -> bool:
+        """Hand off learned values and remove protection on the last release.
+
+        Returns
+        -------
+        bool
+            Whether at least one protected scope remains.
+        """
         scope.promote()
         scopes = list(self._scopes)
         scopes.remove(scope)
         self._scopes = tuple(scopes)
         if self._scopes:
-            return
+            return True
         if logging.getLogRecordFactory() is self:
             logging.setLogRecordFactory(self._previous_factory)
         if logging.Logger.makeRecord is self._installed_make_record:
             setattr(logging.Logger, "makeRecord", self._previous_make_record)  # ruff: ignore[set-attr-with-constant] -- restores the previous method
         self.handler_filter.detach_all()
+        return False
+
+
+class _ProcessLogging:
+    """Coordinate the single temporary logging adapter for this process.
+
+    Third-party loggers can wrap the factory or method while they are
+    installed, so their current identities cannot identify our active handle.
+    Only registration, handler attachment and restoration take this lock.
+    """
+
+    def __init__(self) -> None:
+        """Start without a handle until the first checked scope opens."""
+        self._lock = threading.Lock()
+        self._active: LogRedaction | None = None
+
+    def acquire(self, scope: SecretScope) -> LogRedaction:
+        """Join the existing handle or install one for the first scope."""
+        with self._lock:
+            hooks = self._active
+            if hooks is None:
+                hooks = LogRedaction(
+                    logging.getLogRecordFactory(), logging.Logger.makeRecord
+                )
+                hooks.register(scope)
+                hooks.install()
+                self._active = hooks
+            else:
+                hooks.register(scope)
+            return hooks
+
+    def release(self, hooks: LogRedaction, scope: SecretScope) -> None:
+        """Restore the process hooks when their final scope ends."""
+        with self._lock:
+            if not hooks.release(scope):
+                self._active = None
+
+    def attach(self, handler: logging.Handler) -> None:
+        """Protect a handler being added during an active scope."""
+        with self._lock:
+            if self._active is not None:
+                self._active.handler_filter.attach(handler)
+
+
+_PROCESS_LOGGING = _ProcessLogging()
 
 
 @contextlib.contextmanager
-def protect_scope_logging(
+def protect_process_logging(
     scope: SecretScope | None,
 ) -> cabc.Generator[LogRedaction | None]:
     """Register the scope for the duration of a command.
@@ -198,25 +248,13 @@ def protect_scope_logging(
     if scope is None:
         yield None
         return
-    with _HOOK_LOCK:
-        factory = logging.getLogRecordFactory()
-        if isinstance(factory, LogRedaction):
-            hooks = factory
-            hooks.register(scope)
-        else:
-            hooks = LogRedaction(factory, logging.Logger.makeRecord)
-            hooks.register(scope)
-            hooks.install()
+    hooks = _PROCESS_LOGGING.acquire(scope)
     try:
         yield hooks
     finally:
-        with _HOOK_LOCK:
-            hooks.release(scope)
+        _PROCESS_LOGGING.release(hooks, scope)
 
 
 def protect_handler(handler: logging.Handler) -> None:
     """Protect a root handler added after the command entry point starts."""
-    with _HOOK_LOCK:
-        factory = logging.getLogRecordFactory()
-        if isinstance(factory, LogRedaction):
-            factory.handler_filter.attach(handler)
+    _PROCESS_LOGGING.attach(handler)

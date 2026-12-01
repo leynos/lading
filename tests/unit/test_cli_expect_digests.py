@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from lading import cli, cli_environment, config
+from lading import cli, cli_environment, cli_redaction, config
 from lading.cli_options import PublishFlags
 from lading.commands import publish as publish_command
 from lading.utils.redaction import REDACTED
@@ -311,3 +311,46 @@ def test_configuration_error_hides_the_token_of_a_digest_checked_publish(
 
     assert "Unknown" in str(excinfo.value), "the unknown key must still be reported"
     assert leak not in str(excinfo.value), "the token must not reach the caller"
+
+
+def test_startup_credential_discovery_failure_is_redacted(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An error entering the protection context is a safe CLI diagnostic."""
+    marker = "illustrative-startup-value"
+    monkeypatch.setenv("CARGO_REGISTRY_TOKEN", marker)
+
+    def unavailable(_environment: cabc.Mapping[str, str]) -> typ.NoReturn:
+        """Signal a failed credential location lookup."""
+        message = f"could not find home {marker}"
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(cli_redaction, "cargo_environment", unavailable)
+    assert _publish(tmp_path, "--expect-digests", "digests.txt") == 1, (
+        "startup failures must exit 1"
+    )
+    output = capsys.readouterr().err
+    assert "Could not start lading" in output, "identify the boundary that failed"
+    assert marker not in output, "startup output must hide the known value"
+    assert REDACTED in output, "show its replacement"
+    assert "Traceback" not in output, "return a diagnostic rather than a traceback"
+
+
+def test_checked_logging_configuration_masks_its_exit_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A checked startup applies the redactor to a string-valued exit."""
+    marker = "illustrative-invalid-level"
+    monkeypatch.setenv("CARGO_REGISTRY_TOKEN", marker)
+    monkeypatch.setenv("LADING_LOG_LEVEL", marker)
+
+    with pytest.raises(SystemExit) as raised:
+        _publish(tmp_path, "--expect-digests", "digests.txt")
+
+    message = raised.value.code
+    assert isinstance(message, str), "preserve a string-valued exit"
+    assert "Invalid LADING_LOG_LEVEL" in message, "report the invalid setting"
+    assert REDACTED in message, "show the replacement"
+    assert marker not in message, "hide the known value"

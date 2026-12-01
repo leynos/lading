@@ -280,7 +280,7 @@ def _emit_downgrade_success(
     metrics.increment_counter(
         INDEX_LOOKUP_DOWNGRADE_METRIC,
         subcommand=failure.subcommand,
-        missing_crate=missing_name,
+        missing_crate=handling.redact(missing_name),
     )
     crate_display = handling.crate_display or failure.crate_name
     handling.logger.warning(

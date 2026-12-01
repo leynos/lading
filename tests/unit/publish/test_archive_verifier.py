@@ -186,7 +186,7 @@ def test_settling_a_published_version_is_an_explicit_command(tmp_path: Path) -> 
     crate = make_crate(tmp_path, "alpha")
     verifier, observer = _injected(tmp_path, digest(PLAIN_ARCHIVE))
 
-    skipped = verifier.decide_published(crate)
+    skipped = verifier.settle_published(crate)
 
     assert skipped is PublishedDecision.SKIP, (
         "an identical archive means the crate is skipped"
@@ -204,7 +204,7 @@ def test_settling_an_unpublished_version_decides_nothing(tmp_path: Path) -> None
     crate = make_crate(tmp_path, "alpha")
     verifier, observer = _injected(tmp_path, None)
 
-    assert verifier.decide_published(crate) is PublishedDecision.PROCEED, (
+    assert verifier.settle_published(crate) is PublishedDecision.PROCEED, (
         "not published means proceed"
     )
     assert not verifier.recorder.outcomes, "nothing may be recorded"
@@ -247,7 +247,7 @@ def test_failed_lookup_is_recorded_and_counted_as_unavailable(tmp_path: Path) ->
     verifier = create_verifier(expected, FakeCargo(), _unavailable_fetch)
 
     with pytest.raises(PublishedArchiveUnavailableError):
-        verifier.decide_published(crate)
+        verifier.settle_published(crate)
 
     assert verifier.recorder.outcome_of(crate) is ArchiveOutcome.UNAVAILABLE, (
         "the failed lookup is recorded as unavailable"

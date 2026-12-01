@@ -131,6 +131,7 @@ def _run_timed_cargo(
     *,
     runner: CommandRunner,
     clock: cabc.Callable[[], float] = time.perf_counter,
+    redact: cabc.Callable[[str], str] = str,
 ) -> _TimedCargoResult:
     """Run ``invocation`` and time it.
 
@@ -154,7 +155,7 @@ def _run_timed_cargo(
             CARGO_DURATION_METRIC,
             elapsed,
             subcommand=invocation.subcommand,
-            crate=invocation.crate_name,
+            crate=redact(invocation.crate_name),
         )
     return _TimedCargoResult(exit_code, stdout, stderr, elapsed)
 
@@ -172,16 +173,27 @@ def discovery_runner(
     ``scope`` is the run's open secret scope, which that runner extends with
     the tokens each command brings.
 
+    Parameters
+    ----------
+    scope : SecretScope | None
+        A checked scope enables guarded discovery.
+    cargo_home : CargoCredentialHomes | Path | None
+        Credential lookup locations for the default runner.
+    override : CommandRunner | None
+        A supplied runner owns discovery behaviour during checked publication.
+
     Returns
     -------
     CommandRunner | None
         The runner to install around discovery, or ``None`` for the ambient one.
     """
-    return (
-        None
-        if scope is None
-        else override or redacting_runner(scope, cargo_home=cargo_home)
-    )
+    if scope is not None:
+        return (
+            override
+            if override is not None
+            else redacting_runner(scope, cargo_home=cargo_home)
+        )
+    return None
 
 
 def command_runner(
@@ -194,6 +206,15 @@ def command_runner(
     With digests expected (``scope`` is the run's open secret scope) the
     default runner hides the caller's registry tokens from subprocess output,
     so a programmatic caller gets the same protection as the command line.
+
+    Parameters
+    ----------
+    scope : SecretScope | None
+        A checked scope enables redaction in the default runner.
+    cargo_home : CargoCredentialHomes | Path | None
+        Credential lookup locations for the default runner.
+    override : CommandRunner | None
+        A supplied runner takes precedence and owns its output handling.
 
     Returns
     -------

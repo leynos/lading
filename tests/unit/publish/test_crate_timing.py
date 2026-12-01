@@ -289,3 +289,31 @@ def test_each_crate_records_its_own_duration(
             crate=crate.name,
         )
         assert stats.count == 1, f"{crate.name} should carry exactly one observation"
+
+
+def test_duration_label_uses_the_checked_display_redactor(tmp_path: Path) -> None:
+    """The at-exit metrics summary can outlive the checked logging hook."""
+    invocation = publish_execution._CargoInvocation(
+        ("cargo", "package"), tmp_path, "example-crate"
+    )
+    publish_execution._run_timed_cargo(
+        invocation,
+        runner=CallTrackingRunner(),
+        clock=_fixed_clock(10.0, 12.5),
+        redact=lambda text: text.replace("example-crate", "<redacted>"),
+    )
+
+    assert metrics.duration_stats(
+        publish_execution.CARGO_DURATION_METRIC,
+        subcommand="package",
+        crate="<redacted>",
+    ) == metrics.DurationStats(count=1, total_seconds=2.5), (
+        "persist the redacted label for later rendering"
+    )
+    assert metrics.duration_stats(
+        publish_execution.CARGO_DURATION_METRIC,
+        subcommand="package",
+        crate="example-crate",
+    ) == metrics.DurationStats(count=0, total_seconds=0.0), (
+        "the registry must not retain the original label"
+    )

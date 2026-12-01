@@ -199,7 +199,7 @@ class ArchiveVerifier:
         """Record that no archive for ``crate`` could be compared."""
         self.recorder.record(crate, ArchiveOutcome.UNVERIFIED, reason)
 
-    def decide_published(self, crate: WorkspaceCrate) -> PublishedDecision:
+    def settle_published(self, crate: WorkspaceCrate) -> PublishedDecision:
         """Decide, record and report an already-published version (a command).
 
         Fetches the published digest, compares it with the expectation, records
@@ -242,8 +242,8 @@ class ArchiveVerifier:
             If the published archive differs from the expectation.
         PublishedArchiveUnavailableError
             If the published archive cannot be fetched or hashed.
-        """  # ruff: ignore[docstring-extraneous-exception]  # raised by decide_published
-        if self.decide_published(crate) is PublishedDecision.PROCEED:
+        """  # ruff: ignore[docstring-extraneous-exception]  # raised by settle_published
+        if self.settle_published(crate) is PublishedDecision.PROCEED:
             self.recorder.record(
                 crate, ArchiveOutcome.UNAVAILABLE, "crates.io does not serve it"
             )
