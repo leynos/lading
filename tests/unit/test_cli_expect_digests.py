@@ -327,7 +327,7 @@ def test_startup_credential_discovery_failure_is_redacted(
         message = f"could not find home {marker}"
         raise RuntimeError(message)
 
-    monkeypatch.setattr(cli_redaction, "cargo_environment", unavailable)
+    monkeypatch.setattr(cli_redaction, "read_cargo_environment", unavailable)
     assert _publish(tmp_path, "--expect-digests", "digests.txt") == 1, (
         "startup failures must exit 1"
     )

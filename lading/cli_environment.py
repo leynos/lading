@@ -2,13 +2,11 @@
 
 import collections.abc as cabc
 import os
+import typing as typ
 from pathlib import Path
 
 from lading.commands.publish_digest_config import CargoEnvironment
-from lading.runtime.credentials import (
-    read_credential_files,
-    warn_about_credential_files,
-)
+from lading.runtime.credentials import read_credential_files
 from lading.runtime.redacting_runner import (
     CargoCredentialHomes,
     has_ambiguous_home,
@@ -16,6 +14,9 @@ from lading.runtime.redacting_runner import (
     unix_account_cargo_home,
 )
 from lading.utils.redaction import ordered_secrets, registry_token_values
+
+if typ.TYPE_CHECKING:
+    from lading.runtime.credentials import CredentialFileFailure
 
 CARGO_REGISTRY_DEFAULT_ENV_VAR = "CARGO_REGISTRY_DEFAULT"
 
@@ -33,7 +34,9 @@ def _resolve_credential_homes(
     )
 
 
-def cargo_environment(environment: cabc.Mapping[str, str]) -> CargoEnvironment:
+def read_cargo_environment(
+    environment: cabc.Mapping[str, str],
+) -> tuple[CargoEnvironment, tuple[CredentialFileFailure, ...]]:
     """Resolve the Cargo environment a digest-checked publish depends on.
 
     Read here, at the composition root, so no other module touches the ambient
@@ -42,17 +45,17 @@ def cargo_environment(environment: cabc.Mapping[str, str]) -> CargoEnvironment:
 
     Returns
     -------
-    CargoEnvironment
-        The resolved environment.
+    tuple[CargoEnvironment, tuple[CredentialFileFailure, ...]]
+        The resolved environment and credential-file failures for the caller.
     """
     homes = _resolve_credential_homes(environment)
     known = registry_token_values(environment)
     found = read_credential_files(homes.for_command(None, None))
     secrets = ordered_secrets((*known, *found.tokens))
-    warn_about_credential_files(found.failures, secrets=secrets)
-    return CargoEnvironment(
+    resolved = CargoEnvironment(
         default_registry=environment.get(CARGO_REGISTRY_DEFAULT_ENV_VAR),
         cargo_home=homes.inherited,
         secrets=secrets,
         credential_homes=homes,
     )
+    return resolved, found.failures

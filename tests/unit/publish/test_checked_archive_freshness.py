@@ -1,13 +1,22 @@
 """Require the current plan and archives for a digest-checked publish."""
 
+import typing as typ
+
 import msgspec.structs
 import pytest
 
-from lading import config
+from lading import config, workspace
 from lading.commands import publish, publish_preflight
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import ArchiveUnavailableError, ExpectedDigestsError
+from lading.commands.publish_planning import PublicationPlanning
 from tests.helpers.publish_digests import PLAIN_ARCHIVE, PublishRig
+
+from .conftest import make_workspace
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+    from pathlib import Path
 
 
 def test_post_preflight_plan_must_still_match_the_expected_versions(
@@ -78,3 +87,51 @@ def test_publish_reads_the_archive_in_the_expected_cargo_layout(
     assert "alpha 0.1.0: verified (dry-run publish archive matches)" in result, (
         "the dry-run must check the bytes in the private output directory"
     )
+
+
+def test_plan_from_uses_the_supplied_graph_without_discovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Derive a plan without calling workspace discovery or its runner."""
+    graph = make_workspace(tmp_path)
+
+    def unexpected_discovery(*_args: object, **_kwargs: object) -> typ.Never:
+        """Fail if the planning query enters the discovery path."""
+        message = "Planning from a supplied graph must not run Cargo"
+        raise AssertionError(message)
+
+    monkeypatch.setattr(workspace, "load_workspace", unexpected_discovery)
+    planning = PublicationPlanning(
+        config.LadingConfig(), tmp_path, locked=True, runner=unexpected_discovery
+    )
+
+    assert planning.plan_from(graph).publishable == graph.crates, (
+        "the plan must use the supplied graph"
+    )
+
+
+def test_discover_workspace_requests_fresh_locked_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Explicit discovery requests the configured lock and redactor every time."""
+    graph = make_workspace(tmp_path)
+    calls: list[Path] = []
+    redact_details = str.upper
+
+    def discover(
+        root: Path, *, locked: bool, redact: cabc.Callable[[str], str]
+    ) -> workspace.WorkspaceGraph:
+        """Return the graph while recording the discovery boundary."""
+        calls.append(root)
+        assert locked, "checked discovery must use the lockfile"
+        assert redact("secret") == "SECRET", "discovery must use the supplied redactor"
+        return graph
+
+    monkeypatch.setattr(workspace, "load_workspace", discover)
+    planning = PublicationPlanning(
+        config.LadingConfig(), tmp_path, locked=True, redact=redact_details
+    )
+
+    assert planning.discover_workspace() is graph, "return the discovered graph"
+    assert planning.discover_workspace() is graph, "discovery stays explicit on retry"
+    assert calls == [tmp_path, tmp_path], "each explicit call requests a fresh graph"

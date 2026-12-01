@@ -123,10 +123,10 @@ alone. Overlapping checked invocations share the same protection, and the last
 scope restores hooks still owned by Lading while preserving wrappers installed
 by the host.
 
-`IMMEDIATE_PUBLISH_METRICS` is the stateless default for direct execution
-adapters. It has no queue or credential state. Checked dispatch instead owns a
-temporary queue for duration and downgrade labels, then records them through
-the final redactor before the scope closes.
+The caller supplies a metric sink to timed Cargo execution and a counter sink
+to the archive-fetch observer. Ordinary publication records duration and
+downgrade metrics immediately. Checked dispatch queues those labels until it
+can record them through the final redactor before the scope closes.
 
 The publish coordinator sets the lockfile flag and supplies the verifier through
 `_PublishExecutionOptions`. Archive reporting is independent of Cargo flag

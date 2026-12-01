@@ -1,20 +1,18 @@
 """Load digest expectations and assemble the checked publication verifier."""
 
-import collections.abc as cabc
 import contextlib
-import dataclasses as dc
 import functools
 import pathlib
 import typing as typ
 
 from lading.commands import (
-    publish_digest_files,
     publish_digest_registry,
     publish_digests,
     publish_registry,
 )
 from lading.commands.publish_archive_check import ArchiveVerifier, create_verifier
 from lading.commands.publish_registry_telemetry import FetchTelemetry
+from lading.utils import metrics
 from lading.utils.secret_scope import use_secrets
 
 if typ.TYPE_CHECKING:
@@ -23,41 +21,18 @@ if typ.TYPE_CHECKING:
     from lading.utils.secret_scope import SecretScope
 
 
-@dc.dataclass(frozen=True, slots=True)
-class DigestCheckContext:
-    """Workspace and command dependencies for digest verification."""
-
-    workspace_root: pathlib.Path
-    redact: cabc.Callable[[str], str]
-    environment: CargoEnvironment | None
-    fetch: publish_registry.PublishedDigestFetcher | None
-
-
-def digest_checks(
-    digest_path: pathlib.Path | None,
-    plan_for: cabc.Callable[[], PublishPlan],
-    context: DigestCheckContext,
-) -> ArchiveVerifier | None:
-    """Validate the digests and registry before the pre-flight, if they are used.
-
-    Returns
-    -------
-    ArchiveVerifier | None
-        The verifier when digests are expected, otherwise ``None``.
-    """
-    # Read before the pre-flight, which builds the workspace: a typo in the
-    # digest file should cost seconds, not a verify build.
-    environment = context.environment
-    if digest_path is None or environment is None:
-        return None
-    expected = publish_digest_files.load_expected_digests(
-        context.workspace_root / digest_path, redact=context.redact
-    )
-    recheck_plan(plan_for(), expected, environment)
-    fetch = context.fetch
+def check_and_create_verifier(
+    plan: PublishPlan,
+    expected: publish_digests.ExpectedDigests,
+    environment: CargoEnvironment,
+    fetch: publish_registry.PublishedDigestFetcher | None,
+) -> ArchiveVerifier:
+    """Check the initial plan and assemble its archive verifier."""
+    recheck_plan(plan, expected, environment)
     if fetch is None:
+        observe = functools.partial(FetchTelemetry, increment=metrics.increment_counter)
         fetch = functools.partial(
-            publish_registry.fetch_crates_io_digest, observe=FetchTelemetry
+            publish_registry.fetch_crates_io_digest, observe=observe
         )
     return create_verifier(expected, fetch)
 

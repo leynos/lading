@@ -17,11 +17,10 @@ if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
 
 
-@dc.dataclass(slots=True)
+@dc.dataclass(frozen=True, slots=True)
 class PublicationPlanning:
     """What it takes to plan publication, so it can be done at either point."""
 
-    workspace: workspace_module.WorkspaceGraph | None
     configuration: config_module.LadingConfig
     workspace_root: Path
     # Discovery must not update Cargo.lock when digests are expected.
@@ -30,20 +29,22 @@ class PublicationPlanning:
     # output passes through the same redaction as every other command.
     runner: CommandRunner | None = None
     redact: cabc.Callable[[str], str] = str
-    _discovered: workspace_module.WorkspaceGraph | None = dc.field(
-        default=None, init=False, repr=False
-    )
 
-    def load_and_cache_workspace(self) -> workspace_module.WorkspaceGraph:
-        """Use the supplied graph or discover and cache one for this planning phase."""
-        if self.workspace is not None:
-            return self.workspace
-        if self._discovered is None:
-            self._discovered = self._discover()
-        return self._discovered
+    def discover_workspace(self) -> workspace_module.WorkspaceGraph:
+        """Discover the current workspace with the configured Cargo runner.
 
-    def _discover(self) -> workspace_module.WorkspaceGraph:
-        """Discover from the root without changing the checked lockfile."""
+        CargoMetadataError from the workspace loader propagates to the caller.
+
+        Returns
+        -------
+        WorkspaceGraph
+            A fresh workspace graph, discovered with locked Cargo when requested.
+
+        Raises
+        ------
+        WorkspaceModelError
+            If the workspace root or graph is unusable.
+        """
         runner_scope = (
             contextlib.nullcontext()
             if self.runner is None
@@ -60,12 +61,20 @@ class PublicationPlanning:
             message = f"Workspace root not found: {self.workspace_root}"
             raise workspace_module.WorkspaceModelError(message) from exc
 
-    def plan(self) -> publish_plan.PublishPlan:
-        """Plan publication for the workspace (discovering it when needed)."""
+    def plan_from(
+        self, workspace: workspace_module.WorkspaceGraph
+    ) -> publish_plan.PublishPlan:
+        """Derive the publish plan from an already-discovered graph.
+
+        PublishPlanError from the planner propagates to the caller.
+
+        Returns
+        -------
+        PublishPlan
+            The publish plan for the supplied graph and configuration.
+        """
         return publish_plan.plan_publication(
-            self.load_and_cache_workspace(),
-            self.configuration,
-            workspace_root=self.workspace_root,
+            workspace, self.configuration, workspace_root=self.workspace_root
         )
 
 

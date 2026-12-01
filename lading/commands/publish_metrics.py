@@ -50,9 +50,6 @@ class PublishMetrics:
         )
 
 
-IMMEDIATE_PUBLISH_METRICS = PublishMetrics()
-
-
 @contextlib.contextmanager
 def collect_publish_metrics(
     redact: Redact, *, deferred: bool

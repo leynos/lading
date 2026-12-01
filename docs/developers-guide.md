@@ -2285,17 +2285,19 @@ deliberately narrow and everything it needs is injected:
   registry. A later command can discover a value that matches an earlier
   observation's crate label. Ordinary runs record these metrics immediately.
 
-`publish_planning.PublicationPlanning` uses a supplied graph or discovers one
-with the configured runner. Checked discovery uses `cargo metadata --locked`
-and an explicit redactor. A missing workspace root becomes
-`WorkspaceModelError`. Each planning phase caches its discovered graph, and
-`plan()` gives it to `publish_plan.plan_publication`. After pre-flight, checked
-publication starts a fresh planning phase.
+`PublicationPlanning.discover_workspace()` uses the configured runner, requests
+locked metadata for checked publication and redacts any diagnostics. A missing
+workspace root becomes `WorkspaceModelError`. Once the coordinator has a graph,
+`PublicationPlanning.plan_from(graph)` derives a publish plan without
+discovery. A checked live run passes the initial graph to both digest
+validation and the credential gate. It discovers a fresh graph after pre-flight
+and rechecks the plan against the existing expectations.
 
 `publish_execution` selects runners for Cargo invocations and workspace
-discovery. `publish_digest_run` loads expectations, validates the plan before
-pre-flight and rechecks a fresh locked plan afterwards.
-`publish_digest_registry` checks the checkout and staged registry defaults.
+discovery. The coordinator reads expectations before discovery for the initial
+check, then passes the concrete plan to
+`publish_digest_run.check_and_create_verifier`. `publish_digest_registry`
+checks the checkout and staged registry defaults.
 `publish_digest_config.CargoEnvironment` carries the caller-resolved default,
 Cargo home and known values. `effective_default_registry` selects the effective
 default and `refuse_alternate_default_at` refuses every non-empty registry
@@ -2306,12 +2308,13 @@ supplies lazy filesystem reads. The registry policy checks
 directory through its ancestors, then Cargo home. Where a directory has both
 Cargo configuration files, the extensionless one wins.
 
-`lading.cli_environment` resolves `PublishOptions.cargo_environment` from the
-environment and Cargo credentials file. `lading.cli_redaction` protects
-diagnostics before that read and gives `_select_runner` the open scope for
-workspace discovery. `publish.run` opens an explicit child scope for checked
-publication. Its runners use that scope for Cargo output and diagnostics. An
-ordinary run uses the plain subprocess runner.
+`lading.cli_environment.read_cargo_environment` returns the Cargo environment
+and credential-file failures. `lading.cli_redaction.protected_environment`
+protects diagnostics before that read, adds the collected secrets to the open
+scope and reports any failures with that scope. It gives `_select_runner` the
+scope for workspace discovery. `publish.run` opens an explicit child scope for
+checked publication. Its runners use that scope for Cargo output and
+diagnostics. An ordinary run uses the plain subprocess runner.
 
 The entry point's file is only the first: a relative `CARGO_HOME` is resolved
 by Cargo against each command's working directory, so before starting each
@@ -2368,8 +2371,8 @@ one bounded response, checking `Content-Length`. `publish_registry_reads` owns
 the shared 180 s deadline and caps each read. The side-effect-free
 `publish_registry_retry` policy decides when to retry a transient response,
 including a short body or `IncompleteRead`. `publish_digest_run` passes a
-telemetry observer to the production fetcher. A caller that omits the observer
-still performs the download and bounded retries.
+telemetry observer to the production fetcher and supplies its counter sink. A
+caller that omits the observer still performs the download and bounded retries.
 `publish_registry_telemetry.FetchTelemetry` counts each attempt under
 `publish.archive_fetch`, logs each retry with its attempt number, elapsed
 milliseconds and remaining budget, and logs one bounded summary (attempts,
@@ -2747,8 +2750,10 @@ responsibilities live in dedicated modules, imported by their original homes:
 - `lading.cli_runner` — selection of the cmd-mox, plain or redacting command
   runner for one invocation (`_select_runner`, re-exported by `cli`, where
   tests replace it).
-- `lading.cli_environment` resolves the Cargo environment and credentials
-  supplied by the entry point for a digest-checked publish.
+- `lading.cli_environment.read_cargo_environment` resolves the Cargo
+  environment for a checked publish and returns credential-file failures. The
+  caller reports the failures once it has added the collected tokens to its
+  scope.
 - `lading.cli_publish_options.publish_options` maps `PublishFlags`, the command
   runner, an optional `CheckedPublishContext` and supplied environment into
   `PublishOptions`. The `cleanup` option is the inverse of `keep_staging`. It
@@ -2775,7 +2780,7 @@ responsibilities live in dedicated modules, imported by their original homes:
   `CredentialFileRead` containing tokens from Cargo's `credentials.toml` and
   legacy `credentials` and a failure for each inaccessible, malformed or
   non-regular file. Missing files contribute neither tokens nor failures. The
-  reader does not log. The CLI and the redacting runner call
+  reader does not log. The CLI protection scope and the redacting runner call
   `warn_about_credential_files` after combining file tokens with the known
   values. The warning includes the redacted path and failure type.
 
@@ -2903,17 +2908,17 @@ short form a maintainer needs before touching the runner.
 
 #### Timed per-crate cargo invocations
 
-`publish_execution._run_timed_cargo(invocation, *, runner, clock)` runs one
-`_CargoInvocation` (the command tuple, the staged crate root as `cwd`, and the
-`crate_name`) through the runner and returns a `_TimedCargoResult` with the
+`publish_execution._run_timed_cargo(invocation, *, runner, clock, sink)` runs
+one `_CargoInvocation` (the command tuple, the staged crate root as `cwd`, and
+the `crate_name`) through the runner and returns a `_TimedCargoResult` with the
 exit code, captured `stdout` and `stderr`, and `elapsed_seconds`. The clock is
 injectable and defaults to `time.perf_counter`; the pipeline passes
 `_PublicationPipelineState.clock`, so tests inject a scripted clock and assert
-exact figures. The duration is recorded under `publish.cargo.duration` with
-`subcommand` and `crate` labels inside a `finally`, so a non-zero exit and a
-raising runner are timed like a success. `_package_crate` and `_publish_crate`
-log the crate's `n/total` position on the start line and repeat it with the
-elapsed seconds on the success line.
+exact figures. The pipeline supplies a `PublishMetrics` sink. It records
+`publish.cargo.duration` with `subcommand` and `crate` labels inside a
+`finally`, so a non-zero exit and a raising runner are timed like a success.
+`_package_crate` and `_publish_crate` log the crate's `n/total` position on the
+start line and repeat it with the elapsed seconds on the success line.
 
 #### Publish outcome ledger
 

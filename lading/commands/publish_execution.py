@@ -20,11 +20,11 @@ import time
 import typing as typ
 from pathlib import Path
 
-from lading.commands import publish_metrics
 from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_metrics import (
     CARGO_DURATION_METRIC as CARGO_DURATION_METRIC,
 )
+from lading.commands.publish_metrics import PublishMetrics
 from lading.runtime import CommandSpawnError
 from lading.runtime.redacting_runner import redacting_runner
 from lading.runtime.subprocess_runner import (
@@ -128,7 +128,7 @@ def _run_timed_cargo(
     *,
     runner: CommandRunner,
     clock: cabc.Callable[[], float] = time.perf_counter,
-    sink: publish_metrics.PublishMetrics = publish_metrics.IMMEDIATE_PUBLISH_METRICS,
+    sink: PublishMetrics,
 ) -> _TimedCargoResult:
     """Run ``invocation`` and time it.
 

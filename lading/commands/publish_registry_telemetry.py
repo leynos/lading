@@ -26,7 +26,6 @@ import typing as typ
 import urllib.error
 
 from lading.commands.publish_registry_reads import BudgetExhaustedError
-from lading.utils import metrics
 
 LOGGER = logging.getLogger("lading.commands.publish_registry")
 
@@ -95,15 +94,13 @@ class FetchTelemetry:
     max_attempts : int
         How many attempts the lookup may make.
     increment : _IncrementCounter
-        Counter sink, defaulting to the process metrics accumulator.
+        Counter sink supplied by the lookup caller.
     """
 
     url: str
     clock: cabc.Callable[[], float]
     max_attempts: int
-    increment: _IncrementCounter = dc.field(
-        default=metrics.increment_counter, kw_only=True
-    )
+    increment: _IncrementCounter = dc.field(kw_only=True)
     attempts: int = dc.field(default=0, init=False)
     _started_at: float = dc.field(default=0.0, init=False)
 

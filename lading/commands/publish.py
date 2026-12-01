@@ -9,6 +9,7 @@ from pathlib import Path
 
 from lading.commands import (
     publish_credentials,
+    publish_digest_files,
     publish_digest_registry,
     publish_digest_report,
     publish_digest_run,
@@ -86,7 +87,7 @@ def _execution_options(
 class _PreparedPublication:
     """The plan, configuration, verifier and main's run-owned ledger."""
 
-    planning: PublicationPlanning
+    configuration: config_module.LadingConfig
     plan: PublishPlan
     verifier: ArchiveVerifier | None
     ledger: PublishLedger
@@ -119,7 +120,9 @@ class _PublicationRun:
 
 
 def _run_live_credential_gate(
-    run: _PublicationRun, planning: PublicationPlanning
+    run: _PublicationRun,
+    configuration: config_module.LadingConfig,
+    graph: WorkspaceGraph,
 ) -> None:
     """Check the live registry before any pre-flight builds."""
     parent = (
@@ -129,8 +132,8 @@ def _run_live_credential_gate(
     )
     publish_credentials.ensure_publish_credentials(
         workspace_root=run.root,
-        configuration=planning.configuration,
-        workspace=planning.load_and_cache_workspace(),
+        configuration=configuration,
+        workspace=graph,
         options=publish_credentials.CredentialCheckOptions(
             environ=os.environ, staging_parent=parent
         ),
@@ -149,32 +152,23 @@ def _validated_configuration(run: _PublicationRun) -> config_module.LadingConfig
     return configuration
 
 
-def _plan_and_check_digests(
-    run: _PublicationRun, configuration: config_module.LadingConfig
-) -> tuple[PublicationPlanning, ArchiveVerifier | None]:
-    """Build the planning context and validate supplied digests before pre-flight."""
+def _check_initial_digests(
+    run: _PublicationRun, planning: PublicationPlanning
+) -> tuple[ArchiveVerifier | None, WorkspaceGraph | None]:
+    """Read expectations first, then validate them against the initial plan."""
     options = run.options
-    planning = PublicationPlanning(
-        options.workspace,
-        configuration,
-        run.root,
-        locked=options.expect_digests is not None,
-        runner=publish_execution.discovery_runner(
-            run.scope, run.cargo_home, options.command_runner
-        ),
-        redact=run.redact,
+    path, environment = options.expect_digests, options.cargo_environment
+    if path is None or environment is None:
+        return None, None
+    expected = publish_digest_files.load_expected_digests(
+        run.root / path, redact=run.redact
     )
-    verifier = publish_digest_run.digest_checks(
-        options.expect_digests,
-        planning.plan,
-        publish_digest_run.DigestCheckContext(
-            run.root,
-            run.redact,
-            environment=options.cargo_environment,
-            fetch=options.published_digest_fetcher,
-        ),
+    graph = options.workspace or planning.discover_workspace()
+    plan = planning.plan_from(graph)
+    verifier = publish_digest_run.check_and_create_verifier(
+        plan, expected, environment, options.published_digest_fetcher
     )
-    return planning, verifier
+    return verifier, graph
 
 
 def _preflight_and_refresh_plan(
@@ -195,8 +189,8 @@ def _preflight_and_refresh_plan(
     )
     # Auxiliary builds can change manifests and the lockfile.
     supplied = options.workspace if verifier is None else None
-    refreshed = dc.replace(planning, workspace=supplied)
-    plan = refreshed.plan()
+    graph = supplied or planning.discover_workspace()
+    plan = planning.plan_from(graph)
     if verifier is not None and options.cargo_environment is not None:
         publish_digest_run.recheck_plan(
             plan, verifier.expected, options.cargo_environment
@@ -209,12 +203,25 @@ def _preflight_and_refresh_plan(
 def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
     """Prepare a publishable plan and its outcome ledger."""
     configuration = _validated_configuration(run)
-    planning, verifier = _plan_and_check_digests(run, configuration)
-    if run.options.live:
-        _run_live_credential_gate(run, planning)
+    options = run.options
+    planning = PublicationPlanning(
+        configuration,
+        run.root,
+        locked=options.expect_digests is not None,
+        runner=publish_execution.discovery_runner(
+            run.scope, run.cargo_home, options.command_runner
+        ),
+        redact=run.redact,
+    )
+    verifier, checked_graph = _check_initial_digests(run, planning)
+    if options.live:
+        initial_graph = (
+            checked_graph or options.workspace or planning.discover_workspace()
+        )
+        _run_live_credential_gate(run, configuration, initial_graph)
     plan = _preflight_and_refresh_plan(run, planning, verifier)
     return _PreparedPublication(
-        planning,
+        configuration,
         plan,
         verifier,
         PublishLedger(live=run.options.live, crates=plan.publishable),
@@ -224,7 +231,7 @@ def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
 def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) -> str:
     """Stage, verify the staged registry selection, and dispatch publication."""
     plan, verifier = prepared.plan, prepared.verifier
-    configuration = prepared.planning.configuration
+    configuration = prepared.configuration
     with (
         collect_publish_metrics(
             run.redact, deferred=run.scope is not None

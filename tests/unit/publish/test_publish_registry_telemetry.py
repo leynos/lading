@@ -20,7 +20,10 @@ from lading.utils import metrics
 from tests.helpers.publish_digests import PLAIN_ARCHIVE
 from tests.unit.publish.registry_doubles import Clock, Script, http_error
 
-_observed_fetch = functools.partial(fetch_crates_io_digest, observe=FetchTelemetry)
+_observed_fetch = functools.partial(
+    fetch_crates_io_digest,
+    observe=functools.partial(FetchTelemetry, increment=metrics.increment_counter),
+)
 
 _RESULTS = ("succeeded", "not_published", "retried", "unavailable")
 

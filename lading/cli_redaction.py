@@ -6,7 +6,8 @@ import sys
 import typing as typ
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 
-from lading.cli_environment import cargo_environment
+from lading.cli_environment import read_cargo_environment
+from lading.runtime.credentials import warn_about_credential_files
 from lading.utils.log_redaction import protect_process_logging
 from lading.utils.redaction import registry_token_values
 from lading.utils.secret_scope import use_secrets
@@ -69,8 +70,9 @@ def protected_environment(
         use_secrets(registry_token_values(environ), parent=parent) as scope,
         protect_process_logging(scope),
     ):
-        environment = cargo_environment(environ)
+        environment, failures = read_cargo_environment(environ)
         scope.hide(environment.secrets)
+        warn_about_credential_files(failures, secrets=scope.secrets)
         yield CheckedPublishContext(environment, scope)
 
 

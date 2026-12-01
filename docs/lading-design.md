@@ -221,7 +221,7 @@ graph TD
     B --> P["Module: lading.commands.publish_pipeline (publish_pipeline.py)"]
     P --> P1["Dispatch live or dry-run package/publish pipeline"]
     P --> J["Module: lading.commands.publish_execution (publish_execution.py)"]
-    J --> K["_invoke: subprocess execution with error adaptation"]
+    J --> K["invoke and redacting_invoke: subprocess error adaptation"]
     J --> K2["_run_timed_cargo: per-crate timing and duration metric"]
     P --> L["Module: lading.commands.publish_sccache (publish_sccache.py)"]
     L --> L1["SccacheSession: query lifecycle and side effects"]
@@ -941,7 +941,7 @@ sequenceDiagram
     publish.py->>publish_worktree: _verify_clean_working_tree(...) when forbidden
     publish_worktree-->>publish.py: PublishPreflightError when dirty
     publish.py->>publish_preflight: _run_preflight_checks(...)
-    publish_preflight->>publish_execution: _invoke(cargo check/test, ...)
+    publish_preflight->>publish_execution: CommandRunner(cargo check/test, ...)
     publish_execution-->>publish_preflight: (rc, stdout, stderr)
     alt rc != 0
         publish_preflight-->>publish.py: PublishPreflightError
@@ -952,7 +952,7 @@ sequenceDiagram
         publish.py->>publish_staging: staged_workspace(plan)
         publish_staging-->>publish.py: PublishPreparation
         publish.py->>publish_pipeline: _dispatch_publication(plan, preparation)
-        publish_pipeline->>publish_execution: _invoke(cargo package/publish, ...)
+        publish_pipeline->>publish_execution: _run_timed_cargo(cargo package/publish, ...)
         publish_execution-->>publish_pipeline: (rc, stdout, stderr)
         publish_pipeline-->>publish.py: Success
         publish.py-->>Caller: Success
@@ -1524,10 +1524,10 @@ def _invoke(
 This block is a sketch of the intended 5.2 end state rather than today's code.
 It takes a `catalogue` argument rather than reaching for `LADING_CATALOGUE`,
 because a registered exact path is not in the shared catalogue and nesting
-cannot add it (§7.6.3). `lading/cli.py` does define `_select_runner()`, but it
-returns a `CommandRunner` and knows nothing about cuprum; the `_invoke` in
-`lading/commands/publish_execution.py:47` takes an argument vector and
-delegates to the subprocess runner. The released boundary is
+cannot add it (§7.6.3). `lading.cli_runner._select_runner` returns a
+`CommandRunner`. `lading.commands.publish_execution.invoke` adapts the ordinary
+subprocess runner, and `redacting_invoke` adapts the checked runner. Both
+accept an argument vector. The released boundary is
 `lading/runtime/subprocess_runner.py`, as §7.2 and §7.5 record, and only the
 release uploader runs through cuprum today.
 

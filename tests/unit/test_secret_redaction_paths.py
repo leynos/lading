@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from lading import cli, cli_environment
+from lading import cli, cli_environment, cli_redaction
 from lading.commands import publish_execution
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_preflight import _PreflightCommandContext
@@ -109,7 +109,7 @@ def test_composition_root_collects_environment_and_file_tokens(tmp_path: Path) -
         tmp_path, "credentials.toml", f'[registry]\ntoken = "{_FROM_FILE}"\n'
     )
 
-    environment = cli_environment.cargo_environment({
+    environment, failures = cli_environment.read_cargo_environment({
         "CARGO_HOME": str(tmp_path),
         "CARGO_REGISTRY_TOKEN": _FROM_OVERRIDE,
         "CARGO_REGISTRY_DEFAULT": "crates-io",
@@ -120,6 +120,7 @@ def test_composition_root_collects_environment_and_file_tokens(tmp_path: Path) -
     )
     assert environment.default_registry == "crates-io", "the registry must be read"
     assert environment.cargo_home == tmp_path, "CARGO_HOME must be honoured"
+    assert not failures, "readable credentials should have no failures"
 
 
 def test_credentials_file_value_is_hidden_from_relayed_output(
@@ -129,8 +130,11 @@ def test_credentials_file_value_is_hidden_from_relayed_output(
     _write_credentials(
         tmp_path, "credentials.toml", f'[registry]\ntoken = "{_FROM_FILE}"\n'
     )
-    environment = cli_environment.cargo_environment({"CARGO_HOME": str(tmp_path)})
+    environment, failures = cli_environment.read_cargo_environment({
+        "CARGO_HOME": str(tmp_path)
+    })
 
+    assert not failures, "readable credentials should have no failures"
     redacting_runner(SecretScope(environment.secrets))(_echoing(_FROM_FILE))
 
     assert _FROM_FILE not in capsys.readouterr().out, (
@@ -289,14 +293,13 @@ def test_credential_warning_is_emitted_after_reading_both_files(
     _write_credentials(home, "credentials", "[malformed")
     _write_credentials(home, "credentials.toml", f'[registry]\ntoken = "{collected}"\n')
 
-    environment = cli_environment.cargo_environment({
+    with cli_redaction.protected_environment({
         "CARGO_HOME": str(home),
         "CARGO_REGISTRY_TOKEN": known,
-    })
-
-    assert set(environment.secrets) == {known, collected}, (
-        "the readable file must still contribute its token"
-    )
+    }) as checked:
+        assert set(checked.environment.secrets) == {known, collected}, (
+            "the readable file must still contribute its token"
+        )
     hidden_path = Path(REDACTED, REDACTED, "credentials")
     assert str(hidden_path) in caplog.text, (
         "the warning should identify the file with both values hidden"
