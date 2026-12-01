@@ -2246,7 +2246,7 @@ downgraded by `allow_unpublished_workspace_deps` during dry-run publication.
 
 `publish_digests.py`, `publish_archive_check.py`, `publish_archive_outcomes.py`
 and the `publish_registry` modules implement `--expect-digests` (issue
-[#419](https://github.com/leynos/lading/issues/419); [ADR-015](adrs/adr-0015-verify-archives-against-expected-digests.md)).
+[#419](https://github.com/leynos/lading/issues/419); [ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md)).
 `publish_digests` parses supplied text, validates it against the plan and
 refuses crates limited to another registry. `publish_digest_files` reads
 expectations and hashes local archives in bounded chunks. The verifier is

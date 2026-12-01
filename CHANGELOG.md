@@ -25,6 +25,6 @@ All notable changes to `lading` are recorded here. The format follows
   credentials file) are hidden from what lading shows (never from what it
   parses), at the log handlers, the error printer and the exceptions leaving a
   digest-checked run as well as where messages are built
-  ([#419](https://github.com/leynos/lading/issues/419); [ADR-015](docs/adrs/adr-0015-verify-archives-against-expected-digests.md)).
+  ([#419](https://github.com/leynos/lading/issues/419); [ADR-016](docs/adrs/adr-0016-verify-archives-against-expected-digests.md)).
 - `WorkspaceCrate.publish_registries` carries the registries named by a
   manifest's `publish` key, or `None` when the key does not restrict them.

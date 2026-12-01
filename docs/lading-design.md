@@ -1013,7 +1013,7 @@ _Figure 2: Publish pre-flight sequence from checks through crate publication._
    `cargo metadata --locked`. The `ArchiveVerifier` owns these steps and the
    per-crate outcomes shown in the publish summary; the crates.io download is
    an injectable port. See
-   [ADR-015](adrs/adr-0015-verify-archives-against-expected-digests.md).
+   [ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md).
 
 ### Publish outcome ledger and finalizer
 
@@ -1086,7 +1086,7 @@ publishes and every other command are unchanged.
   fetches on demand never passes through lading, so lading cannot know it or
   hide it.
 
-[ADR-015](adrs/adr-0015-verify-archives-against-expected-digests.md) records
+[ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md) records
 the decision to verify archives against expected digests, of which this
 redaction is part.
 

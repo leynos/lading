@@ -147,8 +147,8 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 
 [adr-013]: adrs/adr-0013-check-live-publish-registry-credentials.md
 [adr-014]: adrs/adr-0014-show-documentation-rewrite-diffs.md
-[adr-016]: adrs/adr-0015-verify-archives-against-expected-digests.md
 [execplan-bump-documentation-diff]: execplans/issue-373-bump-show-what-dry-run-would-change-in-documentation-not-just-which-files.md
 [adr-015]: adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md
+[adr-016]: adrs/adr-0016-verify-archives-against-expected-digests.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md
