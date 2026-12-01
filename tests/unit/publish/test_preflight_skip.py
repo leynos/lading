@@ -30,8 +30,10 @@ AUX_BUILD_COMMAND = ("cargo", "build", "--package", "lint")
 
 def _recording_runner(
     calls: list[tuple[str, ...]],
+    *,
+    failing_prefix: tuple[str, ...] | None = None,
 ) -> CommandRunner:
-    """Return a runner that records each command and reports success."""
+    """Return a runner that records each command, optionally failing one prefix."""
 
     def runner(
         command: cabc.Sequence[str],
@@ -40,11 +42,16 @@ def _recording_runner(
         env: cabc.Mapping[str, str] | None = None,
         controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Record each command and fail every one that starts with the prefix."""
-        echo_stdout = True if controls is None else controls.echo_stdout
+        """Record each command and apply the configured failure rule."""
         echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
-        calls.append(tuple(command))
+        recorded = tuple(command)
+        calls.append(recorded)
+        if (
+            failing_prefix is not None
+            and recorded[: len(failing_prefix)] == failing_prefix
+        ):
+            return 1, "", "stub failure"
         return 0, "", ""
 
     return runner
@@ -65,31 +72,6 @@ class _Scenario:
     override: SkipPreflightDecision | None = None
     runner: CommandRunner | None = None
     clock: cabc.Callable[[], float] | None = None
-
-
-def _failing_runner(
-    calls: list[tuple[str, ...]], failing_prefix: tuple[str, ...]
-) -> CommandRunner:
-    """Return a runner that records commands and fails one matching prefix."""
-
-    def runner(
-        command: cabc.Sequence[str],
-        *,
-        cwd: Path | None = None,
-        env: cabc.Mapping[str, str] | None = None,
-        controls: CaptureControls | None = None,
-    ) -> tuple[int, str, str]:
-        """Record each command and fail every one that starts with the prefix."""
-        echo_stdout = True if controls is None else controls.echo_stdout
-        echo_stdout = True if controls is None else controls.echo_stdout
-        del cwd, env, echo_stdout
-        recorded = tuple(command)
-        calls.append(recorded)
-        if recorded[: len(failing_prefix)] == failing_prefix:
-            return 1, "", "stub failure"
-        return 0, "", ""
-
-    return runner
 
 
 def _stepped_clock(values: cabc.Sequence[float]) -> cabc.Callable[[], float]:
@@ -334,7 +316,7 @@ def test_failed_guard_still_records_the_skipped_mode(
     """
     metrics.reset()
     calls: list[tuple[str, ...]] = []
-    runner = _failing_runner(calls, ("git", "ls-files"))
+    runner = _recording_runner(calls, failing_prefix=("git", "ls-files"))
 
     with pytest.raises(LockfileDiscoveryError):
         _run_preflight(
@@ -359,7 +341,7 @@ def test_failed_cargo_check_still_records_the_executed_mode(
     """An executing pre-flight that fails cargo check still counts."""
     metrics.reset()
     calls: list[tuple[str, ...]] = []
-    runner = _failing_runner(calls, ("cargo", "check"))
+    runner = _recording_runner(calls, failing_prefix=("cargo", "check"))
 
     with pytest.raises(publish_preflight.PublishPreflightError):
         _run_preflight(
@@ -471,5 +453,3 @@ def test_skipped_publish_still_fails_on_a_dirty_tree(
             "--ignore-submodules=none",
         )
     ], "the tree guard must fail before the skipped pre-flight and publication"
-
-

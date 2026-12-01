@@ -3,26 +3,20 @@
 import collections.abc as cabc
 import dataclasses as dc
 import logging
+import typing as typ
 from pathlib import Path
-
-if typ.TYPE_CHECKING:
-    from lading.runtime import CaptureControls
 
 import pytest
 
 from lading import workspace as workspace_module
 from lading.commands import publish, publish_preflight
-
-from .conftest import _real_preflight, make_config, make_crate, make_workspace
-
-
-import typing as typ
 from lading.commands.publish_skip import (
     SkipPreflightDecision,
     SkipPreflightSource,
 )
 
-"""Dirty-tree policy tests for the publish command."""
+from .conftest import _real_preflight, make_config, make_crate, make_workspace
+
 if typ.TYPE_CHECKING:
     from lading.runtime import CaptureControls
 
@@ -189,9 +183,7 @@ def test_dirty_live_warning_follows_mode_and_policy(
         )
 
 
-def test_skipping_the_preflight_does_not_silence_the_guard(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_skipping_the_preflight_does_not_silence_the_guard(tmp_path: Path) -> None:
     """A pre-flight skip must not turn a dirty live publish into a success.
 
     The guard is what makes ``--forbid-dirty`` mean anything. It lives in the
@@ -217,8 +209,6 @@ def test_skipping_the_preflight_does_not_silence_the_guard(
             return 0, " M Cargo.toml\0", ""
         return 0, "", ""
 
-    monkeypatch.setattr(publish_pipeline, "_invoke", dirty_invoke)
-
     with pytest.raises(publish.PublishPreflightError, match="uncommitted changes"):
         publish.run(
             root,
@@ -226,6 +216,7 @@ def test_skipping_the_preflight_does_not_silence_the_guard(
             workspace,
             options=publish.PublishOptions(
                 allow_dirty=False,
+                command_runner=dirty_invoke,
                 skip_preflight=SkipPreflightDecision(
                     skip=True, source=SkipPreflightSource.COMMAND_LINE
                 ),
