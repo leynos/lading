@@ -242,32 +242,42 @@ def format_summary_lines(report: PublishOutcomeReport) -> list[str]:
 
 def _skipped_payload(
     crates: cabc.Iterable[WorkspaceCrate],
+    redact: cabc.Callable[[str], str],
 ) -> list[dict[str, str]]:
     """Render plan-time skipped crates as report entries."""
-    return [{"crate": crate.name, "version": crate.version} for crate in crates]
+    return [
+        {"crate": redact(crate.name), "version": redact(crate.version)}
+        for crate in crates
+    ]
 
 
-def _entry_payload(entry: CrateOutcomeEntry) -> dict[str, object]:
+def _entry_payload(
+    entry: CrateOutcomeEntry, redact: cabc.Callable[[str], str]
+) -> dict[str, object]:
     """Render one planned crate's report entry."""
     record = entry.record
     return {
-        "crate": record.crate.name,
-        "version": record.crate.version,
+        "crate": redact(record.crate.name),
+        "version": redact(record.crate.version),
         "outcome": entry.outcome.value,
-        "registry": record.registry,
+        "registry": None if record.registry is None else redact(record.registry),
         "package": record.package.value,
         "publish": record.publish.value,
-        "detail": record.detail,
+        "detail": None if record.detail is None else redact(record.detail),
     }
 
 
-def render_json_payload(report: PublishOutcomeReport) -> dict[str, object]:
+def render_json_payload(
+    report: PublishOutcomeReport, *, redact: cabc.Callable[[str], str] = str
+) -> dict[str, object]:
     """Render ``report`` as a JSON-ready mapping.
 
     Parameters
     ----------
     report : PublishOutcomeReport
         The pure report value to render.
+    redact : cabc.Callable[[str], str]
+        Redact dynamic text while preserving the report schema.
 
     Returns
     -------
@@ -280,11 +290,11 @@ def render_json_payload(report: PublishOutcomeReport) -> dict[str, object]:
         "mode": report.mode,
         "status": report.status,
         "plan_available": report.plan_available,
-        "error": report.error,
-        "crates": [_entry_payload(entry) for entry in report.entries],
+        "error": None if report.error is None else redact(report.error),
+        "crates": [_entry_payload(entry, redact) for entry in report.entries],
         "totals": {outcome.value: report.counts[outcome] for outcome in _OUTCOME_ORDER},
-        "skipped_manifest": _skipped_payload(report.skipped_manifest),
-        "skipped_configuration": _skipped_payload(report.skipped_configuration),
+        "skipped_manifest": _skipped_payload(report.skipped_manifest, redact),
+        "skipped_configuration": _skipped_payload(report.skipped_configuration, redact),
     }
 
 

@@ -1,4 +1,9 @@
-"""Errors shared by the publish staging modules."""
+"""Distinguish a rejected staging configuration from a failed copy.
+
+The staging checks raise StagingConfigurationRefusedError when the
+caller can correct its options or exclusions. Staging telemetry uses
+that distinction when it records the outcome.
+"""
 
 from lading.commands.publish_manifest import PublishPreparationError
 

@@ -49,7 +49,7 @@ from pathlib import Path
 
 from lading.exceptions import LadingError
 from lading.utils import metrics
-from lading.utils.process import append_detail, command_detail
+from lading.utils.process import append_detail, selected_command_output
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CommandRunner
@@ -100,9 +100,9 @@ class LockfileFreshness:
 
 def _raise_git_ls_files_failure(
     exit_code: int,
-    stdout: str,
-    stderr: str,
+    detail: str,
     workspace_root: Path,
+    redact: cabc.Callable[[str], str],
 ) -> typ.NoReturn:
     """Raise the typed discovery error for a failed ``git ls-files`` call.
 
@@ -112,7 +112,6 @@ def _raise_git_ls_files_failure(
     ``git ls-files`` exits 128 for every fatal condition, so the status code
     alone cannot separate a non-repository from an unrelated failure.
     """
-    detail = command_detail(stdout, stderr)
     if "not a git repository" in detail.lower():
         metrics.increment_counter(DISCOVERY_FAILURE_METRIC, reason="not_git")
         raise NotAGitRepositoryError(workspace_root)
@@ -121,7 +120,7 @@ def _raise_git_ls_files_failure(
     fallback = f"git ls-files exited with status {exit_code}"
     message = append_detail(
         f"Failed to discover tracked Cargo.lock files in {workspace_root}",
-        detail or fallback,
+        redact(detail).strip() or fallback,
     )
     metrics.increment_counter(DISCOVERY_FAILURE_METRIC, reason="git_error")
     LOGGER.error(message)
@@ -145,6 +144,15 @@ def _lockfiles_with_manifests(
         if manifest_exists(lockfile_path.parent / "Cargo.toml"):
             lockfiles.append(lockfile_path)
     return tuple(lockfiles)
+
+
+@dc.dataclass(frozen=True, slots=True)
+class LockfileDiscoveryOptions:
+    """Manifest inspection, diagnostics and telemetry for lockfile discovery."""
+
+    manifest_exists: _ManifestExists = Path.exists
+    emit_observability: bool = True
+    redact: cabc.Callable[[str], str] = str
 
 
 def discover_tracked_lockfiles(
@@ -189,6 +197,9 @@ def discover_tracked_lockfiles(
 
     Notes
     -----
+    Call :func:`inspect_tracked_lockfiles` with :class:`LockfileDiscoveryOptions`
+    to provide a diagnostic redactor.
+
     Filesystem access is confined to the injected ``manifest_exists`` port;
     git access is confined to the injected ``runner``. The function performs
     no direct I/O of its own, so integration tests can exercise it against
@@ -197,18 +208,37 @@ def discover_tracked_lockfiles(
     pins the C locale on the runner it injects (see
     :func:`lading.utils.process.c_locale_env`).
     """
+    options = LockfileDiscoveryOptions(
+        manifest_exists=manifest_exists, emit_observability=emit_observability
+    )
+    return inspect_tracked_lockfiles(workspace_root, runner, options)
+
+
+def inspect_tracked_lockfiles(
+    workspace_root: Path,
+    runner: CommandRunner,
+    options: LockfileDiscoveryOptions,
+) -> tuple[Path, ...]:
+    """Return tracked lockfiles with adjacent manifests using the supplied ports."""
     exit_code, stdout, stderr = runner(
         ("git", "ls-files", "**/Cargo.lock", "Cargo.lock"),
         cwd=workspace_root,
     )
     if exit_code != 0:
-        _raise_git_ls_files_failure(exit_code, stdout, stderr, workspace_root)
-    lockfiles = _lockfiles_with_manifests(stdout, workspace_root, manifest_exists)
-    if emit_observability and lockfiles:
+        _raise_git_ls_files_failure(
+            exit_code,
+            selected_command_output(stdout, stderr),
+            workspace_root,
+            options.redact,
+        )
+    lockfiles = _lockfiles_with_manifests(
+        stdout, workspace_root, options.manifest_exists
+    )
+    if options.emit_observability and lockfiles:
         # Skip a zero-amount increment: it would create a 0-valued counter key
         # and force an otherwise-silent exit summary (quiet runs stay quiet).
         metrics.increment_counter(DISCOVERED_LOCKFILES_METRIC, amount=len(lockfiles))
-    if emit_observability:
+    if options.emit_observability:
         LOGGER.info(
             "Discovered %d tracked lockfile(s) with adjacent manifests in %s",
             len(lockfiles),
@@ -220,6 +250,8 @@ def discover_tracked_lockfiles(
 def validate_lockfile_freshness(
     manifest_path: Path,
     runner: CommandRunner,
+    *,
+    redact: cabc.Callable[[str], str] = str,
 ) -> LockfileFreshness:
     """Return Cargo's locked-mode freshness result for ``manifest_path``.
 
@@ -230,6 +262,8 @@ def validate_lockfile_freshness(
     runner
         Callable used to execute the cargo command. It receives a command
         sequence and returns ``(exit_code, stdout, stderr)``.
+    redact : Callable[[str], str]
+        Prepare captured Cargo diagnostics for display.
 
     Returns
     -------
@@ -255,7 +289,7 @@ def validate_lockfile_freshness(
         echo_stdout=False,
     )
     metrics.observe_duration(VALIDATE_DURATION_METRIC, time.perf_counter() - started_at)
-    detail = command_detail(stdout, stderr)
+    detail = selected_command_output(stdout, stderr)
     is_fresh = exit_code == 0
     is_stale = _is_lockfile_stale_detail(detail)
     state = "fresh"
@@ -267,7 +301,9 @@ def validate_lockfile_freshness(
         manifest_path,
         state,
     )
-    return LockfileFreshness(is_fresh=is_fresh, is_stale=is_stale, detail=detail)
+    return LockfileFreshness(
+        is_fresh=is_fresh, is_stale=is_stale, detail=redact(detail).strip()
+    )
 
 
 def _is_lockfile_stale_detail(detail: str) -> bool:

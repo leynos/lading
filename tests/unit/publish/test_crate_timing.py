@@ -15,6 +15,7 @@ import pytest
 
 from lading.commands import publish_execution, publish_pipeline, publish_result
 from lading.commands.publish_errors import PublishError, PublishPreflightError
+from lading.commands.publish_metrics import PublishMetrics
 from lading.commands.publish_outcomes import crate_label
 from lading.utils import metrics
 
@@ -37,7 +38,7 @@ def _fixed_clock(*ticks: float) -> cabc.Callable[[], float]:
 class _TimingCase(typ.NamedTuple):
     """One timed publish action with its expected progress message."""
 
-    action: publish_pipeline._CrateAction
+    action: cabc.Callable[..., object]
     live: bool
     subcommand: str
     expected_message: str
@@ -140,7 +141,7 @@ def test_success_logs_elapsed_seconds_and_records_duration(
 class _FailureCase(typ.NamedTuple):
     """One publish action expected to fail with a specific exception type."""
 
-    action: publish_pipeline._CrateAction
+    action: cabc.Callable[..., object]
     subcommand: str
     error: type[Exception]
 
@@ -247,12 +248,7 @@ def test_publish_progress_lines_carry_position_and_elapsed_time(
         clock=_fixed_clock(*(float(tick) for tick in range(0, 40, 5))),
     )
 
-    publish_pipeline._for_each_publishable_crate(
-        state,
-        runner=CallTrackingRunner(),
-        action=publish_pipeline._publish_crate,
-        phase="publish",
-    )
+    publish_pipeline._publish_crates(state, runner=CallTrackingRunner())
 
     total = len(plan.publishable)
     expected: list[str] = []
@@ -294,3 +290,33 @@ def test_each_crate_records_its_own_duration(
             crate=crate.name,
         )
         assert stats.count == 1, f"{crate.name} should carry exactly one observation"
+
+
+def test_duration_label_uses_the_checked_display_redactor(tmp_path: Path) -> None:
+    """The at-exit metrics summary can outlive the checked logging hook."""
+    invocation = publish_execution._CargoInvocation(
+        ("cargo", "package"), tmp_path, "example-crate"
+    )
+    publish_execution._run_timed_cargo(
+        invocation,
+        runner=CallTrackingRunner(),
+        clock=_fixed_clock(10.0, 12.5),
+        sink=PublishMetrics(
+            redact=lambda text: text.replace("example-crate", "<redacted>")
+        ),
+    )
+
+    assert metrics.duration_stats(
+        publish_execution.CARGO_DURATION_METRIC,
+        subcommand="package",
+        crate="<redacted>",
+    ) == metrics.DurationStats(count=1, total_seconds=2.5), (
+        "persist the redacted label for later rendering"
+    )
+    assert metrics.duration_stats(
+        publish_execution.CARGO_DURATION_METRIC,
+        subcommand="package",
+        crate="example-crate",
+    ) == metrics.DurationStats(count=0, total_seconds=0.0), (
+        "the registry must not retain the original label"
+    )

@@ -50,6 +50,7 @@ if typ.TYPE_CHECKING:
 import pytest
 
 from lading.commands import publish, publish_pipeline, publish_plan, publish_staging
+from lading.commands.publish_errors import PublishError
 from tests.helpers.path_normalization import normalized
 
 from .conftest import (
@@ -230,7 +231,7 @@ def test_single_crate_helper_invokes_correct_cargo_command(
             _FailureCase(
                 fn=publish_pipeline._publish_crate,
                 live=True,
-                exc_type=publish_pipeline.PublishError,
+                exc_type=PublishError,
                 runner_kwargs={"stdout": "network offline"},
                 subcommand="publish",
                 output_fragment="network offline",
@@ -394,6 +395,7 @@ def test_publish_crates_run_in_order_for_execution_mode(
             publish_pipeline._PublishExecutionOptions(live=case.live, allow_dirty=True),
         ),
         runner=runner,
+        decisions={},
     )
 
     expected_roots = [
@@ -494,6 +496,7 @@ def test_publish_crates_continue_when_version_already_uploaded(
             publish_pipeline._PublishExecutionOptions(live=live, allow_dirty=True),
         ),
         runner=runner,
+        decisions={},
     )
 
     assert calls == ["alpha", "beta"], (
@@ -649,6 +652,7 @@ def test_publish_crates_raise_on_failure(
                 publish_pipeline._PublishExecutionOptions(live=False, allow_dirty=True),
             ),
             runner=failing_runner,
+            decisions={},
         )
 
     message = str(excinfo.value)
@@ -680,7 +684,7 @@ def test_publish_crates_raise_on_failure(
                 options=publish_pipeline._PublishExecutionOptions(
                     live=True, allow_dirty=True
                 ),
-                exc_type=publish_pipeline.PublishError,
+                exc_type=PublishError,
                 stderr_text="publish failed",
             ),
             id="publish",

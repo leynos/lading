@@ -6,7 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import publish, publish_pipeline, publish_preflight
+from lading.commands import (
+    publish,
+    publish_execution,
+    publish_preflight,
+)
 
 from .conftest import (
     _real_preflight,
@@ -78,7 +82,7 @@ def test_run_executes_preflight_checks_in_workspace(
         calls.append((tuple(command), cwd))
         return 0, "", ""
 
-    monkeypatch.setattr(publish_pipeline, "_invoke", fake_invoke)
+    monkeypatch.setattr(publish_execution, "invoke", fake_invoke)
 
     publish.run(
         root,
@@ -284,7 +288,7 @@ def test_run_raises_when_preflight_cargo_fails(
             return 1, "", expected_message
         return 0, "", ""
 
-    monkeypatch.setattr(publish_pipeline, "_invoke", failing_invoke)
+    monkeypatch.setattr(publish_execution, "invoke", failing_invoke)
 
     with pytest.raises(publish.PublishPreflightError) as excinfo:
         publish.run(root, configuration, workspace)

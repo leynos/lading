@@ -104,6 +104,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   adapter][adr-015] - accepted policy for the tuple and failure boundary, exact
   environment replacement, exact-executable authorization, and text-first relay
   behind `CommandRunner`.
+- [ADR-016: Verify archives against caller-supplied digests before
+  upload][adr-016] - accepted design for `lading publish --expect-digests`:
+  validation before staging, three comparison points, locked builds, and the
+  crates.io-only scope.
 
 ## Reference documents
 
@@ -140,9 +144,11 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-010]: adrs/adr-0010-adopt-nose-duplication-gate.md
 [adr-011]: adrs/adr-0011-cyclopts-4-cli-result-and-diagnostic-boundary.md
 [adr-012]: adrs/adr-0012-confine-bump-write-targets.md
+
 [adr-013]: adrs/adr-0013-check-live-publish-registry-credentials.md
 [adr-014]: adrs/adr-0014-show-documentation-rewrite-diffs.md
 [execplan-bump-documentation-diff]: execplans/issue-373-bump-show-what-dry-run-would-change-in-documentation-not-just-which-files.md
 [adr-015]: adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md
+[adr-016]: adrs/adr-0016-verify-archives-against-expected-digests.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md

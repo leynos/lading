@@ -1,4 +1,9 @@
-"""Return types and formatting for a staged publish workspace."""
+"""Describe the staged workspace and its eventual cleanup outcome.
+
+PublishPreparation identifies the copy used by the pipeline.
+StagedWorkspace carries the removal result once its context exits,
+and the summary formatter reports the resulting state.
+"""
 
 import dataclasses as dc
 from pathlib import Path

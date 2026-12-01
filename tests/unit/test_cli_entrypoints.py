@@ -57,7 +57,7 @@ def test_main_handles_exceptions(
 ) -> None:
     """Handle exceptions during command execution."""
 
-    def boom(_: cabc.Sequence[str]) -> int:
+    def boom(_: cabc.Sequence[str], **_kwargs: object) -> int:
         """Raise the parametrised exception in place of dispatching the command."""
         raise case.exception
 

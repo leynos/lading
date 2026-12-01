@@ -665,6 +665,15 @@ reason = "Independent frozen value objects with different domains: Cargo credent
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/bump_commands.py::_composed_version", "lading/commands/bump_commands.py::_is_rewritable"]
 reason = "The predicate decides whether a value is safe to compose; the composer applies the target version and compares the result. Keeping them separate leaves the safety rule independently testable, and an extraction would merge policy with transformation."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/publish_pipeline.py", "lading/commands/bump_prepare_manifest_rewrites.py"]
+reason = "Type-checking import blocks only: each lists the pathlib, workspace and command types that module alone annotates with, in the conventional grouped order. The publish pipeline and the bump manifest-rewrite preparation share no behaviour; a shared typing module would couple publish and bump, the cross-layer coupling these blocks avoid."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump_prepare_manifest_rewrites.py", "lading/commands/publish_pipeline.py", "lading/commands/publish.py", "lading/commands/publish_archive_check.py", "lading/commands/publish_preflight.py"]
+reason = "The reported ranges contain type-only import blocks. Each module lists the types it annotates, while their logic runs in separate publication, verification, preflight and bump paths. A shared import module would couple these paths without providing a shared operation."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/publish_archive_check.py", "lading/commands/publish_digest_run.py", "lading/commands/publish_result.py"]
+reason = "These ranges contain typing imports for archive verification, digest orchestration and Cargo result classification. Sharing imports would couple the modules without sharing behaviour."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"
@@ -674,6 +683,14 @@ exclude = ["tests"]
 
 [tool.skylos.gate]
 strict = true
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "lading.commands.publish_archive_outcomes.ArchiveRecorder.record",
+    "lading.commands.publish_archive_outcomes.ArchiveRecorder.outcome_of",
+]
+reason = "ArchiveVerifier calls these methods through its injected recorder field in the publish archive check module."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "function"
@@ -733,6 +750,65 @@ full_name = [
     "lading.commands.publish_staging_telemetry._MetricsStageRecorder.record",
 ]
 reason = "_recorded_stage calls this method through the StageRecorder protocol, and the default _DEFAULT_STAGE_RECORDER instance receives every staging outcome and duration."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "lading.commands.publish_archive_check.ArchiveVerifier.check_archive",
+    "lading.commands.publish_archive_check.ArchiveVerifier.mark_unverified",
+    "lading.commands.publish_archive_check.ArchiveVerifier.fetch_published_digest",
+    "lading.commands.publish_archive_check.ArchiveVerifier.snapshot_archive",
+    "lading.commands.publish_archive_check.ArchiveVerifier._archive_paths",
+    "lading.commands.publish_archive_check.ArchiveVerifier.decide_published",
+    "lading.commands.publish_archive_check.ArchiveVerifier.confirm_already_published",
+    "lading.commands.publish_archive_check.ArchiveVerifier._digest_archive",
+    "lading.commands.publish_digests.ExpectedDigests.digest_for_filename",
+    "lading.commands.publish_digests.ExpectedDigests.digest_for",
+]
+reason = "publish_pipeline calls these methods through the optional _PublishExecutionOptions.verifier attribute. Its archive checks call the internal helpers on that instance. Skylos does not resolve the verifier type."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "lading.commands.publish_archive_policy.ArchiveComparison.describe",
+]
+reason = "The pure local and published archive policies call this method when rendering a mismatch."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "class"
+full_name = [
+    "lading.commands.publish_errors.ArchiveUnavailableError",
+    "lading.commands.publish_archive_check._Comparison",
+]
+reason = "The verifier and the target locator raise ArchiveUnavailableError when an archive cannot be located or compared, and the verifier builds a _Comparison for every digest check; the dead-code scan does not resolve either through the verifier's entry-point methods."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "lading.utils.redaction.SecretRedactor.flush",
+]
+reason = "relay_decoded flushes the held-back tail through its optional redactor at end of stream, which the dead-code scan does not resolve."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "lading.commands.publish_registry._Retry.wait_for_next",
+]
+reason = "fetch_crates_io_digest decides each retry through it; the dead-code scan does not resolve the call on the constructed value."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "lading.commands.publish_archive_outcomes.LoggingObserver.outcome_decided",
+]
+reason = "The verifier announces each outcome through the ArchiveObserver port; the dead-code scan does not resolve the call on the injected observer."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
+    "lading.utils.log_redaction._Switchable.is_disabled",
+]
+reason = "_unwrapped reaches both through the _Hook protocol when it skips switched-off wrappers at removal."
 
 [tool.setuptools.packages.find]
 include = [

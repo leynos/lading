@@ -17,10 +17,10 @@ across the CLI adapter and the command module.
 """
 
 import collections.abc as cabc
-import importlib
 import os
 import typing as typ
 from contextlib import AbstractContextManager, nullcontext
+from functools import partial
 from pathlib import Path
 
 from cyclopts import Parameter
@@ -37,8 +37,7 @@ from .cli_helpers import _configure_logging as _configure_logging
 from .cli_helpers import _environment_boolean as _environment_boolean
 from .cli_helpers import _extract_workspace_override as _extract_workspace_override
 from .cli_helpers import (
-    _resolve_allow_unpublished_workspace_deps,
-    _skip_preflight_override,
+    _resolve_allow_unpublished_workspace_deps as _resolve_allow_unpublished_workspace_deps,  # ruff: ignore[line-too-long] -- existing facade name requires an explicit re-export
 )
 from .cli_helpers import _resolve_log_level as _resolve_log_level
 from .cli_helpers import _workspace_env as _workspace_env
@@ -49,6 +48,7 @@ from .cli_options import (
     WORKSPACE_PARAMETER,
     BumpFlags,
     PublishFlags,
+    PublishScope,
 )
 from .cli_options import (
     WORKSPACE_ROOT_ENV_VAR as WORKSPACE_ROOT_ENV_VAR,
@@ -58,6 +58,9 @@ from .cli_options import (
 )
 from .cli_options import (
     DryRunFlag as DryRunFlag,
+)
+from .cli_options import (
+    ExpectDigestsOption as ExpectDigestsOption,
 )
 from .cli_options import (
     ForbidDirtyFlag as ForbidDirtyFlag,
@@ -86,8 +89,13 @@ from .cli_options import (
 from .cli_options import (
     WorkspaceRootOption as WorkspaceRootOption,
 )
+from .cli_publish_options import _resolve_allow_dirty as _resolve_allow_dirty
+from .cli_publish_options import publish_options
+from .cli_redaction import protected_environment
+from .cli_runner import _CMD_MOX_STUB_ENV as _CMD_MOX_STUB_ENV
+from .cli_runner import _select_runner as _select_runner
 from .commands import publish_staging as publish_staging
-from .runtime import CommandRunner, subprocess_runner
+from .runtime import subprocess_runner as subprocess_runner
 from .utils import normalize_workspace_root
 from .utils.confinement import BumpPreflightError as BumpPreflightError
 from .workspace import (
@@ -100,29 +108,16 @@ from .workspace import (
 )
 from .workspace import metadata as metadata_module
 
-_CMD_MOX_STUB_ENV = "LADING_USE_CMD_MOX_STUB"
-_CMD_MOX_TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
-# ``python -m lading.cli`` runs this module again as ``__main__`` after
-# ``lading/__init__`` imported it; re-registering on the shared app collides,
-# so the second run registers on a throwaway app and dispatch keeps the shared.
+if typ.TYPE_CHECKING:
+    from .cli_redaction import CheckedPublishContext
+    from .runtime import CommandRunner
+
+
+# ``python -m lading.cli`` executes this module a second time as ``__main__``
+# after ``lading/__init__`` imported it. Registering the command decorators on
+# the shared application twice raises a collision, so the second execution
+# registers on a throwaway application; dispatch still uses the shared one.
 app = _shared_app if __name__ == "lading.cli" else create_app()
-
-
-def _select_runner() -> CommandRunner:
-    """Return the command runner selected for this CLI invocation."""
-    stub_value = os.environ.get(_CMD_MOX_STUB_ENV, "")
-    if stub_value.lower() in _CMD_MOX_TRUTHY_VALUES:
-        try:
-            module = importlib.import_module("lading.testing.cmd_mox_runner")
-        except ModuleNotFoundError as exc:
-            message = (
-                f"{_CMD_MOX_STUB_ENV} is set, but the cmd-mox test runner "
-                "could not be imported. Install the test dependencies or unset "
-                f"{_CMD_MOX_STUB_ENV}."
-            )
-            raise SystemExit(message) from exc
-        return typ.cast("CommandRunner", module.cmd_mox_runner)
-    return subprocess_runner
 
 
 type WorkspaceLoader = cabc.Callable[[Path], WorkspaceGraph]
@@ -135,8 +130,8 @@ def _run_with_context(
         str,
     ],
     *,
-    command_runner: CommandRunner | None = None,
     workspace_loader: WorkspaceLoader | None = None,
+    checked: CheckedPublishContext | None = None,
 ) -> str:
     """Execute ``runner`` with configuration and workspace data.
 
@@ -146,30 +141,50 @@ def _run_with_context(
         Canonical workspace root.
     runner : cabc.Callable[[Path, LadingConfig, WorkspaceGraph, CommandRunner], str]
         Command body invoked with the loaded configuration and workspace.
-    command_runner : CommandRunner | None
-        Explicit runner; ``None`` selects the CLI runner.
     workspace_loader : WorkspaceLoader | None
         Workspace discovery function. ``None`` uses :func:`load_workspace`;
         bump passes the confined, read-only loader.
+    checked : CheckedPublishContext | None
+        Checked publication's environment and scope. Its discovery uses
+        ``cargo metadata --locked`` and hides registry credentials.
 
     Returns
     -------
     str
         The command's rendered summary.
     """
-    active_runner = command_runner or _select_runner()
-    configuration_scope: AbstractContextManager[object] = nullcontext()
-    try:
-        configuration = config.current_configuration()
-    except config.ConfigurationNotLoadedError:
-        # Freshly loaded configuration must be installed for the duration of
-        # the command; an already-active configuration needs no new scope.
-        configuration = config.load_configuration(workspace_root)
-        configuration_scope = config.use_configuration(configuration)
-    loader = load_workspace if workspace_loader is None else workspace_loader
+    home = None if checked is None else checked.environment.command_home
+    scope = None if checked is None else checked.scope
+    active_runner = _select_runner(scope, cargo_home=home)
+    loader = workspace_loader or (
+        load_workspace
+        if scope is None
+        else partial(load_workspace, locked=True, redact=scope.redact)
+    )
+    configuration, configuration_scope = _command_configuration(workspace_root)
     with configuration_scope, metadata_module.use_command_runner(active_runner):
         workspace_model = loader(workspace_root)
         return runner(workspace_root, configuration, workspace_model, active_runner)
+
+
+def _command_configuration(
+    workspace_root: Path,
+) -> tuple[config.LadingConfig, AbstractContextManager[object]]:
+    """Return the active configuration and the scope that installs it.
+
+    An already-active configuration needs no new scope; one loaded here must be
+    installed for the duration of the command.
+
+    Returns
+    -------
+    tuple[config.LadingConfig, AbstractContextManager[object]]
+        The configuration, and a no-op or the scope that installs it.
+    """
+    try:
+        return config.current_configuration(), nullcontext()
+    except config.ConfigurationNotLoadedError:
+        configuration = config.load_configuration(workspace_root)
+        return configuration, config.use_configuration(configuration)
 
 
 _DEFAULT_BUMP_FLAGS = BumpFlags()
@@ -286,6 +301,7 @@ def publish(
     workspace_root: typ.Annotated[Path | None, WORKSPACE_PARAMETER] = None,
     *,
     flags: typ.Annotated[PublishFlags, Parameter(name="*")] = _DEFAULT_PUBLISH_FLAGS,
+    scope: PublishScope = None,
 ) -> str:
     """Run pre-flight checks, package crates, and execute cargo publish.
 
@@ -296,7 +312,8 @@ def publish(
     publish --dry-run`` for each crate. With ``--live`` it packages and
     publishes each crate in turn before the next crate is packaged, so
     publication of an earlier crate is attempted before a later dependant is
-    packaged.
+    packaged. With ``--expect-digests``, an already-published version whose
+    archive matches the expected digest skips both Cargo steps.
 
     The plan order is the configured ``publish.order`` when present, and the
     workspace dependency graph otherwise; dependency-derived order places a
@@ -323,6 +340,13 @@ def publish(
         automation), and ``--keep-staging``, which retains the staged
         workspace copy and logs where it was left. The copy is removed when
         the publish ends unless that flag is given (issue #269).
+        ``--expect-digests PATH`` names a
+        ``sha256sum``-format file. Lading checks the ``cargo package`` archive
+        before upload. It compares the archive produced by ``cargo publish``
+        after that command finishes, so an upload mismatch is detected only
+        after upload. Cargo runs with ``--locked`` (issue #419).
+    scope : SecretScope | None
+        The entry point's parent scope for redacting diagnostics and output.
 
     Returns
     -------
@@ -337,61 +361,28 @@ def publish(
     True
     """
     resolved = normalize_workspace_root(workspace_root)
+    protection = (
+        nullcontext()
+        if flags.expect_digests is None
+        else protected_environment(os.environ, parent=scope)
+    )
+    with protection as checked:
+        return _publish_with_context(resolved, flags, checked)
+
+
+def _publish_with_context(
+    root: Path, flags: PublishFlags, checked: CheckedPublishContext | None
+) -> str:
+    """Bind workspace discovery and command execution to the same scope."""
     return _run_with_context(
-        resolved,
+        root,
         lambda root, configuration, workspace, command_runner: commands.publish.run(
             root,
             configuration,
             workspace,
-            options=_publish_options(flags, command_runner),
+            options=publish_options(flags, command_runner, checked, os.environ),
         ),
-    )
-
-
-def _resolve_allow_dirty(flags: PublishFlags) -> bool:
-    """Resolve ``--forbid-dirty`` against the publish mode.
-
-    An explicit flag wins in both directions. When omitted, live publication
-    forbids a dirty working tree and a dry run allows one, where rehearsing
-    uncommitted work is useful.
-
-    Returns
-    -------
-    bool
-        ``True`` when a dirty working tree is allowed, ``False`` when it is
-        forbidden.
-    """
-    if flags.forbid_dirty is not None:
-        return not flags.forbid_dirty
-    return not flags.live
-
-
-def _publish_options(
-    flags: PublishFlags, command_runner: CommandRunner
-) -> commands.publish.PublishOptions:
-    """Translate the CLI flag bundle into the publish command's options."""
-    return commands.publish.PublishOptions(
-        allow_dirty=_resolve_allow_dirty(flags),
-        live=flags.live,
-        allow_unpublished_workspace_deps=_resolve_allow_unpublished_workspace_deps(
-            live=flags.live,
-            allow_unpublished_workspace_deps=flags.allow_unpublished_workspace_deps,
-        ),
-        # Labelled, not resolved: only the CLI can tell the flag from its
-        # environment variable, while resolving an absent value against
-        # `[preflight] skip` stays with the publish command.
-        skip_preflight=_skip_preflight_override(
-            skip_preflight=flags.skip_preflight, environment=os.environ
-        ),
-        # Forwarded unresolved: a report path implying the measurement is the
-        # publish command's decision, so library callers behave the same.
-        sccache_stats=flags.sccache_stats,
-        sccache_stats_json=flags.sccache_stats_json,
-        summary_json=flags.summary_json,
-        # --keep-staging is the negative of the option it sets: retaining the
-        # staged copy is the exception, so the flag names the exception.
-        cleanup=not flags.keep_staging,
-        command_runner=command_runner,
+        checked=checked,
     )
 
 

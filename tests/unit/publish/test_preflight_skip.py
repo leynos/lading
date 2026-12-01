@@ -3,12 +3,13 @@
 import collections.abc as cabc
 import dataclasses as dc
 import logging
+import time
 import typing as typ
 from pathlib import Path
 
 import pytest
 
-from lading.commands import publish, publish_pipeline, publish_preflight
+from lading.commands import publish, publish_execution, publish_preflight
 from lading.commands.lockfile import LockfileDiscoveryError
 from lading.commands.publish_skip import SkipPreflightDecision, SkipPreflightSource
 from lading.utils import metrics
@@ -118,7 +119,7 @@ def _run_preflight(
         configuration=configuration,
         runner=scenario.runner or _recording_runner(calls),
         skip=scenario.override,
-        **({} if scenario.clock is None else {"clock": scenario.clock}),
+        clock=time.perf_counter if scenario.clock is None else scenario.clock,
     )
     publish_preflight._run_preflight_checks(root, request)
     return calls
@@ -298,7 +299,7 @@ def test_publish_run_forwards_the_skip_override(
     root.mkdir()
     workspace = make_workspace(root, make_crate(root, "alpha"))
     calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(publish_pipeline, "_invoke", _recording_runner(calls))
+    monkeypatch.setattr(publish_execution, "invoke", _recording_runner(calls))
 
     publish.run(
         root,

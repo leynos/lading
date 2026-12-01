@@ -1,4 +1,9 @@
-"""Bounded operator-facing reports shared by working-tree guard stages."""
+"""Bound the path lists reported by publication's working-tree guards.
+
+Format advice and a limited sample of offending paths so large trees
+remain readable. The guard provides the entries and decides whether
+to refuse publication.
+"""
 
 import collections.abc as cabc
 

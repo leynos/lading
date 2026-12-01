@@ -1,5 +1,6 @@
 """Compiletest stderr artefact discovery and diagnostics formatting."""
 
+import collections.abc as cabc
 import re
 from pathlib import Path
 
@@ -24,7 +25,9 @@ def _discover_stderr_artefacts(stream: str) -> tuple[Path, ...]:
     return tuple(artefacts)
 
 
-def _read_tail_lines(path: Path, count: int) -> tuple[str, ...]:
+def _read_tail_lines(
+    path: Path, count: int, redact: cabc.Callable[[str], str]
+) -> tuple[str, ...]:
     """Return the last ``count`` lines from ``path`` when available."""
     if count <= 0:
         return ()
@@ -32,17 +35,19 @@ def _read_tail_lines(path: Path, count: int) -> tuple[str, ...]:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ()
-    lines = text.splitlines()
+    lines = redact(text).splitlines()
     return tuple(lines[-count:]) if lines else ()
 
 
-def _format_artefact_diagnostics(artefact: Path, tail_lines: int) -> list[str]:
+def _format_artefact_diagnostics(
+    artefact: Path, tail_lines: int, redact: cabc.Callable[[str], str]
+) -> list[str]:
     """Return formatted diagnostic lines for a compiletest stderr artefact."""
     lines = [f"- {artefact}"]
     if not artefact.exists():
         lines.append("  (file not found)")
         return lines
-    tail = _read_tail_lines(artefact, tail_lines)
+    tail = _read_tail_lines(artefact, tail_lines, redact)
     if not tail:
         return lines
     header = f"  Last {tail_lines} line(s):"
@@ -53,12 +58,13 @@ def _format_artefact_diagnostics(artefact: Path, tail_lines: int) -> list[str]:
 
 def _append_compiletest_diagnostics(
     message: str,
-    stdout: str,
-    stderr: str,
+    streams: tuple[str, str],
     *,
     tail_lines: int,
+    redact: cabc.Callable[[str], str] = str,
 ) -> str:
     """Append compiletest stderr artefact hints to ``message`` when present."""
+    stdout, stderr = streams
     artefacts: list[Path] = []
     seen: set[Path] = set()
     for candidate in (
@@ -73,8 +79,10 @@ def _append_compiletest_diagnostics(
         return message
     lines = [message, "Compiletest stderr artefacts:"]
     for artefact in artefacts:
-        lines.extend(_format_artefact_diagnostics(artefact, tail_lines))
-    return "\n".join(lines)
+        lines.extend(_format_artefact_diagnostics(artefact, tail_lines, redact))
+    # Artefact paths and file tails come from the filesystem, not from a runner,
+    # so they are redacted here as well.
+    return redact("\n".join(lines))
 
 
 __all__ = [

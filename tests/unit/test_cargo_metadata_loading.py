@@ -253,8 +253,12 @@ def test_load_workspace_invokes_metadata(
 
     def _fake_load_cargo_metadata(
         workspace_root: Path | str | None = None,
+        *,
+        query: object = None,
+        redact: cabc.Callable[[str], str] = str,
     ) -> dict[str, typ.Any]:
-        """Return the canned metadata payload, ignoring the workspace root."""
+        """Return the canned payload through the ordinary metadata call."""
+        assert redact is str, "ordinary discovery must use the default formatter"
         return metadata
 
     monkeypatch.setattr(

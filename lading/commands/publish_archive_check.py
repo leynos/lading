@@ -1,0 +1,247 @@
+"""Compare crate archives with the digests ``--expect-digests`` recorded.
+
+:class:`ArchiveVerifier` is the unit that computes and compares digests and
+coordinates comparisons and publishes outcomes through its recorder. Its
+ports supply where Cargo wrote an
+archive (:mod:`lading.commands.publish_target_dir`), what crates.io holds
+(:mod:`lading.commands.publish_registry`), and who is told of each decision
+(:class:`~lading.commands.publish_archive_outcomes.ArchiveObserver`). Rendering
+for the publish summary lives in :mod:`lading.commands.publish_digest_report`.
+
+The pipeline records registry decisions before packaging, checks the archive
+after packaging and publishing, and records unverified crates when dry runs
+downgrade an applicable failure. A post-upload mismatch fails the run.
+
+Examples
+--------
+>>> PACKAGED.matches_detail
+'packaged archive matches'
+"""
+
+import collections.abc as cabc
+import dataclasses as dc
+import typing as typ
+from pathlib import Path
+
+from lading.commands.publish_archive_outcomes import (
+    ArchiveOutcome,
+    ArchiveRecorder,
+    LoggingObserver,
+)
+from lading.commands.publish_archive_policy import (
+    DRY_RUN_PUBLISH as DRY_RUN_PUBLISH,
+)
+from lading.commands.publish_archive_policy import (
+    PACKAGED as PACKAGED,
+)
+from lading.commands.publish_archive_policy import (
+    UPLOADED as UPLOADED,
+)
+from lading.commands.publish_archive_policy import (
+    ArchiveComparison,
+    ArchiveDecision,
+    ArchivePhase,
+    decide_local_archive,
+    decide_published_archive,
+)
+from lading.commands.publish_archive_policy import (
+    PublishedDecision as PublishedDecision,
+)
+from lading.commands.publish_digest_files import sha256_file
+from lading.commands.publish_digests import ExpectedDigests, crate_archive_filename
+from lading.commands.publish_errors import (
+    ArchiveUnavailableError,
+    PublishedArchiveUnavailableError,
+)
+from lading.commands.publish_target_dir import (
+    archive_paths,
+    archive_stamp,
+    select_fresh_archive,
+)
+
+if typ.TYPE_CHECKING:
+    from lading.commands.publish_registry import PublishedDigestFetcher
+    from lading.commands.publish_target_dir import (
+        ArchiveSnapshot,
+        ArchiveStamp,
+    )
+    from lading.workspace import WorkspaceCrate
+
+
+@dc.dataclass(slots=True)
+class ArchiveVerifier:
+    """Compare crate archives with the caller's expected digests.
+
+    One instance serves one publish run and remembers each crate's outcome.
+
+    Parameters
+    ----------
+    expected : ExpectedDigests
+        The validated digests, covering exactly the planned crates.
+    fetch : PublishedDigestFetcher
+        Reports the digest of an already-published archive.
+    recorder : ArchiveRecorder
+        Stores and announces resolved archive outcomes.
+    hash_archive : Callable[[Path], str]
+        Read and hash the selected archive.
+    stamp_archive : Callable[[Path], ArchiveStamp | None]
+        Inspect a candidate file before and after Cargo runs.
+    """
+
+    expected: ExpectedDigests
+    fetch: PublishedDigestFetcher
+    recorder: ArchiveRecorder
+    hash_archive: cabc.Callable[[Path], str]
+    stamp_archive: cabc.Callable[[Path], ArchiveStamp | None]
+
+    def snapshot_archive(
+        self, crate: WorkspaceCrate, output: Path, phase: ArchivePhase
+    ) -> ArchiveSnapshot:
+        """Remember possible output files before running the Cargo command.
+
+        Returns
+        -------
+        ArchiveSnapshot
+            Candidate paths and previous file identities and change times.
+        """
+        paths = archive_paths(
+            output, crate_archive_filename(crate), publishing=phase is not PACKAGED
+        )
+        return tuple((path, self.stamp_archive(path)) for path in paths)
+
+    def _digest_archive(self, previous: ArchiveSnapshot) -> str:
+        """Hash the archive the preceding command produced."""
+        path, selected_stamp = select_fresh_archive(previous, stamp=self.stamp_archive)
+        try:
+            digest = self.hash_archive(path)
+        except OSError as exc:
+            message = f"Cannot read the archive at {path}: {exc}"
+            raise ArchiveUnavailableError(message) from exc
+        if self.stamp_archive(path) != selected_stamp:
+            message = f"Archive changed while it was being hashed: {path}"
+            raise ArchiveUnavailableError(message)
+        return digest
+
+    def check_archive(
+        self,
+        crate: WorkspaceCrate,
+        phase: ArchivePhase,
+        *,
+        previous: ArchiveSnapshot,
+    ) -> None:
+        """Require the archive Cargo wrote for ``crate`` to match its digest.
+
+        ``phase`` says whether it is the archive ``cargo package`` just wrote
+        (:data:`PACKAGED`, checked before this crate is uploaded), the one
+        ``cargo publish --dry-run`` packaged again (:data:`DRY_RUN_PUBLISH`),
+        or the one ``cargo publish`` uploaded (:data:`UPLOADED`, which cannot
+        be undone so the run fails loudly). ``previous`` must be the
+        snapshot taken before Cargo ran.
+
+        Raises
+        ------
+        ArchiveMismatchError
+            For :data:`PACKAGED` or :data:`DRY_RUN_PUBLISH` when the digest
+            differs.
+        UploadedArchiveMismatchError
+            For :data:`UPLOADED` when the digest differs.
+        ArchiveUnavailableError
+            If the archive cannot be located or read, or was left unchanged.
+            The crate is recorded as unavailable before the error propagates.
+        """  # ruff: ignore[docstring-extraneous-exception]  # raised through _apply_decision and _digest_archive
+        try:
+            actual = self._digest_archive(previous)
+        except ArchiveUnavailableError:
+            self.recorder.record(
+                crate, ArchiveOutcome.UNAVAILABLE, "archive could not be read"
+            )
+            raise
+        comparison = ArchiveComparison(
+            self.expected.digest_for(crate),
+            actual,
+            f"{crate.name} {crate.version}",
+            self.expected.source,
+        )
+        decision = decide_local_archive(
+            comparison, phase, self.recorder.outcome_of(crate)
+        )
+        self._apply_decision(crate, decision)
+
+    def _apply_decision(self, crate: WorkspaceCrate, decision: ArchiveDecision) -> None:
+        """Record and announce a pure decision before reporting its error."""
+        if decision.outcome is not None:
+            self.recorder.record(crate, decision.outcome, decision.detail)
+        if decision.error is not None:
+            raise decision.error
+
+    def mark_unverified(self, crate: WorkspaceCrate, reason: str) -> None:
+        """Record that no archive for ``crate`` could be compared."""
+        self.recorder.record(crate, ArchiveOutcome.UNVERIFIED, reason)
+
+    def settle_published(self, crate: WorkspaceCrate) -> PublishedDecision:
+        """Decide, record and report an already-published version (a command).
+
+        Fetches the published digest, compares it with the expectation, records
+        the outcome and tells the observer.
+
+        Returns
+        -------
+        PublishedDecision
+            Skip an identical published version or proceed with publication.
+
+        Raises
+        ------
+        PublishedArchiveConflictError
+            If the published archive differs from the expectation.
+        PublishedArchiveUnavailableError
+            If the published archive cannot be fetched or hashed; the crate is
+            recorded as unavailable first.
+        """  # ruff: ignore[docstring-extraneous-exception]  # raised by _apply_decision
+        try:
+            published = self.fetch(crate.name, crate.version)
+        except PublishedArchiveUnavailableError:
+            detail = "published archive lookup failed"
+            self.recorder.record(crate, ArchiveOutcome.UNAVAILABLE, detail)
+            raise
+        decision = decide_published_archive(
+            self.expected, crate, published, self.recorder.outcome_of(crate)
+        )
+        self._apply_decision(crate, decision)
+        return decision.publication
+
+    def confirm_already_published(self, crate: WorkspaceCrate) -> None:
+        """Compare a version Cargo says exists, when the pre-publish check missed it.
+
+        Raises
+        ------
+        ArchiveUnavailableError
+            If crates.io does not serve the archive Cargo says exists, so it
+            cannot be compared.
+        PublishedArchiveConflictError
+            If the published archive differs from the expectation.
+        PublishedArchiveUnavailableError
+            If the published archive cannot be fetched or hashed.
+        """  # ruff: ignore[docstring-extraneous-exception]  # raised by settle_published
+        if self.settle_published(crate) is PublishedDecision.PROCEED:
+            self.recorder.record(
+                crate, ArchiveOutcome.UNAVAILABLE, "crates.io does not serve it"
+            )
+            message = (
+                f"cargo reports that crate {crate.name} {crate.version} is "
+                "already published, but crates.io does not serve its archive, so "
+                "it cannot be compared with the expected digest"
+            )
+            raise ArchiveUnavailableError(message)
+
+
+def create_verifier(
+    expected: ExpectedDigests, fetch: PublishedDigestFetcher
+) -> ArchiveVerifier:
+    """Bind the registry adapter, archive reader and outcome observer."""
+    return ArchiveVerifier(
+        expected,
+        fetch,
+        ArchiveRecorder(LoggingObserver()),
+        sha256_file,
+        archive_stamp,
+    )

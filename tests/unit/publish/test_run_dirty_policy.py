@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import publish, publish_pipeline, publish_preflight
+from lading import workspace as workspace_module
+from lading.commands import publish, publish_preflight
 
 from .conftest import _real_preflight, make_config, make_crate, make_workspace
 
@@ -37,9 +38,12 @@ def test_dirty_workspace_allowed_by_default(
             raise AssertionError(message)
         return 0, "", ""
 
-    monkeypatch.setattr(publish_pipeline, "_invoke", skip_git_invoke)
-
-    message = publish.run(root, configuration, workspace)
+    message = publish.run(
+        root,
+        configuration,
+        workspace,
+        options=publish.PublishOptions(command_runner=skip_git_invoke),
+    )
 
     assert message.startswith(f"Publish plan for {root}"), (
         "summary should lead with the publish plan header"
@@ -69,14 +73,14 @@ def test_forbid_dirty_flag_enforces_cleanliness(
             return 0, " M Cargo.toml\0", ""
         return 0, "", ""
 
-    monkeypatch.setattr(publish_pipeline, "_invoke", dirty_invoke)
-
     with pytest.raises(publish.PublishPreflightError) as excinfo:
         publish.run(
             root,
             configuration,
             workspace,
-            options=publish.PublishOptions(allow_dirty=False),
+            options=publish.PublishOptions(
+                allow_dirty=False, command_runner=dirty_invoke
+            ),
         )
 
     assert "uncommitted changes" in str(excinfo.value), (
@@ -273,7 +277,7 @@ def test_guard_failure_stops_before_later_publish_work(
         raise AssertionError(message)
 
     monkeypatch.setattr(publish_preflight, "_run_preflight_checks", fail_later_work)
-    monkeypatch.setattr(publish, "_ensure_workspace", fail_later_work)
+    monkeypatch.setattr(workspace_module, "load_workspace", fail_later_work)
 
     def dirty_invoke(
         command: cabc.Sequence[str],

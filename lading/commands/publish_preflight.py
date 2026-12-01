@@ -26,9 +26,9 @@ Examples
 ```python
 from pathlib import Path
 
-from lading.commands.publish_preflight import _run_preflight_checks
+from lading.commands.publish_preflight import PreflightRequest, _run_preflight_checks
 
-_run_preflight_checks(Path("."), allow_dirty=False, configuration=config)
+_run_preflight_checks(Path("."), PreflightRequest(configuration=config))
 ```
 """
 
@@ -41,33 +41,37 @@ import time
 import typing as typ
 from pathlib import Path
 
+from lading.commands.cargo_output_adapter import CargoSubprocessResult
 from lading.commands.lockfile_repository import CargoLockfileInspectionRepository
 from lading.commands.publish_diagnostics import _append_compiletest_diagnostics
 from lading.commands.publish_errors import PublishPreflightError
-from lading.commands.publish_execution import _invoke
+from lading.commands.publish_execution import command_runner as select_command_runner
 from lading.commands.publish_lockfile_preflight import _validate_lockfile_freshness
+from lading.commands.publish_preflight_arguments import (
+    _apply_compiletest_externs,
+    _build_test_arguments,
+    _CargoPreflightOptions,
+    _compose_preflight_arguments,
+    _preflight_argument_sets,
+)
+from lading.commands.publish_preflight_arguments import (
+    _normalize_test_excludes as _normalize_test_excludes,
+)
 from lading.commands.publish_skip import SkipPreflightDecision, resolve_skip_preflight
 from lading.utils import metrics
-from lading.utils.process import with_detail
+from lading.utils.log_redaction import protect_process_logging
+from lading.utils.process import append_detail, command_detail, selected_command_output
+from lading.utils.redaction import ordered_secrets, redact_text, registry_token_values
+from lading.utils.secret_scope import use_secrets
 
 if typ.TYPE_CHECKING:
     from lading.commands.lockfile_repository import LockfileInspectionRepository
-    from lading.config import CompiletestExtern, LadingConfig, PreflightConfig
+    from lading.config import LadingConfig, PreflightConfig
     from lading.runtime import CommandRunner
+    from lading.utils.secret_scope import SecretScope
 
 
 LOGGER = logging.getLogger(__name__)
-
-
-@dc.dataclass(frozen=True, slots=True)
-class _CargoPreflightOptions:
-    """Options controlling how cargo pre-flight commands are invoked."""
-
-    extra_args: cabc.Sequence[str]
-    test_excludes: cabc.Sequence[str] = ()
-    unit_tests_only: bool = False
-    env: cabc.Mapping[str, str] | None = None
-    diagnostics_tail_lines: int | None = None
 
 
 def _build_preflight_environment(
@@ -79,56 +83,61 @@ def _build_preflight_environment(
     return env
 
 
+@dc.dataclass(frozen=True, slots=True)
+class _PreflightCommandContext:
+    """Runner, environment and redaction for the pre-flight commands."""
+
+    runner: CommandRunner
+    env: cabc.Mapping[str, str] | None
+    scope: SecretScope | None = None
+
+    @property
+    def redact(self) -> cabc.Callable[[str], str]:
+        """Use the live scope so a command may teach it additional values."""
+        return str if self.scope is None else self.scope.redact
+
+    def hidden(self) -> tuple[str, ...]:
+        """Return current secrets plus registry tokens in ``env``, longest first."""
+        if self.scope is None:
+            return ()
+        return ordered_secrets((
+            *self.scope.secrets,
+            *registry_token_values(self.env or {}),
+        ))
+
+
 def _run_aux_build_commands(
     workspace_root: Path,
     commands: tuple[tuple[str, ...], ...],
     *,
-    runner: CommandRunner,
-    env: cabc.Mapping[str, str] | None,
+    context: _PreflightCommandContext,
 ) -> None:
-    """Execute auxiliary build commands prior to cargo pre-flight runs."""
+    """Execute auxiliary build commands prior to cargo pre-flight runs.
+
+    A failed command's own arguments appear in the error and the log, so both
+    are scrubbed of known secrets before either is emitted.
+
+    Raises
+    ------
+    PublishPreflightError
+        If an auxiliary command exits non-zero.
+    """
     for command in commands:
-        exit_code, stdout, stderr = runner(command, cwd=workspace_root, env=env)
+        exit_code, stdout, stderr = context.runner(
+            command, cwd=workspace_root, env=context.env
+        )
         if exit_code != 0:
-            rendered = " ".join(command)
-            message = with_detail(
+            hidden = context.hidden()
+            rendered = redact_text(" ".join(command), hidden)
+            message = append_detail(
                 f"Auxiliary build command failed with exit code {exit_code}: "
                 f"{rendered}",
-                stdout,
-                stderr,
+                command_detail(stdout, stderr, secrets=hidden),
                 separator="; ",
+                secrets=hidden,
             )
             LOGGER.error(message)
             raise PublishPreflightError(message)
-
-
-def _resolve_extern_path(workspace_root: Path, raw_path: str) -> Path:
-    """Return ``raw_path`` resolved relative to ``workspace_root`` when needed."""
-    candidate = Path(raw_path)
-    if not candidate.is_absolute():
-        candidate = workspace_root / candidate
-    return candidate.expanduser().resolve(strict=False)
-
-
-def _apply_compiletest_externs(
-    env: cabc.Mapping[str, str],
-    externs: tuple[CompiletestExtern, ...],
-    *,
-    workspace_root: Path,
-) -> dict[str, str]:
-    """Return ``env`` with compiletest externs appended to ``RUSTFLAGS``."""
-    if not externs:
-        return dict(env)
-    updated = dict(env)
-    flags = " ".join(
-        f"--extern {extern.crate}={_resolve_extern_path(workspace_root, extern.path)}"
-        for extern in externs
-    ).strip()
-    if not flags:
-        return updated
-    previous = updated.get("RUSTFLAGS", "").strip()
-    updated["RUSTFLAGS"] = " ".join(filter(None, (previous, flags)))
-    return updated
 
 
 PREFLIGHT_METRIC = "publish.preflight"
@@ -141,18 +150,19 @@ SKIPPED_BUILD_CHECKS_MESSAGE = (
 
 
 def _lockfile_repository(
-    runner: CommandRunner, env: cabc.Mapping[str, str]
+    runner: CommandRunner,
+    env: cabc.Mapping[str, str],
+    redact: cabc.Callable[[str], str],
 ) -> LockfileInspectionRepository:
     """Bind the lockfile inspection port to ``runner`` and ``env``."""
-    return CargoLockfileInspectionRepository(runner=runner, env=env)
+    return CargoLockfileInspectionRepository(runner=runner, env=env, redact=redact)
 
 
 def _run_cargo_build_checks(
     workspace_root: Path,
     preflight_config: PreflightConfig,
     *,
-    runner: CommandRunner,
-    base_env: cabc.Mapping[str, str],
+    context: _PreflightCommandContext,
 ) -> None:
     """Run the pre-flight cargo check and cargo test in a throwaway target dir."""
     with tempfile.TemporaryDirectory(prefix="lading-preflight-target-") as target:
@@ -164,27 +174,29 @@ def _run_cargo_build_checks(
         _run_cargo_preflight(
             workspace_root,
             "check",
-            runner=runner,
+            runner=context.runner,
             options=_CargoPreflightOptions(
                 extra_args=check_arguments,
-                env=base_env,
+                env=context.env,
+                redact=context.redact,
             ),
         )
         test_env = _apply_compiletest_externs(
-            base_env,
+            context.env or {},
             preflight_config.compiletest_externs,
             workspace_root=workspace_root,
         )
         _run_cargo_preflight(
             workspace_root,
             "test",
-            runner=runner,
+            runner=context.runner,
             options=_CargoPreflightOptions(
                 extra_args=test_arguments,
                 test_excludes=preflight_config.test_exclude,
                 unit_tests_only=unit_tests_only,
                 env=test_env,
                 diagnostics_tail_lines=preflight_config.stderr_tail_lines,
+                redact=context.redact,
             ),
         )
 
@@ -222,6 +234,12 @@ class PreflightRequest:
         Optional explicit decision, with its provenance, about skipping the
         auxiliary builds and the cargo check/test pair. When ``None`` the
         ``[preflight] skip`` setting decides.
+    secrets:
+        Known secret values to keep out of failure messages that quote a
+        command's arguments.
+    scope : SecretScope | None
+        Parent scope for a checked publish. It receives values learned from
+        auxiliary commands and their environment overrides.
 
     Examples
     --------
@@ -234,11 +252,34 @@ class PreflightRequest:
     runner: CommandRunner | None = None
     clock: cabc.Callable[[], float] = time.perf_counter
     skip: SkipPreflightDecision | None = None
+    secrets: tuple[str, ...] | None = None
+    scope: SecretScope | None = dc.field(default=None, repr=False)
 
 
-def _run_preflight_checks(
+def _run_preflight_checks(workspace_root: Path, request: PreflightRequest) -> None:
+    """Run the pre-flight, hiding known and override-supplied registry tokens.
+
+    With ``request.secrets`` set (a digest-checked run), messages built from
+    captured output also hide any registry token the pre-flight's own
+    environment overrides carry. See :func:`_run_checks` for the checks.
+    """
+    if request.secrets is None and request.scope is None:
+        _run_checks(workspace_root, request)
+        return
+    overrides = request.configuration.preflight.env_overrides
+    hidden = (*(request.secrets or ()), *registry_token_values(dict(overrides)))
+    with (
+        use_secrets(hidden, parent=request.scope) as scope,
+        protect_process_logging(scope),
+    ):
+        _run_checks(workspace_root, request, scope=scope)
+
+
+def _run_checks(
     workspace_root: Path,
     request: PreflightRequest,
+    *,
+    scope: SecretScope | None = None,
 ) -> None:
     """Execute publish pre-flight checks for ``workspace_root``.
 
@@ -262,15 +303,18 @@ def _run_preflight_checks(
     failing ``git status`` is excluded from these metrics.
     """
     started_at = request.clock()
-    command_runner = request.runner or _invoke
+    command_runner = select_command_runner(scope, None, request.runner)
     preflight_config = request.configuration.preflight
     base_env = _build_preflight_environment(preflight_config.env_overrides)
+    context = _PreflightCommandContext(command_runner, base_env, scope)
     decision = resolve_skip_preflight(request.skip, configured=preflight_config.skip)
     try:
         if decision.skip:
             _validate_lockfile_freshness(
                 workspace_root,
-                repository=_lockfile_repository(command_runner, base_env),
+                repository=_lockfile_repository(
+                    command_runner, base_env, context.redact
+                ),
             )
             LOGGER.info(
                 SKIPPED_BUILD_CHECKS_MESSAGE,
@@ -281,61 +325,19 @@ def _run_preflight_checks(
         _run_aux_build_commands(
             workspace_root,
             preflight_config.aux_build,
-            runner=command_runner,
-            env=base_env,
+            context=context,
         )
         _validate_lockfile_freshness(
             workspace_root,
-            repository=_lockfile_repository(command_runner, base_env),
+            repository=_lockfile_repository(command_runner, base_env, context.redact),
         )
         _run_cargo_build_checks(
             workspace_root,
             preflight_config,
-            runner=command_runner,
-            base_env=base_env,
+            context=context,
         )
     finally:
         _record_preflight_metrics(decision, request.clock() - started_at)
-
-
-def _compose_preflight_arguments(
-    target_dir: Path, *, include_all_targets: bool
-) -> tuple[str, ...]:
-    """Build the ordered argument tuple shared by pre-flight cargo commands."""
-    arguments = ["--workspace"]
-    if include_all_targets:
-        arguments.append("--all-targets")
-    arguments.append(f"--target-dir={target_dir}")
-    return tuple(arguments)
-
-
-def _preflight_argument_sets(
-    target_dir: Path, *, unit_tests_only: bool
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return argument tuples for cargo check and cargo test pre-flight calls."""
-    check_arguments = _compose_preflight_arguments(target_dir, include_all_targets=True)
-    test_arguments = _compose_preflight_arguments(
-        target_dir, include_all_targets=not unit_tests_only
-    )
-    return check_arguments, test_arguments
-
-
-def _normalize_test_excludes(entries: cabc.Sequence[str]) -> tuple[str, ...]:
-    """Return sorted, deduplicated, trimmed crate names for ``--exclude`` flags."""
-    return tuple(sorted({crate.strip() for crate in entries if crate.strip()}))
-
-
-def _build_test_arguments(
-    base_arguments: list[str], options: _CargoPreflightOptions
-) -> list[str]:
-    """Return cargo test arguments derived from ``options``."""
-    arguments = list(base_arguments)
-    for crate_name in _normalize_test_excludes(options.test_excludes):
-        # Sorted unique values keep cargo invocations deterministic for tests/logging.
-        arguments.extend(("--exclude", crate_name))
-    if options.unit_tests_only:
-        arguments.extend(("--lib", "--bins"))
-    return arguments
 
 
 def _run_cargo_preflight(
@@ -355,26 +357,32 @@ def _run_cargo_preflight(
         env=options.env,
     )
     if exit_code != 0:
-        message = _build_cargo_error_message(subcommand, exit_code, stdout, stderr)
+        message = _build_cargo_error_message(
+            subcommand,
+            CargoSubprocessResult(exit_code, stdout, stderr),
+            redact=options.redact,
+        )
         if options.diagnostics_tail_lines is not None:
             message = _append_compiletest_diagnostics(
                 message,
-                stdout,
-                stderr,
+                (stdout, stderr),
                 tail_lines=options.diagnostics_tail_lines,
+                redact=options.redact,
             )
         LOGGER.error(message)
         raise PublishPreflightError(message)
 
 
 def _build_cargo_error_message(
-    subcommand: str, exit_code: int, stdout: str, stderr: str
+    subcommand: str,
+    result: CargoSubprocessResult,
+    *,
+    redact: cabc.Callable[[str], str] = str,
 ) -> str:
     """Return a consistent failure message for cargo pre-flight commands."""
-    return with_detail(
-        f"Pre-flight cargo {subcommand} failed with exit code {exit_code}",
-        stdout,
-        stderr,
+    return append_detail(
+        f"Pre-flight cargo {subcommand} failed with exit code {result.exit_code}",
+        redact(selected_command_output(result.stdout, result.stderr)).strip(),
     )
 
 

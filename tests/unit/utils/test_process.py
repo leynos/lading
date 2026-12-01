@@ -214,3 +214,11 @@ def test_c_locale_env_defaults_to_process_environment(
         "None must inherit the current process environment"
     )
     assert not merged["LANGUAGE"], "inherited LANGUAGE must still be cleared"
+
+
+def test_command_detail_keeps_whitespace_until_after_redaction() -> None:
+    """Redact an exact output value before trimming display whitespace."""
+    value = " placeholder "
+    assert process.command_detail("example", value, secrets=(value,)) == "<redacted>", (
+        "the replacement applies to the complete value"
+    )

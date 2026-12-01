@@ -7,17 +7,17 @@ are printed once, unwrapped and without colour. Existing flags and
 `lading.toml` keys keep their meaning; the release adds the opt-in
 `[[bump.manifest_rewrites]]` allowlist, `publish.stage_exclude`, the
 `lading bump --diff` flag (which requires `--dry-run` and is described below),
-plus additive Python modules and per-crate publish outcome reporting.
-`publish.stage_exclude` changes what a staged publish tree contains and
-therefore which files `cargo package` may publish. On the published Python
-surface, `staged_workspace` and `prepare_workspace` gain a keyword-only
-`stage_exclude` parameter that defaults to `(".git",)`, so programmatic staging
-no longer copies `.git` unless the caller passes `stage_exclude=()`. An
-environment already running 3.14 that only reads successful output needs no
-action beyond the version bump itself, unless a published crate relies on the
-old Git-aware file selection; see
-[Publish staging exclusions](#publish-staging-exclusions). A script that parses
-`lading publish` log lines should review
+and the opt-in publish `--expect-digests` flag. The release also adds Python
+modules and per-crate publish outcome reporting. `publish.stage_exclude`
+changes what a staged publish tree contains and therefore which files
+`cargo package` may publish. On the published Python surface,
+`staged_workspace` and `prepare_workspace` gain a keyword-only `stage_exclude`
+parameter that defaults to `(".git",)`, so programmatic staging no longer copies
+`.git` unless the caller passes `stage_exclude=()`. An environment already
+running 3.14 that only reads successful output needs no action beyond the
+version bump itself, unless a published crate relies on the old Git-aware file
+selection; see [Publish staging exclusions](#publish-staging-exclusions). A
+script that parses `lading publish` log lines should review
 [Publish outcome reporting](#publish-outcome-reporting) for the new per-crate
 text.
 
@@ -57,6 +57,13 @@ Dry runs keep the previous permissive default. A release job that published
 from a dirty tree must now commit or stash its changes, or pass
 `--no-forbid-dirty`; see
 [section 7](#7-pass---no-forbid-dirty-when-a-live-release-must-run-from-a-dirty-tree).
+
+`lading publish` also gains the optional `--expect-digests PATH`, which checks
+each archive against a `sha256sum`-format file (refusing a packaged archive
+that differs before publication, and detecting a difference in the uploaded
+archive only after the upload) and passes `--locked` to cargo. Nothing changes
+unless it is given; see
+[Checking archives against recorded digests](users-guide.md#checking-archives-against-recorded-digests).
 
 The number is derived rather than announced: 0.3.1 is the most recent release,
 and a breaking change under pre-1.0 semantic versioning advances the minor

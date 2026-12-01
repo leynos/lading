@@ -88,58 +88,31 @@ def test_missing_dep_in_plan_and_flag_continues(
     )
 
 
-def test_package_and_publish_dispatch_through_shared_helper(
+def test_publish_skips_only_the_crate_with_an_explicit_skip_decision(
     publish_plan_and_prep: tuple[
         publish_plan.PublishPlan, publish_staging.PublishPreparation, Path
     ],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Both crate-iteration wrappers delegate to ``_for_each_publishable_crate``."""
+    """Pass one skip from packaging without consulting an archive observer."""
     plan, preparation, _ = publish_plan_and_prep
-    calls: list[dict[str, object]] = []
-
-    def fake_for_each(
-        state: publish_pipeline._PublicationPipelineState,
-        *,
-        runner: object,
-        action: publish_pipeline._CrateAction,
-        phase: str,
-    ) -> None:
-        """Record each dispatch instead of iterating over crates."""
-        calls.append({
-            "state": state,
-            "runner": runner,
-            "action": action,
-            "phase": phase,
-        })
-
-    monkeypatch.setattr(publish_pipeline, "_for_each_publishable_crate", fake_for_each)
-
-    options = publish_pipeline._PublishExecutionOptions(live=False, allow_dirty=True)
+    first, *remaining = plan.publishable
     runner = CallTrackingRunner()
+    state = publish_pipeline._PublicationPipelineState(
+        plan,
+        preparation,
+        publish_pipeline._PublishExecutionOptions(live=False, allow_dirty=True),
+    )
 
-    state = publish_pipeline._PublicationPipelineState(plan, preparation, options)
-    publish_pipeline._package_publishable_crates(state, runner=runner)
-    publish_pipeline._publish_crates(state, runner=runner)
+    publish_pipeline._publish_crates(
+        state,
+        runner=runner,
+        decisions={first.name: publish_pipeline.PhaseResult.ALREADY_PUBLISHED},
+    )
 
-    assert len(calls) == 2, (
-        "each wrapper must dispatch through the shared helper exactly once"
-    )
-    assert calls[0]["action"] is publish_pipeline._package_crate, (
-        "the packaging wrapper must dispatch the package action first"
-    )
-    assert calls[1]["action"] is publish_pipeline._publish_crate, (
-        "the publishing wrapper must dispatch the publish action"
-    )
-    assert calls[0]["runner"] is runner, (
-        "the injected runner must be forwarded to the packaging dispatch"
-    )
-    assert calls[1]["runner"] is runner, (
-        "the injected runner must be forwarded to the publishing dispatch"
-    )
-    assert [call["phase"] for call in calls] == ["package", "publish"], (
-        "each wrapper must tell the shared helper which phase it records"
-    )
+    assert [cwd for _, cwd in runner.calls] == [
+        preparation.staging_root / crate.root_path.relative_to(plan.workspace_root)
+        for crate in remaining
+    ], "the publish phase must act only on the explicit packaging decisions"
 
 
 def test_run_dry_run_phase_normalises_packaging_preparation_failure(

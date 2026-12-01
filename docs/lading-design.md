@@ -221,7 +221,7 @@ graph TD
     B --> P["Module: lading.commands.publish_pipeline (publish_pipeline.py)"]
     P --> P1["Dispatch live or dry-run package/publish pipeline"]
     P --> J["Module: lading.commands.publish_execution (publish_execution.py)"]
-    J --> K["_invoke: subprocess execution with error adaptation"]
+    J --> K["invoke and redacting_invoke: subprocess error adaptation"]
     J --> K2["_run_timed_cargo: per-crate timing and duration metric"]
     P --> L["Module: lading.commands.publish_sccache (publish_sccache.py)"]
     L --> L1["SccacheSession: query lifecycle and side effects"]
@@ -941,7 +941,7 @@ sequenceDiagram
     publish.py->>publish_worktree: _verify_clean_working_tree(...) when forbidden
     publish_worktree-->>publish.py: PublishPreflightError when dirty
     publish.py->>publish_preflight: _run_preflight_checks(...)
-    publish_preflight->>publish_execution: _invoke(cargo check/test, ...)
+    publish_preflight->>publish_execution: CommandRunner(cargo check/test, ...)
     publish_execution-->>publish_preflight: (rc, stdout, stderr)
     alt rc != 0
         publish_preflight-->>publish.py: PublishPreflightError
@@ -952,8 +952,8 @@ sequenceDiagram
         publish.py->>publish_staging: staged_workspace(plan)
         publish_staging-->>publish.py: PublishPreparation
         publish.py->>publish_pipeline: _dispatch_publication(plan, preparation)
-        publish_pipeline->>publish_execution: _invoke(cargo package/publish, ...)
-        publish_execution-->>publish_pipeline: (rc, stdout, stderr)
+        publish_pipeline->>publish_execution: _run_timed_cargo(cargo package/publish, ...)
+        publish_execution-->>publish_pipeline: _TimedCargoResult (exit code, streams, elapsed seconds)
         publish_pipeline-->>publish.py: Success
         publish.py-->>Caller: Success
     end
@@ -1001,6 +1001,23 @@ _Figure 2: Publish pre-flight sequence from checks through crate publication._
     fails, any earlier successful uploads remain on crates.io and are skipped
     on a subsequent run.
 
+3. **Verify archives against expected digests (optional):** With
+   `--expect-digests PATH`, Lading reads a `sha256sum`-format file before it
+   runs the pre-flight and checks it against the plan before staging. It then
+   compares an already-published version downloaded from crates.io before
+   packaging (skipping an identical archive, failing a different one as a
+   conflict), compares each crate's archive after `cargo package` (refusing the
+   crate and every later one on a difference), and compares the archive
+   `cargo publish` wrote after a successful live upload. Both cargo commands
+   run with `--locked --registry crates-io`, and workspace discovery runs
+   `cargo metadata --locked`. Both commands use a private target and build
+   directory beside the staged workspace. Independent Cargo processes can
+   continue using shared output directories without affecting archive
+   verification. The `ArchiveVerifier` owns these steps and the per-crate
+   outcomes shown in the publish summary; the crates.io download is an
+   injectable port. See
+   [ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md).
+
 ### Publish outcome ledger and finalizer
 
 Per-crate progress lines alone cannot answer what became of every planned crate
@@ -1027,15 +1044,54 @@ failures, so reporting cannot mask the publish result.
 
 The registry comes from Cargo's captured `Published … at registry …` or
 `Uploaded … to registry …` status line, matched against the current crate and
-version. Lading does not pass `--registry`, and a manifest `publish` allowlist
-does not prove the effective target, so the adapter reports `unknown` for a dry
-run, an already-published skip, a failure, and any absent, ambiguous, or
-conflicting line. Registry reporting is display-only.
+version. Checked publishes pass `--registry crates-io`, and ordinary publishes
+leave registry selection to Cargo. The adapter reports `unknown` for a dry run,
+an already-published skip, a failure, and any absent, ambiguous, or conflicting
+line. The reported value records what Cargo stated.
 
 Two limits are inherent. `SIGTERM` and hard termination end the process before
 the finalizer runs, and a CLI workspace-discovery failure happens before
 `publish.run` is entered; neither can produce a summary or `publish.crate`
 series.
+
+### Credential redaction during digest-checked publishes
+
+A digest-checked publish (`--expect-digests`) runs Cargo with registry
+credentials in reach, and a build script, test or Cargo diagnostic can print
+one. Lading therefore hides the exact values of the registry tokens it knows
+from everything it shows, and from nothing it parses: captured subprocess
+streams stay raw so `cargo metadata` JSON cannot be corrupted. Ordinary
+publishes and every other command are unchanged.
+
+- **Exact-value scope.** `lading.utils.secret_scope.use_secrets` opens a scope
+  holding the exact token values, never a pattern: `CARGO_REGISTRY_TOKEN`, every
+  `CARGO_REGISTRIES_<NAME>_TOKEN`, and the tokens in Cargo's credentials file.
+  It yields a `SecretScope`, which is handed explicitly to the redacting
+  runners. A runner adds the tokens each command brings, from its own
+  environment and its own Cargo home, to that scope only; when a scope ends,
+  what it learned passes to the enclosing scope, so a token stays hidden until
+  the outermost scope ends. An exception leaving a scope is sanitized on its
+  way out.
+- **Process-wide log hooks.** Checked entry points activate
+  `protect_process_logging` for their invocation. It installs a log-record
+  factory, a wrapper around `Logger.makeRecord` for `extra` fields, and a
+  filter on the root handlers. Logs use the combined values of every protected
+  scope until its hooks are removed. This is the isolated exception to the rule
+  that the library leaves global logging state alone.
+- **Cargo credentials-file reads.** `lading.runtime.credentials` reads
+  `registry.token` and `registries.<name>.token` from `credentials.toml` and
+  the legacy `credentials` file: once at the entry point and again for each
+  command's effective Cargo home (its own `CARGO_HOME`, else `$HOME/.cargo` for
+  a `HOME` it sets on Unix, else the entry point's, resolved against its
+  working directory). Values already known are hidden before a file is read, so
+  a warning about an unreadable file cannot reveal one through its path.
+- **External-provider limitation.** A token that a Cargo credential provider
+  fetches on demand never passes through lading, so lading cannot know it or
+  hide it.
+
+[ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md) records
+the decision to verify archives against expected digests, of which this
+redaction is part.
 
 ## 4a. `clean` Subcommand Design
 
@@ -1417,10 +1473,11 @@ directory is carried as `PWD` for the passthrough execution. Behavioural tests
 therefore continue to function without a Rust toolchain.
 
 The integration pattern separates catalogue-based command construction from the
-actual execution backend. Selection happens in `lading/cli.py`, where
-`_select_runner()` returns `cmd_mox_runner` when `LADING_USE_CMD_MOX_STUB` is
-set and `subprocess_runner` otherwise, so the execution layer routes commands
-through cmd-mox IPC rather than spawning real processes:
+actual execution backend. The CLI calls `lading.cli_runner._select_runner()`.
+When `LADING_USE_CMD_MOX_STUB` is enabled, it selects `cmd_mox_runner` and
+routes commands through cmd-mox IPC. Otherwise, it selects the redacting runner
+when checked publication supplies a scope, or `subprocess_runner` for an
+ordinary invocation.
 
 ```python
 from cuprum import (
@@ -1468,10 +1525,11 @@ def _invoke(
 This block is a sketch of the intended 5.2 end state rather than today's code.
 It takes a `catalogue` argument rather than reaching for `LADING_CATALOGUE`,
 because a registered exact path is not in the shared catalogue and nesting
-cannot add it (§7.6.3). `lading/cli.py` does define `_select_runner()`, but it
-returns a `CommandRunner` and knows nothing about cuprum; the `_invoke` in
-`lading/commands/publish_execution.py:47` takes an argument vector and
-delegates to the subprocess runner. The released boundary is
+cannot add it (§7.6.3). `lading.cli_runner._select_runner` returns a
+`CommandRunner`. `lading.commands.publish_execution.invoke` takes an argument
+vector and executes it through the ordinary subprocess runner.
+`redacting_invoke` takes a secret scope and returns a runner for checked
+publication. The released subprocess boundary is
 `lading/runtime/subprocess_runner.py`, as §7.2 and §7.5 record, and only the
 release uploader runs through cuprum today.
 

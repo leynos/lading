@@ -11,16 +11,18 @@ import pytest
 from lading import config as config_module
 from lading.commands import (
     publish,
+    publish_execution,
     publish_pipeline,
     publish_plan,
     publish_preflight,
     publish_staging,
 )
-from lading.commands.publish_pipeline import _invoke as _real_invoke
+from lading.commands.publish_execution import invoke as _real_invoke
 from lading.commands.publish_preflight import (
     _run_preflight_checks as _real_preflight,
 )
 from lading.workspace import WorkspaceCrate, WorkspaceDependency, WorkspaceGraph
+from tests.helpers.publish_digests import PublishRig
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -311,16 +313,22 @@ def disable_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
         publish_preflight, "_run_preflight_checks", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(
-        publish_pipeline,
-        "_invoke",
+        publish_execution,
+        "invoke",
         lambda *_args, **_kwargs: (0, "", ""),
     )
 
 
 @pytest.fixture
+def digest_rig(tmp_path: Path) -> PublishRig:
+    """Provide a workspace whose archives all match their recorded digests."""
+    return PublishRig.create(tmp_path)
+
+
+@pytest.fixture
 def use_real_invoke(monkeypatch: pytest.MonkeyPatch) -> None:
     """Restore the original _invoke helper for tests that exercise it."""
-    monkeypatch.setattr(publish_pipeline, "_invoke", _real_invoke)
+    monkeypatch.setattr(publish_execution, "invoke", _real_invoke)
 
 
 class CallTrackingRunner:
@@ -368,7 +376,7 @@ def invoke_phase(phase_name: str, ctx: PhaseContext) -> None:
         case "package":
             publish_pipeline._package_publishable_crates(state, runner=ctx.runner)
         case "publish":
-            publish_pipeline._publish_crates(state, runner=ctx.runner)
+            publish_pipeline._publish_crates(state, runner=ctx.runner, decisions={})
         case _:
             message = (
                 f"Unknown phase_name {phase_name!r}; expected 'package' or 'publish'."

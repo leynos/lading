@@ -300,7 +300,9 @@ class PublishLedger:
         if phase == "publish" and result is PhaseResult.SUCCEEDED:
             record.registry = registry
 
-    def abort(self, error: BaseException) -> None:
+    def abort(
+        self, error: BaseException, *, redact: cabc.Callable[[str], str] = str
+    ) -> None:
         """Convert every in-progress phase to failed and record a detail.
 
         Parameters
@@ -313,7 +315,7 @@ class PublishLedger:
             reported a trustworthy registry state.
         """
         detail = (
-            str(error)
+            redact(str(error))
             if isinstance(error, PublishPreflightError)
             else INTERRUPTED_DETAIL
         )
