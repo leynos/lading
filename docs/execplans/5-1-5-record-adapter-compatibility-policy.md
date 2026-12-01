@@ -372,6 +372,13 @@ All of it is recorded in assessment §9.
   the fourth round in which a fix swept its own neighbourhood only after a
   reviewer pointed at it; the lesson recorded earlier applies again, and the
   grep is now the first step rather than the last.
+- (2026-12-01) The formal review's one finding was a stale citation, and fixing
+  it exposed the same pattern once more. The ADR's reference list named
+  assessment §8 and stopped there, in a decision that relies on §9's beta2
+  measurements and explicitly supersedes §8's relay-sink and binary-fallback
+  conclusions; it now names §9 and says why. Design §7.5 carried the same
+  omission -- it listed sections 1, 3, 4 and 7 -- so both were corrected
+  together rather than one being left for the next reviewer.
 - (2026-11-24) Record `CommandPreparationError` as the one type this policy
   requires without introducing it. Naming it in §7.6.1 and deferring the
   definition to 5.2.1 keeps the plan documentation-only while making the

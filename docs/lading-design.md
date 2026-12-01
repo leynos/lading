@@ -1555,9 +1555,10 @@ and returns the command result to the Lading caller._
 
 The goal is to eliminate the current split between plumbum and subprocess while
 preserving the user experience of seeing cargo output as it happens rather than
-buffered at completion. Sections 1, 3, 4, and 7 of the
+buffered at completion. Sections 1, 3, 4, 7, and 9 of the
 [beta adoption assessment](cuprum-v0-2-0-beta1-adoption-assessment.md) assess
-these outcomes.
+these outcomes; section 9 is the beta2 addendum that measures the adapter
+policy directly.
 
 ### 7.6. Adapter Compatibility Policy (Step 5.1.5)
 

@@ -287,7 +287,9 @@ invocation log record, one adapter, and no second generic runner abstraction.
   [7.6](../lading-design.md#76-adapter-compatibility-policy-step-515) and its
   requirement identifiers R1 to R5.
 - [Cuprum beta adoption assessment](../cuprum-v0-2-0-beta1-adoption-assessment.md),
-  sections 3, 4, 7, and 8.
+  sections 3, 4, 7, 8, and 9; section 9 is the beta2 addendum whose
+  measurements this policy relies on and which supersedes section 8's
+  relay-sink and binary-fallback conclusions.
 - [ADR-006](adr-0006-align-cuprum-selection-across-dependency-paths.md) for the
   pin and lock policy this decision relies on.
 - [ADR-007](adr-0007-relay-observability-events.md) for the relay event
