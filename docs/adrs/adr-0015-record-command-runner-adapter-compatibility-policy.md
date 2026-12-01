@@ -282,12 +282,14 @@ invocation log record, one adapter, and no second generic runner abstraction.
   its label falls back to `cargo_exit` -- a cargo exit that never happened.
   5.2.1 does both, and the developers' guide metric contract gains the
   preparation cause in the same change.
-- The adapter retains the existing memory profile. Complete capture is still
-  unbounded, and that is where the cost lives. Echo length is unbounded in the
-  sense that no line limiter truncates it, not that an unterminated line
-  accumulates: with no observe hook active the echo path keeps none, and an
-  inherited hook does keep it. This decision claims neither bounded memory nor
-  truncation.
+- Complete capture remains unbounded, as it is today, and that is where the
+  baseline cost lives. Echo length is unbounded in the sense that no line
+  limiter truncates it, not that an unterminated line accumulates: with no
+  observe hook active the echo path keeps none. A hook inherited from an
+  enclosing scope adds retention the current runner does not have, keeping the
+  unterminated line until a line ending or end of stream, so the adapter does
+  not claim to preserve today's memory profile when one is active. This
+  decision claims neither bounded memory nor truncation.
 - Validation of executable identity remains advisory. The policy documents the
   race instead of implying protection the operating system does not provide.
 

@@ -757,6 +757,7 @@ Feature: Preserve the command runner boundary
     Given an enclosing scope registers an observe hook
     When a permitted child writes a long unterminated line
     Then the adapter registers no observe hook of its own
+    And the inherited hook receives the child's final unterminated line
     And peak allocation for the run exceeds the same run without the hook
 ```
 
