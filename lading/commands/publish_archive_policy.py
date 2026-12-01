@@ -1,12 +1,38 @@
 """Pure digest comparisons and the failure policy for each Cargo phase."""
 
 import dataclasses as dc
+import enum
+import typing as typ
 
+from lading.commands.publish_archive_outcomes import ArchiveOutcome
 from lading.commands.publish_errors import (
     ArchiveMismatchError,
+    PublishedArchiveConflictError,
     PublishPreflightError,
     UploadedArchiveMismatchError,
 )
+
+if typ.TYPE_CHECKING:
+    from lading.commands.publish_digests import ExpectedDigests
+    from lading.workspace import WorkspaceCrate
+
+
+class PublishedDecision(enum.Enum):
+    """Whether publication still needs to run for a version."""
+
+    PROCEED = enum.auto()
+    SKIP = enum.auto()
+    REFUSE = enum.auto()
+
+
+@dc.dataclass(frozen=True, slots=True)
+class ArchiveDecision:
+    """A pure comparison result for the caller to record or raise."""
+
+    outcome: ArchiveOutcome | None = None
+    detail: str = ""
+    error: PublishPreflightError | None = None
+    publication: PublishedDecision = PublishedDecision.PROCEED
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -15,6 +41,8 @@ class ArchiveComparison:
 
     expected: str
     actual: str
+    crate_label: str
+    source: str
 
     @property
     def is_match(self) -> bool:
@@ -67,3 +95,59 @@ UPLOADED = ArchivePhase(
     matches_detail="uploaded archive matches",
     differs_detail="uploaded archive differs",
 )
+
+
+def decide_local_archive(
+    comparison: ArchiveComparison,
+    phase: ArchivePhase,
+    previous: ArchiveOutcome | None,
+) -> ArchiveDecision:
+    """Classify a local archive and preserve an earlier unverified result."""
+    if not comparison.is_match:
+        summary = phase.differs_message.format(
+            crate=comparison.crate_label, source=comparison.source
+        )
+        return ArchiveDecision(
+            ArchiveOutcome.MISMATCH,
+            phase.differs_detail,
+            phase.error_cls(f"{summary} ({comparison.describe()})"),
+        )
+    if previous is ArchiveOutcome.UNVERIFIED:
+        return ArchiveDecision()
+    return ArchiveDecision(ArchiveOutcome.VERIFIED, phase.matches_detail)
+
+
+def decide_published_archive(
+    expected: ExpectedDigests,
+    crate: WorkspaceCrate,
+    published: str | None,
+    previous: ArchiveOutcome | None,
+) -> ArchiveDecision:
+    """Classify the registry's answer without fetching, recording or logging."""
+    if published is None:
+        return ArchiveDecision()
+    comparison = ArchiveComparison(
+        expected.digest_for(crate),
+        published,
+        f"{crate.name} {crate.version}",
+        expected.source,
+    )
+    if not comparison.is_match:
+        message = (
+            f"Crate {comparison.crate_label} is already published with a "
+            f"different archive ({comparison.describe()}). A "
+            "published version cannot be replaced; release a new version"
+        )
+        return ArchiveDecision(
+            ArchiveOutcome.CONFLICT,
+            "published archive differs",
+            PublishedArchiveConflictError(message),
+            publication=PublishedDecision.REFUSE,
+        )
+    if previous is ArchiveOutcome.UNVERIFIED:
+        return ArchiveDecision(publication=PublishedDecision.SKIP)
+    return ArchiveDecision(
+        ArchiveOutcome.ALREADY_PUBLISHED,
+        "skipping cargo publish",
+        publication=PublishedDecision.SKIP,
+    )

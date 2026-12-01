@@ -20,7 +20,6 @@ Examples
 
 import collections.abc as cabc
 import dataclasses as dc
-import enum
 import typing as typ
 from pathlib import Path
 
@@ -40,13 +39,18 @@ from lading.commands.publish_archive_policy import (
 )
 from lading.commands.publish_archive_policy import (
     ArchiveComparison,
+    ArchiveDecision,
     ArchivePhase,
+    decide_local_archive,
+    decide_published_archive,
+)
+from lading.commands.publish_archive_policy import (
+    PublishedDecision as PublishedDecision,
 )
 from lading.commands.publish_digest_files import sha256_file
 from lading.commands.publish_digests import ExpectedDigests, crate_archive_filename
 from lading.commands.publish_errors import (
     ArchiveUnavailableError,
-    PublishedArchiveConflictError,
     PublishedArchiveUnavailableError,
 )
 from lading.commands.publish_target_dir import (
@@ -64,13 +68,6 @@ if typ.TYPE_CHECKING:
     )
     from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
-
-
-class PublishedDecision(enum.Enum):
-    """Whether the pipeline still needs to package and publish a version."""
-
-    PROCEED = enum.auto()
-    SKIP = enum.auto()
 
 
 @dc.dataclass(slots=True)
@@ -172,7 +169,7 @@ class ArchiveVerifier:
         ArchiveUnavailableError
             If the archive cannot be located or read, or was left unchanged.
             The crate is recorded as unavailable before the error propagates.
-        """  # ruff: ignore[docstring-extraneous-exception]  # raised through phase.error_cls and _digest_archive
+        """  # ruff: ignore[docstring-extraneous-exception]  # raised through _apply_decision and _digest_archive
         try:
             candidates = (
                 previous
@@ -188,20 +185,23 @@ class ArchiveVerifier:
                 crate, ArchiveOutcome.UNAVAILABLE, "archive could not be read"
             )
             raise
-        comparison = ArchiveComparison(self.expected.digest_for(crate), actual)
-        if not comparison.is_match:
-            self.recorder.record(crate, ArchiveOutcome.MISMATCH, phase.differs_detail)
-            summary = phase.differs_message.format(
-                crate=f"{crate.name} {crate.version}", source=self.expected.source
-            )
-            message = f"{summary} ({comparison.describe()})"
-            raise phase.error_cls(message)
-        if self.recorder.outcome_of(crate) is ArchiveOutcome.UNVERIFIED:
-            # A dry run that could not package the crate keeps saying so: a
-            # later archive matching does not undo that it went unchecked
-            # where the failure was downgraded.
-            return
-        self.recorder.record(crate, ArchiveOutcome.VERIFIED, phase.matches_detail)
+        comparison = ArchiveComparison(
+            self.expected.digest_for(crate),
+            actual,
+            f"{crate.name} {crate.version}",
+            self.expected.source,
+        )
+        decision = decide_local_archive(
+            comparison, phase, self.recorder.outcome_of(crate)
+        )
+        self._apply_decision(crate, decision)
+
+    def _apply_decision(self, crate: WorkspaceCrate, decision: ArchiveDecision) -> None:
+        """Record and announce a pure decision before reporting its error."""
+        if decision.outcome is not None:
+            self.recorder.record(crate, decision.outcome, decision.detail)
+        if decision.error is not None:
+            raise decision.error
 
     def mark_unverified(self, crate: WorkspaceCrate, reason: str) -> None:
         """Record that no archive for ``crate`` could be compared."""
@@ -245,33 +245,18 @@ class ArchiveVerifier:
         PublishedArchiveUnavailableError
             If the published archive cannot be fetched or hashed; the crate is
             recorded as unavailable first.
-        """
+        """  # ruff: ignore[docstring-extraneous-exception]  # raised by _apply_decision
         try:
             published = self.fetch_published_digest(crate)
         except PublishedArchiveUnavailableError:
             detail = "published archive lookup failed"
             self.recorder.record(crate, ArchiveOutcome.UNAVAILABLE, detail)
             raise
-        if published is None:
-            return PublishedDecision.PROCEED
-        comparison = ArchiveComparison(self.expected.digest_for(crate), published)
-        if not comparison.is_match:
-            self.recorder.record(
-                crate, ArchiveOutcome.CONFLICT, "published archive differs"
-            )
-            message = (
-                f"Crate {crate.name} {crate.version} is already published with a "
-                f"different archive ({comparison.describe()}). A "
-                "published version cannot be replaced; release a new version"
-            )
-            raise PublishedArchiveConflictError(message)
-        if self.recorder.outcome_of(crate) is not ArchiveOutcome.UNVERIFIED:
-            # An unverified crate keeps saying so: nothing was compared locally,
-            # and the published bytes are not the archive this run packaged.
-            self.recorder.record(
-                crate, ArchiveOutcome.ALREADY_PUBLISHED, "skipping cargo publish"
-            )
-        return PublishedDecision.SKIP
+        decision = decide_published_archive(
+            self.expected, crate, published, self.recorder.outcome_of(crate)
+        )
+        self._apply_decision(crate, decision)
+        return decision.publication
 
     def confirm_already_published(self, crate: WorkspaceCrate) -> None:
         """Compare a version Cargo says exists, when the pre-publish check missed it.

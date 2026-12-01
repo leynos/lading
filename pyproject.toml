@@ -770,9 +770,9 @@ reason = "publish_pipeline calls these methods through the optional _PublishExec
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
 full_name = [
-    "lading.commands.publish_archive_check._Comparison.describe",
+    "lading.commands.publish_archive_policy.ArchiveComparison.describe",
 ]
-reason = "The verifier's check_archive and decide_published format their mismatch messages with it."
+reason = "The pure local and published archive policies call this method when rendering a mismatch."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "class"

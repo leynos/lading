@@ -2274,10 +2274,12 @@ deliberately narrow and everything it needs is injected:
   used `build_directory/package`. When metadata omits `build_directory`, use
   the reported target directory. The publish check accepts exactly one new or
   changed candidate.
-- `publish_archive_policy` supplies pure digest comparisons and the error
-  vocabulary for each Cargo phase. `publish_archive_outcomes.ArchiveRecorder`
-  stores outcomes and notifies its injected observer. `LoggingObserver` owns
-  the log line and the `publish.archive_check` counter.
+- `publish_archive_policy` returns decisions from the local and published
+  digests, the phase and any earlier unverified outcome. The verifier records
+  the decision and raises any error carried by it.
+  `publish_archive_outcomes.ArchiveRecorder` stores outcomes and notifies its
+  injected observer. `LoggingObserver` owns the log line and the
+  `publish.archive_check` counter.
 - Rendering for the publish summary is presentation:
   `publish_digest_report.archive_summary`.
 
