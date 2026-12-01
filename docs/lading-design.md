@@ -525,13 +525,16 @@ lading bump <new_version> [--dry-run] [--diff]
   backslash ending a word continues the command onto the next line; a token
   beginning with `#` ends its physical line as a comment. Redirection operators
   are their own tokens, and their operands are not classified as positionals. A
-  fence containing a here-document (`<<` or `<<-`) is skipped entirely because
-  its body is literal data. Arguments are classified with per-subcommand sets
+  fence containing a here-document (`<<` or `<<-`) or a command substitution
+  (`$(...)` or backticks) is skipped entirely because its body is literal data
+  or runs in a nested shell. Arguments are classified with per-subcommand sets
   of Cargo options that take a value; other options are flags, `--opt=value` is
-  one token, and `--` ends classified-option parsing. Tokens after `--` are
-  counted as positionals for the single-positional rule but are never edited.
-  Option identity uses shell quote and backslash removal even for tokens that
-  are unsafe to edit, so `--ro"ot"` and `--ro\ot` are recognized as `--root`. A
+  one token, and `--` ends classified-option parsing. Options with an optional
+  operand (`--bin`, `--example`, `--target`, `--package`/`-p`) consume the next
+  argument only when it is not another option. Tokens after `--` are counted as
+  positionals for the single-positional rule but are never edited. Option
+  identity uses shell quote and backslash removal even for tokens that are
+  unsafe to edit, so `--ro"ot"` and `--ro\ot` are recognized as `--root`. A
   file-descriptor prefix adjacent to a redirection, such as `2>`, is consumed
   with the redirection. A word ending in a continuation backslash is joined
   with the next line's first word into one non-editable token, and a blank line

@@ -10,7 +10,7 @@ for a positional.
 
 import typing as typ
 
-__all__ = ["VALUE_OPTIONS"]
+__all__ = ["OPTIONAL_VALUE_OPTIONS", "VALUE_OPTIONS"]
 
 VALUE_OPTIONS: typ.Final[dict[str, frozenset[str]]] = {
     "add": frozenset({
@@ -23,22 +23,17 @@ VALUE_OPTIONS: typ.Final[dict[str, frozenset[str]]] = {
         "--git",
         "--manifest-path",
         "-m",
-        "--package",
-        "-p",
         "--path",
         "--registry",
         "--rename",
         "--rev",
         "--tag",
-        "--target",
         "-Z",
     }),
     "install": frozenset({
-        "--bin",
         "--branch",
         "--color",
         "--config",
-        "--example",
         "--features",
         "-F",
         "--git",
@@ -54,7 +49,6 @@ VALUE_OPTIONS: typ.Final[dict[str, frozenset[str]]] = {
         "--rev",
         "--root",
         "--tag",
-        "--target",
         "--target-dir",
         "-Z",
     }),
@@ -89,4 +83,13 @@ VALUE_OPTIONS: typ.Final[dict[str, frozenset[str]]] = {
         "--targets",
         "-Z",
     }),
+}
+
+# Cargo documents these options with an optional operand. They consume the
+# next argument only when it is not another option, so a following
+# ``--version`` remains available to the scanner.
+OPTIONAL_VALUE_OPTIONS: typ.Final[dict[str, frozenset[str]]] = {
+    "add": frozenset({"--package", "-p"}),
+    "install": frozenset({"--bin", "--example", "--target"}),
+    "binstall": frozenset(),
 }

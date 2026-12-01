@@ -346,6 +346,16 @@ repository cannot prove its tree clean, so a guarded live publish fails there
 with git's own diagnostic; a dry run is unaffected unless it also passes
 `--forbid-dirty`.
 
+## 8. Opt in to Cargo install command rewriting
+
+Lading 0.4.0 adds `[bump.documentation].command_languages`. It is new in 0.4.0,
+and it defaults to `[]`, so existing configurations keep their previous
+behaviour. When set, `lading bump` also rewrites versions in `cargo add`,
+`cargo install`, and `cargo binstall` commands inside fences whose language is
+listed. See
+[Cargo install command rewriting](users-guide.md#cargo-install-command-rewriting)
+for the recognized forms and their limits.
+
 ## What changed
 
 The requirement in the package metadata moved:
@@ -569,6 +579,8 @@ version is no longer updated automatically; see
       the broader documentation pass.
 - [ ] Commit or stash changes before a live publish, or add
       `--no-forbid-dirty` to a release job that must publish from a dirty tree.
+- [ ] Opt in to `[bump.documentation].command_languages` to rewrite versions
+      in Cargo install command fences.
 - [ ] Run `lading bump --dry-run` on the migrated workspace before bumping.
 - [ ] Ensure a live `lading publish` can resolve a registry token, or expect
       the new pre-flight credential failure. A deferred credential provider is

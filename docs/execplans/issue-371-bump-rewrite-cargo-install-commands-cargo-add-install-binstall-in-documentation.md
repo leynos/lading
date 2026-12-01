@@ -170,6 +170,11 @@ exists for this area.
 - [x] (2026-11-30 11:30Z) Final gates and reassessment: the six gates pass at
   code head `32a643a8`, hosted CI and CodeScene are green, and both hosted
   assessments report no remaining in-scope correctness defect.
+- [x] (2026-12-01 08:40Z) Codex review: skip fences containing command
+  substitutions and model Cargo options with optional operands.
+- [x] (2026-12-01 09:10Z) Formal review: share the test helpers, parametrize
+  the shell cases, add the migration signpost, and document the new module
+  boundaries in the developers' guide.
 - [ ] Ready transition and merge.
 
 ## Surprises & discoveries
@@ -347,6 +352,22 @@ exists for this area.
   `replace_markdown_fences` parameter is keyword-only with a default, so
   existing calls keep working. The ExecPlan tolerances and interfaces record
   the accepted exception. Date/Author: 2026-11-30, interface assessment
+  response.
+- D20. Decision: skip a fence containing a command substitution (`$(...)` or
+  backticks) and model optional option operands separately. Rationale: the
+  Codex review showed that substitution words were exposed as positionals, so
+  an option value such as `$(printf %s alpha@1.0.0)` could be edited, and that
+  `--bin`/`--example`/`--target`/`--package` consume the next token only when
+  it is not another option. Skipping the substitution fence is conservative;
+  the optional-operand sets keep `--version` available. Date/Author:
+  2026-12-01, Codex review response.
+- D21. Decision: adopt the formal review's test and documentation requests.
+  Rationale: the two command test modules duplicated `_fence` and `_rewrite`,
+  and the shell suite repeated one test shape. `tests/helpers/command_rewrite`
+  now owns the shared defaults, and the shell cases are two parameterized
+  tables. The migration guide gains a 0.4.0 signpost and checklist item, and
+  the developers' guide records the command-pass module boundaries and the
+  changed `bump_docs_markdown` contract. Date/Author: 2026-12-01, formal review
   response.
 - D15. Decision: flush a pending continued word at end of input, do not join a
   control or redirection operator to that word, and use the redirection-aware
@@ -721,6 +742,8 @@ failed milestone can be reverted without disturbing the others.
 - `lading.commands.bump_command_tokens.tokenize_shell(content) -> list[ShellToken]`
 - `lading.commands.bump_command_grouping.logical_commands(content, tokens) -> list[list[ShellToken]]`
 - `lading.commands.bump_command_options.VALUE_OPTIONS: dict[str, frozenset[str]]`
+- `lading.commands.bump_command_options.OPTIONAL_VALUE_OPTIONS:
+  dict[str, frozenset[str]]`
 - `lading.commands.bump_docs.prepare_documentation_updates` gains no signature
   change; it reads `documentation.command_languages`.
 

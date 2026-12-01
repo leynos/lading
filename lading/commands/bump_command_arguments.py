@@ -11,7 +11,10 @@ import collections.abc as cabc
 import dataclasses as dc
 import typing as typ
 
-from lading.commands.bump_command_options import VALUE_OPTIONS
+from lading.commands.bump_command_options import (
+    OPTIONAL_VALUE_OPTIONS,
+    VALUE_OPTIONS,
+)
 from lading.commands.bump_command_tokens import (
     REDIRECTION_OPERATORS,
     ShellToken,
@@ -20,6 +23,7 @@ from lading.commands.bump_command_tokens import (
 __all__ = ["Positional", "scan_arguments"]
 
 _VERSION_OPTIONS: typ.Final[frozenset[str]] = frozenset({"--vers", "--version"})
+_OPTIONAL_VALUE_STEP: typ.Final[int] = 3
 _VALUE_OPTION_STEP: typ.Final[int] = 2
 _FLAG_STEP: typ.Final[int] = 1
 
@@ -70,6 +74,7 @@ def scan_arguments(
         ``--``, and the last ``--version``/``--vers`` value token when present.
     """
     options = VALUE_OPTIONS[subcommand]
+    optional = OPTIONAL_VALUE_OPTIONS[subcommand]
     positionals: list[Positional] = []
     version_token: ShellToken | None = None
     after_terminator = False
@@ -92,12 +97,9 @@ def scan_arguments(
         if text in _VERSION_OPTIONS:
             version_token, index = _version_option(tokens, index)
             continue
-        step = _option_step(text, options)
-        if step == _VALUE_OPTION_STEP:
-            index = _next_argument_index(tokens, index + 1) + 1
-            continue
-        if step == _FLAG_STEP:
-            index += 1
+        step = _option_step(text, options, optional)
+        if step is not None:
+            index = _option_step_end(tokens, index, step)
             continue
         positionals.append(_parse_positional(token))
         index += 1
@@ -177,11 +179,34 @@ def _redirection_span(tokens: cabc.Sequence[ShellToken], index: int) -> int:
     return 0
 
 
-def _option_step(text: str, options: frozenset[str]) -> int | None:
+def _option_step(
+    text: str, options: frozenset[str], optional: frozenset[str]
+) -> int | None:
     """Return how many tokens an option consumes, or ``None`` for a positional."""
+    if text in optional:
+        return _OPTIONAL_VALUE_STEP
     if text in options:
         return _VALUE_OPTION_STEP
     return _FLAG_STEP if _is_attached_or_flag(text) else None
+
+
+def _option_step_end(tokens: cabc.Sequence[ShellToken], index: int, step: int) -> int:
+    """Return the argument index after an option of the classified ``step``."""
+    if step == _OPTIONAL_VALUE_STEP:
+        return _optional_option_end(tokens, index + 1)
+    if step == _VALUE_OPTION_STEP:
+        return _next_argument_index(tokens, index + 1) + 1
+    return index + 1
+
+
+def _optional_option_end(tokens: cabc.Sequence[ShellToken], start: int) -> int:
+    """Return the index after an optional option's value, when one is present."""
+    value_index = _next_argument_index(tokens, start)
+    if value_index < len(tokens) and not _argument_text(tokens[value_index]).startswith(
+        "-"
+    ):
+        return value_index + 1
+    return value_index
 
 
 def _is_attached_or_flag(text: str) -> bool:

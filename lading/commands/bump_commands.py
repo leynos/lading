@@ -130,9 +130,12 @@ def _rewrite_command_fence(
 ) -> tuple[str, bool]:
     """Return one fence body with eligible command versions rewritten."""
     tokens = tokenize_shell(content)
-    if any(token.text in {"<<", "<<-"} for token in tokens):
-        # A here-document body is literal input to the command before it, not
-        # shell commands. Skip the whole fence rather than guess its boundary.
+    if any(token.text in {"<<", "<<-"} for token in tokens) or _has_substitution(
+        tokens
+    ):
+        # A here-document body is literal input, and a command substitution
+        # runs in a nested shell. Skip the whole fence rather than guess
+        # either boundary.
         return content, False
     edits = [
         edit
@@ -142,6 +145,11 @@ def _rewrite_command_fence(
     if not edits:
         return content, False
     return _apply_edits(content, edits), True
+
+
+def _has_substitution(tokens: cabc.Sequence[ShellToken]) -> bool:
+    """Return whether a token contains an unsupported command substitution."""
+    return any("$(" in token.text or "`" in token.text for token in tokens)
 
 
 def _command_edits(

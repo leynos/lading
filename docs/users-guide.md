@@ -634,9 +634,9 @@ packages keep their versions.
 The pass recognizes an optional `$` prompt, `cargo`, an optional `+toolchain`
 selector, and the `add`, `install`, or `binstall` subcommand. It edits only the
 version substring, leaving quoting, whitespace, comments, and line
-continuations intact. A fence containing a here-document (`<<`) is left
-unchanged, because its body is literal data rather than commands. Two version
-forms are rewritten:
+continuations intact. A fence containing a here-document (`<<`) or a command
+substitution (`$(...)` or backticks) is left unchanged, because its body is
+literal data or runs in a nested shell. Two version forms are rewritten:
 
 - `<crate>@<version>` on a positional crate specification, for an exact
   non-excluded target crate;

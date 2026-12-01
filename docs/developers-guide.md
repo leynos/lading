@@ -1306,6 +1306,34 @@ resolve from the crate directory, and leaves absolute URI targets unchanged.
 Markdown links in fenced code blocks, indented code blocks, and inline code
 spans are preserved verbatim.
 
+### Documentation command rewriting
+
+`lading.commands.bump_commands` owns the documentation command pass. It
+recognizes `cargo add`, `cargo install`, and `cargo binstall`, produces span
+edits, and reuses `bump_docs_markdown.replace_markdown_fences`. The pass is
+opt-in through `[bump.documentation].command_languages`.
+
+- `bump_command_tokens` owns lossless shell tokenization and the editable-span
+  rule: only a bare token or one matching quote pair is editable, and a
+  backslash marks a token unsafe.
+- `bump_command_grouping` owns logical command splitting, line continuations,
+  comments, and shell operators.
+- `bump_command_arguments` owns positional and version-flag classification,
+  including ineligible positionals after `--` and optional option operands.
+- `bump_command_options` owns the per-subcommand value-option vocabulary,
+  including options with optional operands.
+
+`lading.config_documentation` owns the `[bump.documentation]` record and
+`DocumentationConfig`. Its `command_languages` value uses the shared
+`lading.config_validation` coercion, which lower-cases and de-duplicates
+entries and rejects blank, whitespace, backtick, and `toml` values.
+
+The `bump_docs_markdown` contract changed with this pass. `render_fence` no
+longer takes a `language` argument. `replace_markdown_fences` and
+`render_fence` take the keyword-only `preserve_trailing_blank_lines` option,
+which defaults to `False`; only the command pass enables it, so the TOML pass
+keeps its established reconstruction.
+
 ### Configured non-member manifest rewrites
 
 `lading.config_manifest_rewrites` owns the immutable records and strict schema
