@@ -1,4 +1,4 @@
-# ADR-013: Verify archives against caller-supplied digests before upload
+# ADR-015: Verify archives against caller-supplied digests before upload
 
 ## Status
 

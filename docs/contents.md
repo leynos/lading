@@ -93,11 +93,6 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   before mutation][adr-012] - accepted policy for canonical-root lexical
   checks, component-wise confinement, read-only `--no-deps` discovery, and
   prepare-then-commit.
-- [ADR-013: Verify archives against caller-supplied digests before
-  upload][adr-013-digests] - accepted design for
-  `lading publish --expect-digests`: validation before staging, three
-  comparison points, locked builds, and the crates.io-only scope.
-
 - [ADR-013: Check live publish registry credentials before the
   pre-flight][adr-013] - accepted policy for the pure credential resolver,
   provider deferral, conservative failure, bounded metric labels, and the
@@ -109,6 +104,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   adapter][adr-015] - accepted policy for the tuple and failure boundary, exact
   environment replacement, exact-executable authorization, and text-first relay
   behind `CommandRunner`.
+- [ADR-016: Verify archives against caller-supplied digests before
+  upload][adr-016] - accepted design for `lading publish --expect-digests`:
+  validation before staging, three comparison points, locked builds, and the
+  crates.io-only scope.
 
 ## Reference documents
 
@@ -147,8 +146,8 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-012]: adrs/adr-0012-confine-bump-write-targets.md
 
 [adr-013]: adrs/adr-0013-check-live-publish-registry-credentials.md
-[adr-013-digests]: adrs/adr-0013-verify-archives-against-expected-digests.md
 [adr-014]: adrs/adr-0014-show-documentation-rewrite-diffs.md
+[adr-016]: adrs/adr-0015-verify-archives-against-expected-digests.md
 [execplan-bump-documentation-diff]: execplans/issue-373-bump-show-what-dry-run-would-change-in-documentation-not-just-which-files.md
 [adr-015]: adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md

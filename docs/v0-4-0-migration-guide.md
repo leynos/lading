@@ -10,15 +10,14 @@ are printed once, unwrapped and without colour. Existing flags and
 and the opt-in publish `--expect-digests` flag. The release also adds Python
 modules and per-crate publish outcome reporting. `publish.stage_exclude`
 changes what a staged publish tree contains and therefore which files
-`cargo package` may publish. On the published Python
-surface, `staged_workspace` and `prepare_workspace` gain a keyword-only
-`stage_exclude` parameter that defaults to `(".git",)`, so programmatic staging
-no longer copies `.git` unless the caller passes `stage_exclude=()`. An
-environment already running 3.14 that only reads successful output needs no
-action beyond the version bump itself, unless a published crate relies on the
-old Git-aware file selection; see
-[Publish staging exclusions](#publish-staging-exclusions). A script that parses
-`lading publish` log lines should review
+`cargo package` may publish. On the published Python surface,
+`staged_workspace` and `prepare_workspace` gain a keyword-only `stage_exclude`
+parameter that defaults to `(".git",)`, so programmatic staging no longer copies
+`.git` unless the caller passes `stage_exclude=()`. An environment already
+running 3.14 that only reads successful output needs no action beyond the
+version bump itself, unless a published crate relies on the old Git-aware file
+selection; see [Publish staging exclusions](#publish-staging-exclusions). A
+script that parses `lading publish` log lines should review
 [Publish outcome reporting](#publish-outcome-reporting) for the new per-crate
 text.
 
