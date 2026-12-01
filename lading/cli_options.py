@@ -49,6 +49,14 @@ DRY_RUN_PARAMETER = Parameter(
     help="Preview manifest changes without writing files.",
 )
 
+DIFF_PARAMETER = Parameter(
+    name="diff",
+    help=(
+        "With --dry-run, print a unified diff of each documentation file that "
+        "would change. Requires --dry-run."
+    ),
+)
+
 REBUILD_LOCKFILES_PARAMETER = Parameter(
     name="rebuild-lockfiles",
     negative="no-rebuild-lockfiles",
@@ -62,11 +70,7 @@ LIVE_PARAMETER = Parameter(
 
 FORBID_DIRTY_PARAMETER = Parameter(
     name="forbid-dirty",
-    help=(
-        "Require a clean working tree before publishing. Defaults to enabled "
-        "for --live and disabled for dry runs; pass --no-forbid-dirty to "
-        "allow a dirty live publish."
-    ),
+    help=("Require a clean working tree before running publish pre-flight checks."),
 )
 
 ALLOW_UNPUBLISHED_WORKSPACE_DEPS_PARAMETER = Parameter(
@@ -88,8 +92,8 @@ SKIP_PREFLIGHT_PARAMETER = Parameter(
         "Skip the pre-flight auxiliary builds, cargo check and cargo test "
         "when the caller has already verified the workspace; overrides the "
         "[preflight] skip setting in either direction. The Cargo.lock "
-        "freshness check always runs, and the working-tree guard runs before "
-        "the pre-flight according to the resolved --forbid-dirty policy."
+        "freshness check always runs; the working-tree check runs with "
+        "--forbid-dirty."
     ),
 )
 
@@ -158,6 +162,29 @@ KEEP_STAGING_PARAMETER = Parameter(
 
 
 @dc.dataclass(frozen=True, slots=True)
+class BumpFlags:
+    """The ``lading bump`` flags, flattened onto the command line by Cyclopts.
+
+    Grouping the flags keeps the command signature to the version plus the
+    workspace root while every field still surfaces as its own option, with
+    its help text and negative form.
+
+    Examples
+    --------
+    >>> BumpFlags().dry_run
+    False
+    >>> BumpFlags(diff=True).diff
+    True
+    >>> BumpFlags().rebuild_lockfiles is None
+    True
+    """
+
+    dry_run: typ.Annotated[bool, DRY_RUN_PARAMETER] = False
+    diff: typ.Annotated[bool, DIFF_PARAMETER] = False
+    rebuild_lockfiles: typ.Annotated[bool | None, REBUILD_LOCKFILES_PARAMETER] = None
+
+
+@dc.dataclass(frozen=True, slots=True)
 class PublishFlags:
     """The ``lading publish`` flags, flattened onto the command line by Cyclopts.
 
@@ -212,6 +239,7 @@ type SummaryJsonOption = typ.Annotated[Path | None, SUMMARY_JSON_PARAMETER]
 
 __all__ = [
     "ALLOW_UNPUBLISHED_WORKSPACE_DEPS_PARAMETER",
+    "DIFF_PARAMETER",
     "DRY_RUN_PARAMETER",
     "FORBID_DIRTY_PARAMETER",
     "LIVE_PARAMETER",
@@ -229,6 +257,7 @@ __all__ = [
     "WORKSPACE_ROOT_ENV_VAR",
     "WORKSPACE_ROOT_REQUIRED_MESSAGE",
     "AllowUnpublishedWorkspaceDepsFlag",
+    "BumpFlags",
     "DryRunFlag",
     "ForbidDirtyFlag",
     "LiveFlag",

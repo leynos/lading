@@ -1,8 +1,8 @@
-"""Unit tests for ``lading.cli`` tri-state flag forwarding.
+"""Unit tests for ``lading.cli`` bump flag forwarding.
 
-Covers the nullable flags the CLI resolves and forwards to ``bump`` and
-``publish``: ``--dry-run``, ``--allow-unpublished-workspace-deps``,
-``--sccache-stats``/``--sccache-stats-json``, and ``--rebuild-lockfiles``.
+Covers the nullable flags the CLI resolves and forwards to ``bump``:
+``--dry-run``, ``--rebuild-lockfiles``, and ``--diff``. The ``publish`` flags
+are covered by ``test_cli_publish_flags``.
 """
 
 import collections.abc as cabc
@@ -113,21 +113,18 @@ _REBUILD_LOCKFILES_CASES = (
 )
 
 
-@pytest.mark.parametrize("case", _REBUILD_LOCKFILES_CASES)
-def test_bump_cli_forwards_raw_rebuild_lockfiles(
+def _capture_bump_options(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    write_config: cabc.Callable[[str], Path],
-    case: _RebuildLockfilesCase,
-) -> None:
-    """The CLI forwards the nullable flag; resolution belongs to the command."""
-    write_config(case.config_body)
+    extra_args: tuple[str, ...],
+) -> bump_command.BumpOptions:
+    """Run the bump CLI with ``extra_args`` and return the forwarded options."""
     workspace_graph = make_workspace(tmp_path.resolve())
-    captured_kwargs: dict[str, typ.Any] = {}
+    captured: dict[str, typ.Any] = {}
 
     def fake_run(*args: object, **kwargs: object) -> str:
-        """Record the keyword arguments of a bump and return a bumped marker."""
-        captured_kwargs.update(kwargs)
+        """Record the keyword arguments of a bump and return a marker."""
+        captured.update(kwargs)
         return "bumped"
 
     monkeypatch.setattr(bump_command, "run", fake_run)
@@ -138,14 +135,124 @@ def test_bump_cli_forwards_raw_rebuild_lockfiles(
         str(tmp_path),
         "bump",
         "1.2.3",
-        *case.extra_args,
+        *extra_args,
     ])
 
     assert exit_code == 0, f"bump should succeed, got exit code {exit_code}"
+    options = captured["options"]
+    assert isinstance(options, bump_command.BumpOptions), (
+        "bump.run must receive a BumpOptions instance"
+    )
+    return options
+
+
+@pytest.mark.parametrize("case", _REBUILD_LOCKFILES_CASES)
+def test_bump_cli_forwards_raw_rebuild_lockfiles(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    write_config: cabc.Callable[[str], Path],
+    case: _RebuildLockfilesCase,
+) -> None:
+    """The CLI forwards the nullable flag; resolution belongs to the command."""
+    write_config(case.config_body)
+
+    options = _capture_bump_options(monkeypatch, tmp_path, case.extra_args)
+
+    assert options.rebuild_lockfiles is case.expected, (
+        f"the flag should be forwarded as {case.expected!r}"
+    )
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _DiffFlagCase:
+    """One CLI invocation and the ``diff`` value it must forward."""
+
+    extra_args: tuple[str, ...]
+    expected: bool
+
+
+@pytest.mark.usefixtures("minimal_config")
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(_DiffFlagCase(extra_args=(), expected=False), id="default"),
+        pytest.param(
+            _DiffFlagCase(extra_args=("--dry-run", "--diff"), expected=True),
+            id="enabled",
+        ),
+    ],
+)
+def test_bump_cli_forwards_diff_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    case: _DiffFlagCase,
+) -> None:
+    """The CLI forwards ``--diff`` and defaults it to false when absent."""
+    options = _capture_bump_options(monkeypatch, tmp_path, case.extra_args)
+
+    assert options.diff is case.expected, (
+        f"the flag should resolve to {case.expected!r}"
+    )
+
+
+@pytest.mark.usefixtures("minimal_config")
+def test_bump_function_forwards_flag_bundle(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A direct ``cli.bump`` caller supplies every flag through ``flags``."""
+    workspace_graph = make_workspace(tmp_path.resolve())
+    captured_kwargs: dict[str, typ.Any] = {}
+
+    def fake_run(*args: object, **kwargs: object) -> str:
+        """Record the keyword arguments of a direct bump call."""
+        captured_kwargs.update(kwargs)
+        return "summary"
+
+    monkeypatch.setattr(bump_command, "run", fake_run)
+    monkeypatch.setattr(cli, "load_bump_workspace", lambda _: workspace_graph)
+
+    result = cli.bump(
+        "1.2.3",
+        tmp_path,
+        flags=cli.BumpFlags(dry_run=True, diff=True, rebuild_lockfiles=False),
+    )
+
+    assert result == "summary", "the command result must be returned unchanged"
     options = captured_kwargs["options"]
     assert isinstance(options, bump_command.BumpOptions), (
         "bump.run must receive a BumpOptions instance"
     )
-    assert options.rebuild_lockfiles is case.expected, (
-        f"the flag should be forwarded as {case.expected!r}"
+    assert options.dry_run is True, "flags.dry_run must reach the domain options"
+    assert options.diff is True, "flags.diff must reach the domain options"
+    assert options.rebuild_lockfiles is False, (
+        "flags.rebuild_lockfiles must reach the domain options"
+    )
+
+
+def test_bump_context_preserves_diff_option(tmp_path: Path) -> None:
+    """The domain re-construction used by the pipeline keeps ``diff``."""
+    from tests.helpers.workspace_builders import (
+        _build_workspace_with_internal_deps,
+        _CrateSpec,
+        _make_config,
+    )
+
+    workspace, _manifests = _build_workspace_with_internal_deps(
+        tmp_path, specs=(_CrateSpec(name="alpha"),)
+    )
+    context = bump_command._initialize_bump_context(
+        tmp_path,
+        bump_command.BumpOptions(
+            dry_run=True,
+            diff=True,
+            configuration=_make_config(),
+            workspace=workspace,
+        ),
+    )
+
+    assert context.base_options.diff is True, (
+        "the reconstructed options must keep the diff request"
+    )
+    assert context.base_options.dry_run is True, (
+        "the reconstructed options must keep the dry-run request"
     )
