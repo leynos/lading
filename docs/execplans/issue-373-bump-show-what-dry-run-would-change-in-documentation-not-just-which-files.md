@@ -78,7 +78,7 @@ compatibility.
 ## Tolerances (exception triggers)
 
 The comparison base is `origin/main` at `51fa9ecc`, the commit this plan was
-last rebuilt on. At that base the change spans 49 non-ExecPlan files and 1,908
+last rebuilt on. At that base the change spans 49 non-ExecPlan files and 1,890
 net Python lines, which exceeds the file and code triggers below; D11 records
 the accepted overrun. ExecPlan files are excluded from every size count.
 

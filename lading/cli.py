@@ -8,8 +8,8 @@ configuration loading, and workspace metadata loading before dispatching to the
 
 The CLI resolves user-interface concerns here before crossing into command
 internals, but it does not coalesce optional flags against configuration
-defaults. For example, :func:`bump` forwards its ``rebuild_lockfiles``
-parameter as ``bool | None`` exactly as received; the command layer
+defaults. For example, :func:`bump` takes a ``BumpFlags`` bundle and forwards
+``rebuild_lockfiles`` as ``bool | None`` exactly as received; the command layer
 (``lading.commands.bump._initialize_bump_context``) owns resolving an unset
 value against ``configuration.bump.rebuild_lockfiles``. This keeps the
 nullable-to-concrete defaulting in a single place rather than splitting it
@@ -102,33 +102,9 @@ from .workspace import metadata as metadata_module
 
 _CMD_MOX_STUB_ENV = "LADING_USE_CMD_MOX_STUB"
 _CMD_MOX_TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
-
-# ``python -m lading.cli`` executes this module a second time as ``__main__``
-# after ``lading/__init__`` imported it. Registering the command decorators on
-# the shared application twice raises a collision, so the second execution
-# registers on a throwaway application; dispatch still uses the shared one.
-app = _shared_app if __name__ == "lading.cli" else create_app()
-
-
-"""Command-line interface for the :mod:`lading` toolkit.
-This module is the driving adapter between shell invocations and the command
-configuration loading, and workspace metadata loading before dispatching to the
-`bump` or `publish` command modules.
-The CLI resolves user-interface concerns here before crossing into command
-internals, but it does not coalesce optional flags against configuration
-defaults. For example, :func:`bump` takes a ``BumpFlags`` bundle and forwards
-``rebuild_lockfiles`` as ``bool | None`` exactly as received; the command layer
-(``lading.commands.bump._initialize_bump_context``) owns resolving an unset
-value against ``configuration.bump.rebuild_lockfiles``. This keeps the
-nullable-to-concrete defaulting in a single place rather than splitting it
-across the CLI adapter and the command module.
-"""
-_CMD_MOX_STUB_ENV = "LADING_USE_CMD_MOX_STUB"
-_CMD_MOX_TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
-# ``python -m lading.cli`` executes this module a second time as ``__main__``
-# after ``lading/__init__`` imported it. Registering the command decorators on
-# the shared application twice raises a collision, so the second execution
-# registers on a throwaway application; dispatch still uses the shared one.
+# ``python -m lading.cli`` runs this module again as ``__main__`` after
+# ``lading/__init__`` imported it; re-registering on the shared app collides,
+# so the second run registers on a throwaway app and dispatch keeps the shared.
 app = _shared_app if __name__ == "lading.cli" else create_app()
 
 
