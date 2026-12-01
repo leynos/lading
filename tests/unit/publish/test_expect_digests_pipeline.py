@@ -1,6 +1,7 @@
 """Pipeline tests for ``lading publish --expect-digests`` in live mode."""
 
 import logging
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -48,8 +49,9 @@ def test_matching_archives_are_published_with_locked_cargo(
         assert f"- {name} 0.1.0: verified" in summary, f"{name} must be verified"
 
 
+@pytest.mark.parametrize("parent", ["release", "release-{batch}"])
 def test_checked_runs_own_distinct_cargo_output_directories(
-    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch, parent: str
 ) -> None:
     """Cargo commands use a fresh directory even with shared configured output."""
     digest_rig.cargo.target_name = "shared-target"
@@ -64,7 +66,7 @@ def test_checked_runs_own_distinct_cargo_output_directories(
             live=True,
             expect_digests=expected,
             cleanup=False,
-            build_directory=digest_rig.build_directory / str(index),
+            build_directory=digest_rig.build_directory / parent / str(index),
         )
         commands = [
             *digest_rig.cargo.subcommands("package"),
@@ -73,6 +75,11 @@ def test_checked_runs_own_distinct_cargo_output_directories(
         targets = {command[command.index("--target-dir") + 1] for command in commands}
         assert len(targets) == 1, "one run must use one output directory"
         outputs.append(Path(targets.pop()))
+        for command in commands:
+            value = tomllib.loads(command[command.index("--config") + 1])
+            build_path = Path(value["build"]["build-dir"])
+            assert not build_path.is_absolute(), "keep build-dir relative to the crate"
+            assert "{" not in str(build_path), "avoid Cargo template interpolation"
         assert (
             outputs[-1] / "package" / "tmp-crate" / "alpha-0.1.0.crate"
         ).is_file(), "Cargo must publish from the private output"

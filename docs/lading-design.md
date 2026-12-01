@@ -1010,9 +1010,12 @@ _Figure 2: Publish pre-flight sequence from checks through crate publication._
    crate and every later one on a difference), and compares the archive
    `cargo publish` wrote after a successful live upload. Both cargo commands
    run with `--locked --registry crates-io`, and workspace discovery runs
-   `cargo metadata --locked`. The `ArchiveVerifier` owns these steps and the
-   per-crate outcomes shown in the publish summary; the crates.io download is
-   an injectable port. See
+   `cargo metadata --locked`. Both commands use a private target and build
+   directory beside the staged workspace. Independent Cargo processes can
+   continue using shared output directories without affecting archive
+   verification. The `ArchiveVerifier` owns these steps and the per-crate
+   outcomes shown in the publish summary; the crates.io download is an
+   injectable port. See
    [ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md).
 
 ### Publish outcome ledger and finalizer

@@ -73,7 +73,9 @@ def _package_publishable_crates(
     return decisions
 
 
-def _cargo_flags(options: _PublishExecutionOptions) -> tuple[str, ...]:
+def _cargo_flags(
+    options: _PublishExecutionOptions, crate_root: Path
+) -> tuple[str, ...]:
     """Return the flags ``cargo package`` and ``cargo publish`` share."""
     output = options.archive_output
     return (
@@ -83,7 +85,7 @@ def _cargo_flags(options: _PublishExecutionOptions) -> tuple[str, ...]:
         # configuration (`[registry] default`) from sending the upload, or the
         # dependency resolution, anywhere lading cannot compare against.
         *(("--locked", "--registry", "crates-io") if options.locked else ()),
-        *(output_flags(output) if output is not None else ()),
+        *(output_flags(output, cwd=crate_root) if output is not None else ()),
     )
 
 
@@ -144,8 +146,8 @@ def _package_crate(
         is publish_archive_check.PublishedDecision.SKIP
     ):
         return _PhaseCompletion(PhaseResult.ALREADY_PUBLISHED)
-    package_args = _cargo_flags(options)
     crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
+    package_args = _cargo_flags(options, crate_root)
     position = state.position(crate)
     label = crate_label(crate)
     captured = _snapshot_before_cargo(options, crate, publish_archive_check.PACKAGED)
@@ -214,10 +216,11 @@ def _publish_crate(
         _record_phase(state, crate, "publish", skipped)
         return skipped
     options = state.options
-    publish_args = (*_cargo_flags(options), *(() if options.live else ("--dry-run",)))
     crate_root = resolve_staged_crate_root(
         crate, state.plan, state.preparation.staging_root
     )
+    dry_run_args = () if options.live else ("--dry-run",)
+    publish_args = _cargo_flags(options, crate_root) + dry_run_args
     phase = (
         publish_archive_check.UPLOADED
         if options.live

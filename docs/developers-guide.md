@@ -2009,28 +2009,22 @@ _run_with_context(
     workspace_root: Path,
     runner: Callable[[Path, LadingConfig, WorkspaceGraph, CommandRunner], str],
     *,
-    command_runner: CommandRunner | None = None,
+    workspace_loader: WorkspaceLoader | None = None,
+    checked: CheckedPublishContext | None = None,
 ) -> str
 ```
 
-`_run_with_context` is the single shared entry point that both the `bump` and
-`publish` CLI commands call to run a command with configuration and workspace
-data. It resolves configuration once: it first tries
-`config.current_configuration()`, the already-installed context-var
-configuration that `main()` sets up. If that raises
-`config.ConfigurationNotLoadedError` — for example, when a command is invoked
-programmatically via `cli.app` without a preloaded scope — it loads
-configuration from disk with `config.load_configuration(workspace_root)` and
-installs it under a fresh `config.use_configuration(...)` scope. When
-configuration is already active, a `nullcontext()` stands in for that scope, so
-the single `with` block is uniform: this was the issue #107 refactor that
-removed the duplicated load-workspace-and-run block from the two branches.
+`bump` and `publish` use `_run_with_context` to load configuration and a
+workspace graph before invoking the command body. `_command_configuration`
+reuses the active configuration or loads it from the workspace and installs a
+fresh configuration scope. `_select_runner` chooses the ordinary subprocess
+runner or the checked runner with the credential scope.
 
-Under that scope, alongside `metadata_module.use_command_runner(active_runner)`,
-`_run_with_context` loads the workspace graph via
-`load_workspace(workspace_root)` and calls the caller-supplied
-`runner(workspace_root, configuration, workspace_model, active_runner)`,
-returning its string result.
+`bump` supplies the confined, read-only workspace loader. Ordinary publication
+uses `load_workspace`. With `checked` set, the default loader runs
+`cargo metadata --locked` using the checked runner and redacts its diagnostics.
+The context installs the runner with `metadata_module.use_command_runner`,
+loads the workspace graph, and passes both to the command body.
 
 ### Exception hierarchy (`lading.exceptions`)
 
@@ -2269,12 +2263,14 @@ deliberately narrow and everything it needs is injected:
   taken.
 - `publish_target_dir.private_output` creates a run-owned directory beside the
   staged workspace. The pipeline passes it to both Cargo commands as
-  `--target-dir` and `--config build.build-dir=…`. This keeps a concurrent
-  Cargo command's output in a shared directory out of the verification.
-  Packaging exposes a copy under `package`. Modern Cargo publishes the file
-  under `package/tmp-crate`, and earlier Cargo used `package`. The publish
-  check accepts exactly one new or changed candidate. Archive hashing and
-  file-stamp inspection are injected into the verifier.
+  `--target-dir` and `--config build.build-dir=…`. The build path is relative
+  to the crate so literal braces in the staging parent bypass Cargo's template
+  expansion. This keeps a concurrent Cargo command's output in a shared
+  directory out of the verification. Packaging exposes a copy under `package`.
+  Modern Cargo publishes the file under `package/tmp-crate`, and earlier Cargo
+  used `package`. The publish check accepts exactly one new or changed
+  candidate. Archive hashing and file-stamp inspection are injected into the
+  verifier.
 - `publish_archive_policy` returns decisions from the local and published
   digests, the phase and any earlier unverified outcome. The verifier records
   the decision and raises any error carried by it.
@@ -2422,12 +2418,22 @@ disables further queries; the session never raises into the pipeline.
 
 ### CLI publish API (`lading.cli.publish`)
 
-`publish(workspace_root=None, *, flags: PublishFlags = PublishFlags())` is the
-Cyclopts command. `PublishFlags` (in `lading.cli_options`) is a frozen
-dataclass that Cyclopts flattens onto the command line with
-`Parameter(name="*")`, so each field is its own option with its help text,
-negative form, and environment default while the command keeps a two-parameter
-signature:
+The Cyclopts command has this signature:
+
+```python
+publish(
+    workspace_root: Path | None = None,
+    *,
+    flags: PublishFlags = PublishFlags(),
+    scope: PublishScope = None,
+) -> str
+```
+
+`PublishFlags` (in `lading.cli_options`) is a frozen dataclass that Cyclopts
+flattens onto the command line with `Parameter(name="*")`, so each field is its
+own option with its help text, negative form, and environment default. The
+entry point binds `scope` to pass the redaction context to checked publication.
+Cyclopts does not expose it as a CLI option.
 
 | Field                              | Option                                     | Default | Environment default         |
 | ---------------------------------- | ------------------------------------------ | ------- | --------------------------- |
@@ -2827,8 +2833,9 @@ truncating subprocess output.
 
 `lading.commands.publish_execution` still owns publish-specific error mapping
 around command execution. `lading bump` uses the runtime runner directly for
-lockfile refreshes, while `lading publish` uses `_invoke` where failures should
-surface as `PublishPreflightError`.
+lockfile refreshes. Ordinary publication uses `publish_execution.invoke` and
+checked publication uses `publish_execution.redacting_invoke`. Both map
+subprocess spawn and argument failures to `PublishPreflightError`.
 
 #### The cuprum adapter contract
 

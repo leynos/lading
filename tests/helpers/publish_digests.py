@@ -139,7 +139,7 @@ class FakeCargo:
         """Return Cargo's build directory, which may differ from its target."""
         if "--config" in args:
             override = args[args.index("--config") + 1]
-            return Path(json.loads(override.removeprefix("build.build-dir=")))
+            return directory / json.loads(override.removeprefix("build.build-dir="))
         return (
             self._target(directory, args)
             if self.build_name is None

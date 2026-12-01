@@ -4,6 +4,7 @@ import collections.abc as cabc
 import contextlib
 import json
 import logging
+import os
 import tempfile
 from pathlib import Path
 
@@ -54,9 +55,11 @@ def private_output(
             remove_staged_tree_or_report(output)
 
 
-def output_flags(directory: Path) -> tuple[str, ...]:
+def output_flags(directory: Path, *, cwd: Path) -> tuple[str, ...]:
     """Set Cargo's target and build directories for checked runs."""
-    build_dir = json.dumps(str(directory), ensure_ascii=False)
+    # Cargo interpolates braces in build.build-dir. A relative path climbs
+    # out of the workspace, so literal braces in its ancestors stay unparsed.
+    build_dir = json.dumps(os.path.relpath(directory, start=cwd), ensure_ascii=False)
     return ("--target-dir", str(directory), "--config", f"build.build-dir={build_dir}")
 
 
