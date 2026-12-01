@@ -64,7 +64,9 @@ The `lading/` package is grouped by feature and operational boundary:
   `lading/cli_entrypoint.py`.
 - `lading/commands/` contains command implementations and command-specific
   helpers for version bumping and publishing.
-- `lading/config.py` owns configuration loading and validation.
+- `lading/config.py` owns configuration loading and validation. Table-specific
+  records live beside it, including `lading/config_documentation.py` for the
+  `[bump.documentation]` table.
 - `lading/runtime/` owns command-runner adapters and subprocess stream relay
   support, including the bounded `relay_events.py` observability contract.
 - `lading/testing/` contains reusable test-facing helpers that are part of the

@@ -1,0 +1,10 @@
+# serializer version: 1
+# name: test_documentation_config_command_language_errors
+  list([
+    'bump.documentation.command_languages[0] must be non-blank.',
+    'bump.documentation.command_languages[0] must not contain whitespace.',
+    'bump.documentation.command_languages[0] must not contain a backtick.',
+    'bump.documentation.command_languages[0] must not be "toml"; TOML fences are always scanned.',
+    'bump.documentation.command_languages[0] must be a string; received int.',
+  ])
+# ---

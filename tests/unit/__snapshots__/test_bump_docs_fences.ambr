@@ -1,0 +1,19 @@
+# serializer version: 1
+# name: test_a_changed_toml_fence_drops_trailing_blank_lines[block-quoted]
+  '''
+  > ```toml
+  > [dependencies]
+  > alpha = "1.2.3"
+  > ```
+  
+  '''
+# ---
+# name: test_a_changed_toml_fence_drops_trailing_blank_lines[plain]
+  '''
+  ```toml
+  [dependencies]
+  alpha = "1.2.3"
+  ```
+  
+  '''
+# ---

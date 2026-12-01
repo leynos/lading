@@ -5,12 +5,17 @@ item's marker and continuation indentation when it changes, and align its line
 splicing with MarkdownIt's own line boundaries.
 """
 
+import typing as typ
+
 import hypothesis.strategies as st
 import pytest
 from hypothesis import given
 from markdown_it import MarkdownIt
 
 from lading.commands import bump_docs_fences, bump_docs_markdown
+
+if typ.TYPE_CHECKING:
+    from syrupy.assertion import SnapshotAssertion
 
 
 def _list_fence(version: str) -> str:
@@ -40,6 +45,36 @@ def test_an_unchanged_fence_is_copied_verbatim() -> None:
     assert not changed, "a same-version rewrite must report no change"
     assert updated == text, (
         "an unchanged fence must be copied byte-for-byte, including its closer"
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_ending"),
+    [
+        pytest.param(
+            '```toml\n[dependencies]\nalpha = "0.1.0"\n\n```\n',
+            "\n```\n",
+            id="plain",
+        ),
+        pytest.param(
+            '> ```toml\n> [dependencies]\n> alpha = "0.1.0"\n> \n> ```\n',
+            "> ```\n",
+            id="block-quoted",
+        ),
+    ],
+)
+def test_a_changed_toml_fence_drops_trailing_blank_lines(
+    text: str, expected_ending: str, snapshot: SnapshotAssertion
+) -> None:
+    """The TOML pass keeps the base reconstruction, which drops blank lines."""
+    updated, changed = bump_docs_fences.rewrite_markdown_toml_fences(
+        text, ("alpha",), "1.2.3"
+    )
+
+    assert changed, "the dependency version must be rewritten"
+    assert updated == snapshot, "the rewritten fence drifted from its snapshot"
+    assert updated.endswith(expected_ending), (
+        "the TOML pass must retain its established fence reconstruction"
     )
 
 
@@ -292,7 +327,6 @@ def test_an_opener_at_eof_gains_a_separator_before_its_body(
     rendered = bump_docs_markdown.render_fence(
         token,
         bump_docs_markdown.source_lines(text),
-        "toml",
         lambda _content: "a = 1\nb = 2",
     )
 

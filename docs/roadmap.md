@@ -136,6 +136,19 @@ handling workspace READMEs.
     `README.md` with a TOML snippet confirms the version inside the snippet is
     correctly updated.
 
+- [x] **Rewrite Cargo install commands in documentation (closes `#371`):**
+
+  - **Outcome:** When `bump.documentation.command_languages` lists fence
+    languages, `lading bump` rewrites `<crate>@<version>`, `--version
+    <version>`, and `--vers <version>` in `cargo add`, `cargo install`, and
+    `cargo binstall` commands for bumped, non-excluded crates. TOML fences keep
+    being scanned, and dry-run reporting and the `(documentation)` suffix are
+    unchanged.
+  - **Completion Criteria:** Unit, `bump.run`, and subprocess CLI scenarios
+    prove exact command rewrites, untouched excluded and non-target commands,
+    idempotence, dry-run reporting without writes, and configuration
+    validation errors.
+
 - [x] **Implement Workspace README Handling:**
 
   - **Outcome:** The `bump` command copies the workspace `README.md` to member

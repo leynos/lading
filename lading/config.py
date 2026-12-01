@@ -8,6 +8,12 @@ import typing as typ
 
 from cyclopts.config import Toml
 
+from lading.config_documentation import (
+    BUMP_DOCUMENTATION_TOML_KEYS as BUMP_DOCUMENTATION_TOML_KEYS,
+)
+from lading.config_documentation import (
+    DocumentationConfig as DocumentationConfig,
+)
 from lading.config_manifest_rewrites import (
     ManifestRewriteConfig,
     parse_manifest_rewrite_configs,
@@ -60,52 +66,6 @@ BUMP_TOML_KEYS: typ.Final[frozenset[str]] = frozenset({
     "manifest_rewrites",
     "rebuild_lockfiles",
 })
-BUMP_DOCUMENTATION_TOML_KEYS: typ.Final[frozenset[str]] = frozenset({"globs"})
-
-
-@dc.dataclass(frozen=True, slots=True)
-class DocumentationConfig:
-    """Configuration for documentation updates triggered by ``bump``."""
-
-    globs: tuple[str, ...] = ()
-
-    @classmethod
-    def from_mapping(
-        cls, mapping: cabc.Mapping[str, typ.Any] | None
-    ) -> DocumentationConfig:
-        """Create a :class:`DocumentationConfig` from a TOML table mapping.
-
-        Parameters
-        ----------
-        mapping : cabc.Mapping[str, typ.Any] | None
-            The parsed ``bump.documentation`` table, or ``None`` for defaults.
-
-        Returns
-        -------
-        DocumentationConfig
-            Documentation settings parsed from ``mapping``, or defaults when
-            ``mapping`` is ``None``.
-
-        Raises
-        ------
-        ConfigurationError
-            If ``mapping`` contains an unknown key or an invalid setting
-            value, propagated from the shared mapping validators/coercers.
-
-        Examples
-        --------
-        >>> DocumentationConfig.from_mapping({"globs": ["docs/*.md"]})
-        DocumentationConfig(globs=('docs/*.md',))
-        >>> DocumentationConfig.from_mapping(None)
-        DocumentationConfig(globs=())
-        """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
-        mapping = {} if mapping is None else mapping
-        validate_mapping_keys(
-            mapping, set(BUMP_DOCUMENTATION_TOML_KEYS), "bump.documentation"
-        )
-        return cls(
-            globs=_string_tuple(mapping.get("globs"), "bump.documentation.globs"),
-        )
 
 
 @dc.dataclass(frozen=True, slots=True)

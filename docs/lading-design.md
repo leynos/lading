@@ -120,6 +120,7 @@ lading [--workspace-root <path>] <subcommand> [options]
   through every call. The CLI sets up this context before dispatching a
   subcommand and falls back to on-demand loading when commands are invoked
   programmatically. Table-specific records live beside it:
+  `lading.config_documentation` owns the `[bump.documentation]` table,
   `lading.config_manifest_rewrites` owns the configured non-member rewrite
   records and `lading.config_publish_preflight` owns the publish and preflight
   records, while `lading/config.py` re-exports them and assembles
@@ -493,6 +494,74 @@ lading bump <new_version> [--dry-run] [--diff]
   for manifest callers. Dotted keys (`alias.package` and `alias.version`) parse
   as an `OutOfOrderTableProxy`, which the shared entry dispatch mutates through
   its `version` field.
+- `bump.documentation.command_languages` opts fence languages into a command
+  pass alongside the always-scanned TOML fences. Entries are lower-cased and
+  de-duplicated in first-seen order; blank, whitespace, or backtick entries and
+  `toml` are rejected because a fence language is one info-string word, a
+  backtick cannot appear in a backtick fence's info string, and TOML fences
+  already have their own pass. The default is empty, so an existing
+  configuration keeps its output byte-for-byte.
+- The command pass lives in `lading.commands.bump_commands` and reuses
+  `replace_markdown_fences` from `bump_docs_markdown`, so the established fence
+  reconstruction (indentation, list and block-quote prefixes, line endings)
+  applies unchanged. `lading.commands.bump_command_tokens` provides the
+  lossless tokenizer: each token records its source span and whether an edit
+  may touch its value. Only a bare token or a token wrapped in one matching
+  quote pair is editable, and a backslash marks a token unsafe. Comments are
+  physical-line scoped, so an apostrophe inside a comment cannot open a quote.
+  `lading.commands.bump_command_options` owns the per-subcommand vocabulary of
+  options that take a value, `lading.commands.bump_command_arguments`
+  classifies positionals and identifies the version flag value, and
+  `lading.commands.bump_command_grouping` groups tokens into logical commands.
+  A changed fence is re-rendered by the shared scanner: body lines use the
+  opener's line ending, an unclosed fence gains a closer, and
+  `PlanBuilder.read` normalizes line endings before the documentation pass. The
+  command pass opts into `preserve_trailing_blank_lines`; the TOML pass keeps
+  the base reconstruction, which drops trailing blank lines. Full byte
+  preservation across mixed line endings is outside this change.
+- Recognition grammar: an optional `$` prompt, `cargo`, an optional
+  `+toolchain` selector, then `add`, `install`, or `binstall`. Logical commands
+  split at the unquoted control operators `&&`, `&`, `||`, `;`, and `|`; a
+  backslash ending a word continues the command onto the next line; a token
+  beginning with `#` ends its physical line as a comment. Redirection operators
+  are their own tokens, and their operands are not classified as positionals. A
+  fence containing a here-document (`<<` or `<<-`) or a command substitution
+  (`$(...)` or backticks) is skipped entirely because its body is literal data
+  or runs in a nested shell. Arguments are classified with per-subcommand sets
+  of Cargo options that take a value; other options are flags, `--opt=value` is
+  one token, and `--` ends classified-option parsing. Options with an optional
+  operand (`--bin`, `--example`, `--target`, `--package`/`-p`) consume the next
+  argument only when it is not another option. Tokens after `--` are counted as
+  positionals for the single-positional rule but are never edited. Option
+  identity uses shell quote and backslash removal even for tokens that are
+  unsafe to edit, so `--ro"ot"` and `--ro\ot` are recognized as `--root`. A
+  file-descriptor prefix adjacent to a redirection, such as `2>`, is consumed
+  with the redirection. A word ending in a continuation backslash is joined
+  with the next line's first word into one non-editable token, and a blank line
+  after a continuation ends the logical command. A control or redirection
+  operator on the next line is not joined to the pending word, and a pending
+  word at end of input is still counted as a positional.
+- Rewrites are span edits applied from the last span to the first. A positional
+  `<crate>@<version>` is rewritten when the crate is an exact, non-excluded
+  target. A `--version` or `--vers` value is rewritten only when the command
+  has exactly one positional crate, that crate is a target, and it has no
+  attached `@version`. Values are composed with
+  `bump_toml_dependencies.compose_requirement`, which preserves an operator
+  prefix such as `^`, `~`, or `=`. Values with no digit, a comma, whitespace,
+  shell expansion syntax, grouping parentheses, or a redirection after the
+  first digit are skipped so an edit cannot remove text outside the version. An
+  unquoted comparator such as `>=1` is tokenized as redirection and is left
+  unchanged; the comparator must be quoted in the documented command. A version
+  span containing `(` or `)` is skipped, preserving the syntax of a command
+  inside a shell group. `--version=<version>`, the standalone `cargo-binstall`
+  executable, environment-variable prefixes, and `sudo` are not recognized. A
+  changed fence keeps the original blank lines before its closing fence, with
+  the container prefix on each restored line.
+- The command pass reports a semantic change flag rather than comparing text,
+  and returns the original content object when there is no edit. The
+  documentation stage ORs that flag with the TOML flag, so a file is proposed,
+  written, and reported with `(documentation)` once. Dry runs report the plan
+  and write nothing; the existing preparation and commit split is unchanged.
 - Shapes the documentation traversal cannot reach are skipped silently, in
   keeping with the manifest pass: a `target` value given as an inline table or
   a scalar, a selector whose value is an inline table, a dependency table below

@@ -8,6 +8,7 @@ version policy that decides what to transform lives in
 """
 
 import collections.abc as cabc
+import dataclasses as dc
 import re
 import typing as typ
 
@@ -48,6 +49,8 @@ def replace_markdown_fences(
     markdown_text: str,
     language: str,
     transform: cabc.Callable[[str], str],
+    *,
+    preserve_trailing_blank_lines: bool = False,
 ) -> str:
     """Replace fenced code blocks of ``language`` with ``transform``.
 
@@ -59,6 +62,10 @@ def replace_markdown_fences(
         The language identifier for code fences to match (e.g., "toml").
     transform
         A callable that receives fence content and returns transformed content.
+    preserve_trailing_blank_lines
+        Whether a rewritten fence keeps the original blank lines before its
+        closer. The default keeps the TOML pass's established reconstruction,
+        which drops them; the command pass opts in.
 
     Returns
     -------
@@ -76,7 +83,14 @@ def replace_markdown_fences(
             continue
         start, end = token.map
         output.append("".join(lines[last_index:start]))
-        output.append(render_fence(token, lines, language, transform))
+        output.append(
+            render_fence(
+                token,
+                lines,
+                transform,
+                preserve_trailing_blank_lines=preserve_trailing_blank_lines,
+            )
+        )
         last_index = end
     output.append("".join(lines[last_index:]))
     return "".join(output)
@@ -108,8 +122,9 @@ def token_matches_language(token: Token, language: str) -> bool:
 def render_fence(
     token: Token,
     lines: list[str],
-    language: str,
     transform: cabc.Callable[[str], str],
+    *,
+    preserve_trailing_blank_lines: bool = False,
 ) -> str:
     """Return a rewritten fence for ``token`` using ``transform``.
 
@@ -119,10 +134,11 @@ def render_fence(
         A markdown-it fence token with map data.
     lines
         The original Markdown text split into lines with endings preserved.
-    language
-        The language identifier for the fence.
     transform
         A callable that receives fence content and returns transformed content.
+    preserve_trailing_blank_lines
+        Whether to keep the original blank lines before the closer. The default
+        keeps the TOML pass's established reconstruction.
 
     Returns
     -------
@@ -143,20 +159,87 @@ def render_fence(
     new_body = transform(token.content)
     if new_body == token.content:
         return original
+    layout = _fence_layout(lines, start, end, token.markup)
+    rendered = _render_body(
+        new_body,
+        token.content,
+        layout,
+        preserve_trailing_blank_lines=preserve_trailing_blank_lines,
+    )
+    return layout.opener + rendered + layout.closer
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _FenceLayout:
+    """Rendered fence delimiters and continuation prefix."""
+
+    opener: str
+    closer: str
+    continuation: str
+    ending: str
+
+
+def _fence_layout(
+    lines: list[str], start: int, end: int, markup: str | None
+) -> _FenceLayout:
+    """Return the reconstructed delimiters and continuation for one fence."""
+    marker = markup or "```"
     opener = lines[start]
-    marker = token.markup or "```"
     prefix = extract_fence_indent(opener, marker)
     continuation = _continuation_indent(prefix)
     ending = _line_ending(opener) or "\n"
-    opener = _terminated_opener(opener, ending)
     closer = lines[end - 1] if end > start + 1 else ""
     if not _is_closing_fence(closer, continuation, marker):
         closer = f"{continuation}{marker}{ending}"
+    return _FenceLayout(
+        opener=_terminated_opener(opener, ending),
+        closer=closer,
+        continuation=continuation,
+        ending=ending,
+    )
+
+
+def _render_body(
+    new_body: str,
+    content: str,
+    layout: _FenceLayout,
+    *,
+    preserve_trailing_blank_lines: bool,
+) -> str:
+    """Render one transformed fence body, optionally keeping blank lines."""
     body_text = new_body.rstrip("\r\n")
     rendered = "".join(
-        f"{continuation}{line}{ending}" for line in body_text.split("\n")
+        f"{layout.continuation}{line}{layout.ending}" for line in body_text.split("\n")
     )
-    return opener + rendered + closer
+    if preserve_trailing_blank_lines:
+        rendered = _restore_trailing_blank_lines(
+            rendered, content, layout.continuation, layout.ending
+        )
+    return rendered
+
+
+def _restore_trailing_blank_lines(
+    rendered: str, content: str, continuation: str, ending: str
+) -> str:
+    """Append the original trailing blank lines to one rendered fence body."""
+    blank_line = f"{continuation}{ending}"
+    return rendered + blank_line * max(0, _trailing_line_breaks(content) - 1)
+
+
+def _trailing_line_breaks(text: str) -> int:
+    """Return the number of consecutive line breaks ending ``text``."""
+    count = 0
+    index = len(text)
+    while index > 0:
+        if text.endswith("\r\n", 0, index):
+            index -= 2
+            count += 1
+        elif text[index - 1] in "\r\n":
+            index -= 1
+            count += 1
+        else:
+            break
+    return count
 
 
 def _terminated_opener(opener: str, ending: str) -> str:

@@ -1,0 +1,65 @@
+# serializer version: 1
+# name: test_a_commands_only_file_is_reported
+  '''
+  Updated version to 1.2.3 in 3 manifest(s) and 1 documentation file(s):
+  - Cargo.toml
+  - crates/alpha/Cargo.toml
+  - crates/beta/Cargo.toml
+  - README.md (documentation)
+  '''
+# ---
+# name: test_a_repeated_bump_reports_no_documentation_change
+  'No manifest changes required; all versions already 1.2.3.'
+# ---
+# name: test_an_unconfigured_language_keeps_the_command
+  '''
+  Updated version to 1.2.3 in 3 manifest(s):
+  - Cargo.toml
+  - crates/alpha/Cargo.toml
+  - crates/beta/Cargo.toml
+  '''
+# ---
+# name: test_an_unconfigured_language_keeps_the_command[readme]
+  '''
+  # Sample
+  
+  ```console
+  cargo add alpha@0.1.0
+  ```
+  
+  '''
+# ---
+# name: test_dry_run_reports_without_writing
+  '''
+  Dry run; would update version to 1.2.3 in 3 manifest(s) and 1 documentation file(s):
+  - Cargo.toml
+  - crates/alpha/Cargo.toml
+  - crates/beta/Cargo.toml
+  - README.md (documentation)
+  '''
+# ---
+# name: test_excluded_crates_keep_their_command_versions
+  '''
+  Updated version to 1.2.3 in 2 manifest(s):
+  - Cargo.toml
+  - crates/beta/Cargo.toml
+  '''
+# ---
+# name: test_overlapping_globs_report_a_changed_file_once
+  '''
+  Updated version to 1.2.3 in 3 manifest(s) and 1 documentation file(s):
+  - Cargo.toml
+  - crates/alpha/Cargo.toml
+  - crates/beta/Cargo.toml
+  - README.md (documentation)
+  '''
+# ---
+# name: test_run_rewrites_commands_and_toml_fences
+  '''
+  Updated version to 1.2.3 in 3 manifest(s) and 1 documentation file(s):
+  - Cargo.toml
+  - crates/alpha/Cargo.toml
+  - crates/beta/Cargo.toml
+  - README.md (documentation)
+  '''
+# ---
