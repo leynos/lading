@@ -2,7 +2,7 @@
 
 Covers the nullable flags the CLI resolves and forwards to ``bump``:
 ``--dry-run``, ``--rebuild-lockfiles``, and ``--diff``. The ``publish`` flags
-are covered by ``test_cli_flags``.
+are covered by ``test_cli_publish_flags``.
 """
 
 import collections.abc as cabc

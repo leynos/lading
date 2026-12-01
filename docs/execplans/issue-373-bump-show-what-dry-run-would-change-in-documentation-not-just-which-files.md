@@ -77,8 +77,8 @@ compatibility.
 
 ## Tolerances (exception triggers)
 
-The comparison base is `origin/main` at `6768763c`, the commit this plan was
-last rebuilt on. At that base the change spans 50 non-ExecPlan files and 1,875
+The comparison base is `origin/main` at `51fa9ecc`, the commit this plan was
+last rebuilt on. At that base the change spans 49 non-ExecPlan files and 1,908
 net Python lines, which exceeds the file and code triggers below; D11 records
 the accepted overrun. ExecPlan files are excluded from every size count.
 
@@ -368,7 +368,7 @@ sorted, deterministic text block.
   identity-keyed removal), and the live-write property in
   `tests/unit/test_bump_diff_properties.py`.
 - `INV-VALIDATION`: `tests/unit/test_cli_entrypoints.py`,
-  `tests/unit/test_cli_flags.py`, and the e2e contract test.
+  `tests/unit/test_cli_bump_flags.py`, and the e2e contract test.
 - `INV-ORDER`, `INV-EOF`, `INV-CRLF`: syrupy snapshots in
   `tests/unit/test_bump_diff.py` plus the Hypothesis split and hunk-placement
   properties.

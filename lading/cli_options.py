@@ -120,6 +120,16 @@ SCCACHE_STATS_JSON_PARAMETER = Parameter(
     ),
 )
 
+SUMMARY_JSON_ENV_VAR = "LADING_SUMMARY_JSON"
+SUMMARY_JSON_PARAMETER = Parameter(
+    name="summary-json",
+    env_var=SUMMARY_JSON_ENV_VAR,
+    help=(
+        "Write the per-crate publish outcome summary to this JSON file. A "
+        "relative path resolves against the workspace root."
+    ),
+)
+
 
 CLEAN_LOCATION_PARAMETER = Parameter(
     name="location",
@@ -260,4 +270,3 @@ __all__ = [
     "VersionArgument",
     "WorkspaceRootOption",
 ]
-# weave: run 'weave explain lading/cli_options.py' for per-hunk detail, 'weave check' to verify your resolution
