@@ -181,30 +181,56 @@ def _prepare_documentation_updates_with_sources(
     dependency_targets = {name for name in request.updated_crates if name}
     excluded = _excluded_parts(workspace_root, documentation.exclude)
     updates: list[tuple[ConfinedPath, str, str]] = []
+    for match in _documentation_targets(
+        workspace_root, documentation.globs, excluded=excluded
+    ):
+        source = request.read_source(match)
+        updated_text, changed = _rewrite_source(
+            source, documentation, dependency_targets, request.target_version
+        )
+        if not changed:
+            continue
+        updates.append((match, source, updated_text))
+    return tuple(sorted(updates, key=lambda update: update[0].display))
+
+
+def _documentation_targets(
+    workspace_root: Path,
+    patterns: tuple[str, ...],
+    *,
+    excluded: frozenset[tuple[str, ...]],
+) -> cabc.Iterator[ConfinedPath]:
+    """Yield each included match once, skipping excluded component sets."""
     seen: set[tuple[str, ...]] = set()
-    for index, pattern in enumerate(documentation.globs):
+    for index, pattern in enumerate(patterns):
         for match in _documentation_matches(
             workspace_root, pattern, key=f"bump.documentation.globs[{index}]"
         ):
             if match.parts in seen or match.parts in excluded:
                 continue
             seen.add(match.parts)
-            source = request.read_source(match)
-            updated_text, changed = rewrite_markdown_toml_fences(
-                normalize_newlines(source), dependency_targets, request.target_version
-            )
-            if documentation.command_languages:
-                updated_text, commands_changed = rewrite_markdown_command_fences(
-                    updated_text,
-                    dependency_targets,
-                    request.target_version,
-                    documentation.command_languages,
-                )
-                changed = changed or commands_changed
-            if not changed:
-                continue
-            updates.append((match, source, updated_text))
-    return tuple(sorted(updates, key=lambda update: update[0].display))
+            yield match
+
+
+def _rewrite_source(
+    source: str,
+    documentation: config_module.DocumentationConfig,
+    dependency_targets: cabc.Collection[str],
+    target_version: str,
+) -> tuple[str, bool]:
+    """Rewrite TOML and configured command fences in one source text."""
+    updated_text, changed = rewrite_markdown_toml_fences(
+        normalize_newlines(source), dependency_targets, target_version
+    )
+    if not documentation.command_languages:
+        return updated_text, changed
+    updated_text, commands_changed = rewrite_markdown_command_fences(
+        updated_text,
+        dependency_targets,
+        target_version,
+        documentation.command_languages,
+    )
+    return updated_text, changed or commands_changed
 
 
 def _excluded_parts(
