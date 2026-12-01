@@ -280,14 +280,7 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
             run.runner,
             prepared.ledger,
         )
-        try:
-            publish_pipeline._dispatch_publication(request)
-        except PublishPreflightError:
-            if verifier is not None:
-                LOGGER.exception(
-                    "\n".join(publish_digest_report.archive_summary(verifier))
-                )
-            raise
+        publish_pipeline._dispatch_publication(request)
         plan_message = format_plan(
             plan, strip_patches=configuration.publish.strip_patches
         )
@@ -309,6 +302,9 @@ def _finalize_publication(
             "Could not record publish outcome details; the publish result stands",
             exc_info=True,
         )
+    verifier = None if prepared is None else prepared.verifier
+    if verifier is not None and isinstance(error, PublishPreflightError):
+        LOGGER.error("\n".join(publish_digest_report.archive_summary(verifier)))
     report_path = run.options.summary_json
     PublishOutcomeFinalizer(
         plan=None if prepared is None else prepared.plan,

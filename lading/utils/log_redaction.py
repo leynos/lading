@@ -36,6 +36,7 @@ import collections.abc as cabc
 import contextlib
 import itertools
 import logging
+import threading
 import typing as typ
 
 from lading.utils.exception_redaction import Redact, scrub_value
@@ -45,6 +46,9 @@ if typ.TYPE_CHECKING:
     from lading.utils.secret_scope import SecretScope
 
 _STANDARD_ATTRIBUTES = frozenset(logging.makeLogRecord({}).__dict__)
+# Serialize hook registration and restoration. Record emission only reads a
+# snapshot of the active scopes and never needs to acquire this lock.
+_HOOK_LOCK = threading.RLock()
 _LIVE: list[RedactingFilter] = []
 _LOGGED: list[SecretScope] = []
 
@@ -250,19 +254,21 @@ class LogRedaction:
     def __init__(self, redact: Redact) -> None:
         """Install the filter, factory and ``makeRecord`` wrapper."""
         self._filter = RedactingFilter(redact)
-        for handler in logging.getLogger().handlers:
-            self._filter.attach(handler)
-        _LIVE.append(self._filter)
-        self._factory = RecordFactory(logging.getLogRecordFactory(), redact)
-        logging.setLogRecordFactory(self._factory)
-        self._patch = MakeRecordPatch(redact)
+        with _HOOK_LOCK:
+            for handler in logging.getLogger().handlers:
+                self._filter.attach(handler)
+            _LIVE.append(self._filter)
+            self._factory = RecordFactory(logging.getLogRecordFactory(), redact)
+            logging.setLogRecordFactory(self._factory)
+            self._patch = MakeRecordPatch(redact)
 
     def remove(self) -> None:
         """Remove every hook, restoring what was installed before."""
-        self._patch.disable()
-        self._factory.disable()
-        _LIVE.remove(self._filter)
-        self._filter.detach_all()
+        with _HOOK_LOCK:
+            self._patch.disable()
+            self._factory.disable()
+            _LIVE.remove(self._filter)
+            self._filter.detach_all()
 
 
 def _redact_logged(text: str) -> str:
@@ -281,15 +287,17 @@ def protect_scope_logging(scope: SecretScope | None) -> cabc.Generator[None]:
     if scope is None:
         yield
         return
-    _LOGGED.append(scope)
-    hooks = LogRedaction(_redact_logged)
+    with _HOOK_LOCK:
+        hooks = LogRedaction(_redact_logged)
+        _LOGGED.append(scope)
     try:
         yield
     finally:
         # Keep the child visible until its parent knows what the child learned.
-        scope.promote()
-        hooks.remove()
-        _LOGGED.remove(scope)
+        with _HOOK_LOCK:
+            scope.promote()
+            hooks.remove()
+            _LOGGED.remove(scope)
 
 
 def protect_handler(handler: logging.Handler) -> None:
@@ -298,5 +306,6 @@ def protect_handler(handler: logging.Handler) -> None:
     Logging is configured after the command-line entry point has activated its
     secrets, so a handler created then would otherwise miss the filter.
     """
-    for redaction in _LIVE:
-        redaction.attach(handler)
+    with _HOOK_LOCK:
+        for redaction in _LIVE:
+            redaction.attach(handler)

@@ -113,26 +113,18 @@ class ArchiveVerifier:
     ) -> ArchiveSnapshot:
         """Remember Cargo's possible output files before running the command.
 
+        An ``ArchiveUnavailableError`` from path resolution or inspection
+        propagates to the caller, which owns outcome recording.
+
         Returns
         -------
         ArchiveSnapshot
             Candidate paths and previous file identities and change times.
-
-        Raises
-        ------
-        ArchiveUnavailableError
-            If Cargo's output paths cannot be resolved or inspected.
         """
-        try:
-            return tuple(
-                (path, self.stamp_archive(path))
-                for path in self._archive_paths(crate, crate_root, phase)
-            )
-        except ArchiveUnavailableError:
-            self.recorder.record(
-                crate, ArchiveOutcome.UNAVAILABLE, "archive path could not be inspected"
-            )
-            raise
+        return tuple(
+            (path, self.stamp_archive(path))
+            for path in self._archive_paths(crate, crate_root, phase)
+        )
 
     def _digest_archive(self, previous: ArchiveSnapshot) -> str:
         """Hash the archive the preceding command produced."""

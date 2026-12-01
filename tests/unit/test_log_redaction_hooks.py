@@ -4,6 +4,8 @@ import collections.abc as cabc
 import contextlib
 import contextvars
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -300,3 +302,48 @@ def _run_overlapping_scopes(
     )
     with use_secrets() as next_scope:
         assert next_scope.redact(_LEAK) == _LEAK, "a new scope has no inherited value"
+
+
+def test_log_hooks_keep_the_second_thread_protected_after_the_first_exits() -> None:
+    """Preserve record creation and extra-field redaction across overlapping runs."""
+    original_factory = logging.getLogRecordFactory()
+    original_make_record = logging.Logger.makeRecord
+    first_opened = threading.Event()
+    both_active = threading.Barrier(2)
+    first_closed = threading.Event()
+    logger = logging.getLogger("lading.test.threaded")
+
+    def first() -> None:
+        """Leave the first scope while the second still depends on the hooks."""
+        with _logged_scope(("first-thread-marker",)):
+            first_opened.set()
+            both_active.wait(timeout=5)
+        first_closed.set()
+
+    def second() -> logging.LogRecord:
+        """Create a record without root handler filters after the first exit."""
+        assert first_opened.wait(timeout=5), "the first scope must already be open"
+        with _logged_scope((_LEAK,)):
+            both_active.wait(timeout=5)
+            assert first_closed.wait(timeout=5), "the first scope must have closed"
+            return logger.makeRecord(
+                logger.name,
+                logging.INFO,
+                __file__,
+                0,
+                "%s",
+                (_LEAK,),
+                None,
+                extra={"note": _LEAK},
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first_result = pool.submit(first)
+        second_result = pool.submit(second)
+        first_result.result()
+        record = second_result.result()
+
+    assert record.getMessage() == REDACTED, "the live scope still wraps the factory"
+    assert vars(record)["note"] == REDACTED, "the live scope still wraps makeRecord"
+    assert logging.getLogRecordFactory() is original_factory, "restore the factory"
+    assert logging.Logger.makeRecord is original_make_record, "restore makeRecord"

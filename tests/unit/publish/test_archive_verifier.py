@@ -62,6 +62,20 @@ def test_missing_archive_is_reported_with_its_path(tmp_path: Path) -> None:
     ], "the crate is recorded as unavailable, never as verified"
 
 
+def test_failed_snapshot_does_not_record_an_outcome(tmp_path: Path) -> None:
+    """Inspecting candidate paths leaves the command's outcome ledger alone."""
+    crate = make_crate(tmp_path, "alpha")
+    verifier = _verifier(FakeCargo())
+    verifier.locate_target = mock.Mock(
+        side_effect=ArchiveUnavailableError("cannot locate Cargo output")
+    )
+
+    with pytest.raises(ArchiveUnavailableError, match="cannot locate Cargo output"):
+        verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
+
+    assert not verifier.recorder.outcomes, "the caller owns outcome recording"
+
+
 def test_outcomes_are_kept_in_decision_order(tmp_path: Path) -> None:
     """The summary lists crates in the order their outcomes were decided."""
     first = make_crate(tmp_path, "alpha")

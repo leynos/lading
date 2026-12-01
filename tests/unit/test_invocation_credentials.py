@@ -91,13 +91,17 @@ def test_a_command_cargo_home_overrides_the_entry_points(
     )
 
     with use_secrets(()):
-        runner(
+        exit_code, stdout, _ = runner(
             [sys.executable, "-c", script],
             cwd=tmp_path,
             env={"CARGO_HOME": str(second / _HOME), "PATH": ""},
         )
 
-    assert _SECOND not in capsys.readouterr().out, "the overriding home is read"
+    relayed = capsys.readouterr().out
+    assert exit_code == 0, "the child must have run"
+    assert _SECOND in stdout, "the captured output stays raw"
+    assert _SECOND not in relayed, "the relayed output hides the token"
+    assert f"token {REDACTED}" in relayed, "the relay shows the redaction"
 
 
 def test_a_command_home_override_moves_its_default_cargo_home(
@@ -117,6 +121,12 @@ def test_a_command_home_override_moves_its_default_cargo_home(
         "print('token', tomllib.loads(text)['registry']['token'])"
     )
 
-    runner([sys.executable, "-c", script], cwd=tmp_path, env={"HOME": str(home)})
+    exit_code, stdout, _ = runner(
+        [sys.executable, "-c", script], cwd=tmp_path, env={"HOME": str(home)}
+    )
 
-    assert _SECOND not in capsys.readouterr().out, "the overridden home is read"
+    relayed = capsys.readouterr().out
+    assert exit_code == 0, "the child must have run"
+    assert _SECOND in stdout, "the captured output stays raw"
+    assert _SECOND not in relayed, "the relayed output hides the token"
+    assert f"token {REDACTED}" in relayed, "the relay shows the redaction"

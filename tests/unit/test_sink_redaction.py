@@ -102,8 +102,12 @@ def test_log_sink_filter_hides_a_message_built_without_redaction(
 ) -> None:
     """The handler filter works alone: nothing upstream redacted this message."""
     caplog.set_level(logging.INFO)
+    record = logging.LogRecord(
+        _LOGGER.name, logging.INFO, __file__, 0, "built before %s", (_LEAK,), None
+    )
 
     with use_secrets((_LEAK,)) as scope, protect_scope_logging(scope):
+        caplog.handler.handle(record)
         _LOGGER.info("formatted early %s", f"value={_LEAK}")
         built_early = f"f-string {_LEAK}"
         _LOGGER.error(built_early)
@@ -117,6 +121,7 @@ def test_log_sink_filter_hides_a_message_built_without_redaction(
 
     inside, after = caplog.text.rsplit("after the scope", 1)
     assert _LEAK not in inside, "no record inside the scope may show the secret"
+    assert f"built before {REDACTED}" in inside, "the handler redacts a raw record"
     assert "RuntimeError" in inside, "the traceback must still be logged"
     assert REDACTED in inside, "the redaction must show"
     assert _LEAK in after, "outside the scope nothing is altered"

@@ -2734,9 +2734,10 @@ responsibilities live in dedicated modules, imported by their original homes:
 - `lading.utils.log_redaction` — the process-wide logging hooks
   (`RecordFactory`, `MakeRecordPatch`, `RedactingFilter`, installed and removed
   together through `LogRedaction`) that redact records while an entry point
-  holds `protect_scope_logging`. It is the one deliberate exception to the rule
-  that the library leaves global logging state alone, and it takes the
-  redaction as a function, so it depends on no scope machinery.
+  holds `protect_scope_logging`. A process-wide lock serializes installation,
+  removal, and registration of handlers. Overlapping invocations share the
+  hooks for the lifetime of their scopes. Record emission reads a snapshot of
+  the active scopes without acquiring the lock.
 - `lading.runtime.credentials` —
   `credential_file_tokens(cargo_home, *, redact)` reads `registry.token` and
   `registries.<name>.token` from Cargo's `credentials.toml` and legacy

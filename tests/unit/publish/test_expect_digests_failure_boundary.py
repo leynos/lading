@@ -9,10 +9,13 @@ archive outcomes decided so far.
 import collections.abc as cabc
 import dataclasses as dc
 import logging
+import typing as typ
 
 import pytest
 
+from lading.commands import publish_archive_check
 from lading.commands.publish_errors import (
+    ArchiveUnavailableError,
     PublishedArchiveConflictError,
     PublishError,
     UploadedArchiveMismatchError,
@@ -97,6 +100,34 @@ def test_archive_publish_errors_log_the_abort_and_the_outcomes(
         )
         for message in messages
     ), "the live pipeline names the crate it aborted on"
-    report = next(m for m in messages if m.startswith("Archive checks against"))
+    summaries = [
+        record
+        for record in caplog.records
+        if record.getMessage().startswith("Archive checks against")
+    ]
+    assert len(summaries) == 1, "the command emits the archive summary once"
+    assert summaries[0].exc_info is None, "the caller reports the exception"
+    report = summaries[0].getMessage()
     assert "- alpha 0.1.0: verified" in report, "earlier outcomes are reported"
     assert f"- beta 0.1.0: {failure.outcome}" in report, "the failing crate is reported"
+
+
+def test_unavailable_snapshot_is_reported_before_cargo_runs(
+    digest_rig: PublishRig,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The command records an unavailable archive when inspection fails."""
+
+    def unavailable(*_args: object) -> typ.NoReturn:
+        """Make the injected archive stamp fail before Cargo can run."""
+        msg = "cannot inspect staged archive"
+        raise ArchiveUnavailableError(msg)
+
+    caplog.set_level(logging.ERROR)
+    monkeypatch.setattr(publish_archive_check, "archive_stamp", unavailable)
+    with pytest.raises(ArchiveUnavailableError, match="cannot inspect staged archive"):
+        digest_rig.run(monkeypatch, live=True, expect_digests=digest_rig.digests_file())
+
+    assert not digest_rig.cargo.crates_run("package"), "inspection precedes Cargo"
+    assert "- alpha 0.1.0: unavailable" in caplog.text, "record the failed inspection"

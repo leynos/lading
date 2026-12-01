@@ -1343,7 +1343,8 @@ lading. It also refuses when a publishable crate's `publish` key lists
 registries without `crates-io`. A configuration file that exists but cannot be
 read is an error, not a guess. As defence in depth, lading also passes
 `--registry crates-io` to both `cargo package` and `cargo publish`, so nothing
-it failed to see can send the upload elsewhere.
+it failed to see can send the upload elsewhere. Checked publishing requires
+Cargo 1.90 or later for `cargo package --registry`.
 
 Workspace discovery runs `cargo metadata --locked` for the same reason as the
 `--locked` flags above. After pre-flight, Lading discovers the workspace again
@@ -1422,8 +1423,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: digests
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.14'
       # Installed before the token exists, so nothing it installs sees it.
-      - run: python -m pip install lading
+      - run: python -m pip install 'lading>=0.4.0b2,<0.5'
       # Exchanges the OIDC token for a short-lived crates.io token. The crate
       # must have a Trusted Publishing configuration for this workflow.
       - uses: rust-lang/crates-io-auth-action@v1
@@ -1434,7 +1438,9 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 ```
 
-The `publish` job is the only one that holds a credential. Lading checks the
+Run the example once a Lading 0.4 release that provides `--expect-digests` is
+available on PyPI. The install range starts at 0.4.0b2 to exclude the earlier
+beta. Only the `publish` job holds a credential. Lading checks the
 `cargo package` archive against what the `package` job recorded before
 publishing it (in a dry run, the archive `cargo publish --dry-run` packages as
 well), and skips a version whose identical archive is already on crates.io. It

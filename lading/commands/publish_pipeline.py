@@ -18,10 +18,14 @@ from lading.commands.publish_archive_check import (
     UPLOADED,
     PublishedDecision,
 )
+from lading.commands.publish_archive_outcomes import ArchiveOutcome
+from lading.commands.publish_errors import (
+    ArchiveUnavailableError,
+    PublishPreflightError,
+)
 from lading.commands.publish_errors import (
     PublishError as PublishError,
 )
-from lading.commands.publish_errors import PublishPreflightError
 from lading.commands.publish_execution import (
     _CargoInvocation,
     _run_timed_cargo,
@@ -53,9 +57,11 @@ from lading.commands.publish_staging_tree import resolve_staged_crate_root
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
+    from lading.commands.publish_archive_check import ArchivePhase, ArchiveVerifier
     from lading.commands.publish_execution import _TimedCargoResult
     from lading.commands.publish_plan import PublishPlan
     from lading.commands.publish_staging_types import PublishPreparation
+    from lading.commands.publish_target_dir import ArchiveSnapshot
     from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
@@ -135,6 +141,22 @@ def _run_recorded_cargo(
     return result
 
 
+def _snapshot_before_cargo(
+    verifier: ArchiveVerifier,
+    crate: WorkspaceCrate,
+    crate_root: Path,
+    phase: ArchivePhase,
+) -> ArchiveSnapshot:
+    """Inspect the candidate paths and record an abort before Cargo runs."""
+    try:
+        return verifier.snapshot_archive(crate, crate_root, phase)
+    except ArchiveUnavailableError:
+        verifier.recorder.record(
+            crate, ArchiveOutcome.UNAVAILABLE, "archive path could not be inspected"
+        )
+        raise
+
+
 def _package_crate(
     crate: WorkspaceCrate,
     state: _PublicationPipelineState,
@@ -157,7 +179,7 @@ def _package_crate(
     previous = (
         None
         if verifier is None
-        else verifier.snapshot_archive(crate, crate_root, PACKAGED)
+        else _snapshot_before_cargo(verifier, crate, crate_root, PACKAGED)
     )
     LOGGER.info("Running cargo package for crate %s (%s)", label, position)
     result = _run_recorded_cargo(
@@ -227,7 +249,7 @@ def _publish_crate(
     previous = (
         None
         if verifier is None
-        else verifier.snapshot_archive(crate, crate_root, phase)
+        else _snapshot_before_cargo(verifier, crate, crate_root, phase)
     )
     LOGGER.info(
         "Running cargo publish%s for crate %s (%s)",
