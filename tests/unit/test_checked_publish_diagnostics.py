@@ -11,11 +11,9 @@ from lading import cli_entrypoint
 from lading.commands.cargo_output_adapter import CargoSubprocessResult
 from lading.commands.lockfile import validate_lockfile_freshness
 from lading.commands.publish_digest_config import CargoEnvironment
-from lading.commands.publish_errors import ArchiveUnavailableError
 from lading.commands.publish_failure_message import format_cargo_failure_detail
 from lading.commands.publish_preflight import _build_cargo_error_message
 from lading.commands.publish_sccache_stats import SccacheQueryError
-from lading.commands.publish_target_dir import CargoTargetLocator
 from lading.utils.redaction import REDACTED
 from lading.utils.secret_scope import SecretScope, use_secrets
 from lading.workspace.metadata import CargoMetadataInvocationError
@@ -94,24 +92,6 @@ def test_formatting_preserves_whitespace_until_the_display_value_is_replaced(
     assert _DISPLAY_MARKER.strip() not in rendered, (
         "formatting the diagnostic must not reveal the replaced value"
     )
-
-
-def test_target_locator_redacts_before_shortening(
-    tmp_path: Path,
-) -> None:
-    """A diagnostic whose complete value includes whitespace is masked first."""
-
-    def metadata(*_args: object, **_kwargs: object) -> tuple[int, str, str]:
-        """Return the component's synthetic diagnostic."""
-        return 1, "", _DISPLAY_MARKER
-
-    with (
-        use_secrets((_DISPLAY_MARKER,)) as scope,
-        pytest.raises(ArchiveUnavailableError) as raised,
-    ):
-        CargoTargetLocator(metadata, scope.redact).load_and_cache(tmp_path)
-
-    assert REDACTED in str(raised.value), "the target lookup should show the marker"
 
 
 def test_environment_repr_omits_values_set_aside_for_redaction() -> None:

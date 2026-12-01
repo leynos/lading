@@ -1,6 +1,5 @@
 """Prepare, stage and dispatch the ``lading publish`` workflow."""
 
-import contextlib
 import dataclasses as dc
 import logging
 import os
@@ -36,16 +35,15 @@ from lading.commands.publish_planning import (
     PublicationPlanning,
     load_publication_configuration,
 )
+from lading.commands.publish_target_dir import private_output
 from lading.utils.log_redaction import protect_process_logging
 from lading.utils.path import normalize_workspace_root
-from lading.utils.secret_scope import use_secrets
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from lading import config as config_module
     from lading.commands.publish_archive_check import ArchiveVerifier
-    from lading.commands.publish_digest_config import CargoEnvironment
     from lading.commands.publish_metrics import PublishMetrics
     from lading.runtime import CommandRunner
     from lading.runtime.redacting_runner import CargoCredentialHomes
@@ -65,6 +63,7 @@ def _execution_options(
     run: _PublicationRun,
     verifier: ArchiveVerifier | None,
     measurements: PublishMetrics,
+    archive_output: Path | None,
 ) -> publish_pipeline._PublishExecutionOptions:
     """Translate the public options into the pipeline's execution flags."""
     options = run.options
@@ -77,6 +76,7 @@ def _execution_options(
         environ=os.environ,
         locked=options.expect_digests is not None,
         verifier=verifier,
+        archive_output=archive_output,
         redact=run.redact,
         measurements=measurements,
     )
@@ -169,7 +169,6 @@ def _plan_and_check_digests(
         planning.plan,
         publish_digest_run.DigestCheckContext(
             run.root,
-            run.runner,
             run.redact,
             environment=options.cargo_environment,
             fetch=options.published_digest_fetcher,
@@ -233,6 +232,11 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
         publish_staging.staged_workspace(
             plan, options=run.options, stage_exclude=configuration.publish.stage_exclude
         ) as staged,
+        private_output(
+            staged.staging_root.parent,
+            checked=verifier is not None,
+            cleanup=run.options.cleanup,
+        ) as output,
     ):
         _apply_strip_patch_strategy(
             staged.staging_root, plan, configuration.publish.strip_patches
@@ -244,7 +248,7 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
         request = publish_pipeline._DispatchRequest(
             plan,
             staged.preparation,
-            _execution_options(run, verifier, measurements),
+            _execution_options(run, verifier, measurements, output),
             run.runner,
             prepared.ledger,
         )
@@ -284,26 +288,6 @@ def _finalize_publication(
         error=error,
         redact=run.redact,
     ).emit()
-
-
-def _publication_scope(
-    digest_path: Path | None,
-    environment: CargoEnvironment | None,
-    *,
-    parent: SecretScope | None,
-) -> contextlib.AbstractContextManager[SecretScope | None]:
-    """Hide the caller's registry tokens from shown messages for a digest run.
-
-    Returns
-    -------
-    AbstractContextManager[SecretScope | None]
-        :func:`~lading.utils.secret_scope.use_secrets` for the known secrets,
-        yielding the scope the run's runners extend, or a no-op yielding
-        ``None`` when digests are not expected.
-    """
-    if digest_path is None or environment is None:
-        return contextlib.nullcontext()
-    return use_secrets(environment.secrets, parent=parent)
 
 
 def run(
@@ -357,7 +341,7 @@ def run(
     # Opened before anything is logged or validated: the start log, the option
     # checks and every error leaving this function are inside the scope.
     with (
-        _publication_scope(
+        publish_digest_run.publication_scope(
             effective_options.expect_digests,
             effective_options.cargo_environment,
             parent=effective_options.scope,

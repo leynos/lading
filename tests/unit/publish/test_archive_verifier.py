@@ -24,7 +24,7 @@ from lading.commands.publish_errors import (
     ArchiveUnavailableError,
 )
 from lading.commands.publish_registry import PublishedArchiveUnavailableError
-from lading.commands.publish_target_dir import CargoOutputDirectories, archive_stamp
+from lading.commands.publish_target_dir import archive_stamp
 from lading.utils import metrics
 from tests.helpers.publish_digests import (
     PLAIN_ARCHIVE,
@@ -35,23 +35,20 @@ from tests.helpers.publish_digests import (
 from .conftest import make_crate
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
     from pathlib import Path
 
-    from lading.runtime import CommandRunner
 
-
-def _verifier(runner: CommandRunner) -> ArchiveVerifier:
+def _verifier() -> ArchiveVerifier:
     """Return a verifier expecting ``PLAIN_ARCHIVE`` for crate ``alpha``."""
     expected = ExpectedDigests("d", {"alpha-0.1.0.crate": digest(PLAIN_ARCHIVE)})
-    return create_verifier(expected, runner, _not_published)
+    return create_verifier(expected, _not_published)
 
 
 def test_missing_archive_is_reported_with_its_path(tmp_path: Path) -> None:
     """``cargo package`` that wrote nothing cannot be treated as a match."""
     crate = make_crate(tmp_path, "alpha")
-    verifier = _verifier(FakeCargo())
-    previous = verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
+    verifier = _verifier()
+    previous = verifier.snapshot_archive(crate, tmp_path / "target", PACKAGED)
 
     with pytest.raises(ArchiveUnavailableError) as excinfo:
         verifier.check_archive(crate, PACKAGED, previous=previous)
@@ -65,13 +62,13 @@ def test_missing_archive_is_reported_with_its_path(tmp_path: Path) -> None:
 def test_failed_snapshot_does_not_record_an_outcome(tmp_path: Path) -> None:
     """Inspecting candidate paths leaves the command's outcome ledger alone."""
     crate = make_crate(tmp_path, "alpha")
-    verifier = _verifier(FakeCargo())
-    verifier.locate_target = mock.Mock(
+    verifier = _verifier()
+    verifier.stamp_archive = mock.Mock(
         side_effect=ArchiveUnavailableError("cannot locate Cargo output")
     )
 
     with pytest.raises(ArchiveUnavailableError, match="cannot locate Cargo output"):
-        verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
+        verifier.snapshot_archive(crate, tmp_path / "target", PACKAGED)
 
     assert not verifier.recorder.outcomes, "the caller owns outcome recording"
 
@@ -80,8 +77,8 @@ def test_outcomes_are_kept_in_decision_order(tmp_path: Path) -> None:
     """The summary lists crates in the order their outcomes were decided."""
     first = make_crate(tmp_path, "alpha")
     cargo = FakeCargo(packaged={"alpha": PLAIN_ARCHIVE})
-    verifier = _verifier(cargo)
-    previous = verifier.snapshot_archive(first, first.root_path, PACKAGED)
+    verifier = _verifier()
+    previous = verifier.snapshot_archive(first, tmp_path / "target", PACKAGED)
     cargo(("cargo", "package"), cwd=first.root_path)
     second = make_crate(tmp_path, "beta")
 
@@ -101,8 +98,8 @@ def test_mismatch_leaves_a_mismatch_outcome(tmp_path: Path) -> None:
     """A refused archive is recorded as a mismatch before the error escapes."""
     crate = make_crate(tmp_path, "alpha")
     cargo = FakeCargo(packaged={"alpha": b"different"})
-    verifier = _verifier(cargo)
-    previous = verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
+    verifier = _verifier()
+    previous = verifier.snapshot_archive(crate, tmp_path / "target", PACKAGED)
     cargo(("cargo", "package"), cwd=crate.root_path)
 
     with pytest.raises(ArchiveMismatchError):
@@ -111,34 +108,6 @@ def test_mismatch_leaves_a_mismatch_outcome(tmp_path: Path) -> None:
     assert verifier.recorder.outcomes[0].outcome is ArchiveOutcome.MISMATCH, (
         "a refused archive must be recorded as a mismatch"
     )
-
-
-def test_target_lookup_reads_cargo_metadata_without_echoing_it(
-    tmp_path: Path,
-) -> None:
-    """The metadata JSON is captured for the target directory, never relayed."""
-    crate = make_crate(tmp_path, "alpha")
-    cargo = FakeCargo(packaged={"alpha": PLAIN_ARCHIVE})
-    echoes: list[tuple[tuple[str, ...], bool]] = []
-
-    def runner(
-        command: cabc.Sequence[str],
-        *,
-        cwd: Path | None = None,
-        env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
-    ) -> tuple[int, str, str]:
-        """Record whether each command would be echoed, then run the fake."""
-        echoes.append((tuple(command), echo_stdout))
-        return cargo(command, cwd=cwd, env=env, echo_stdout=echo_stdout)
-
-    verifier = _verifier(runner)
-    previous = verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
-    cargo(("cargo", "package"), cwd=crate.root_path)
-    verifier.check_archive(crate, PACKAGED, previous=previous)
-
-    metadata = [echo for command, echo in echoes if command[1] == "metadata"]
-    assert metadata == [False], "cargo metadata output must not be echoed"
 
 
 class _RecordingObserver:
@@ -163,7 +132,6 @@ def _injected(
     expected = ExpectedDigests("d", {"alpha-0.1.0.crate": digest(PLAIN_ARCHIVE)})
     verifier = ArchiveVerifier(
         expected,
-        lambda root: CargoOutputDirectories(root / "target", root / "target"),
         lambda name, version: published,
         ArchiveRecorder(observer),
         sha256_file,
@@ -216,21 +184,21 @@ def test_settling_an_unpublished_version_decides_nothing(tmp_path: Path) -> None
     assert not observer.seen, "nothing may be announced"
 
 
-def test_verifier_compares_archives_through_an_injected_locator(
+def test_verifier_compares_archives_in_the_supplied_directory(
     tmp_path: Path,
 ) -> None:
-    """The outcome logic needs no Cargo: the locator is a plain function."""
+    """Compare the archive in the output directory supplied by the caller."""
     crate = make_crate(tmp_path, "alpha")
     verifier, observer = _injected(tmp_path, None)
-    package_dir = crate.root_path / "target" / "package"
+    package_dir = tmp_path / "target" / "package"
     package_dir.mkdir(parents=True)
-    previous = verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
+    previous = verifier.snapshot_archive(crate, tmp_path / "target", PACKAGED)
     (package_dir / "alpha-0.1.0.crate").write_bytes(PLAIN_ARCHIVE)
 
     verifier.check_archive(crate, PACKAGED, previous=previous)
 
     assert [item.outcome for item in observer.seen] == [ArchiveOutcome.VERIFIED], (
-        "a matching archive found through the injected locator is verified"
+        "a matching archive found in the output directory is verified"
     )
 
 
@@ -250,7 +218,7 @@ def test_failed_lookup_is_recorded_and_counted_as_unavailable(tmp_path: Path) ->
     metrics.reset()
     crate = make_crate(tmp_path, "alpha")
     expected = ExpectedDigests("d", {"alpha-0.1.0.crate": digest(PLAIN_ARCHIVE)})
-    verifier = create_verifier(expected, FakeCargo(), _unavailable_fetch)
+    verifier = create_verifier(expected, _unavailable_fetch)
 
     with pytest.raises(PublishedArchiveUnavailableError):
         verifier.settle_published(crate)
@@ -272,7 +240,7 @@ def test_cargo_reported_version_missing_from_crates_io_is_unavailable(
     """A version Cargo says exists but crates.io does not serve is unavailable."""
     crate = make_crate(tmp_path, "alpha")
     expected = ExpectedDigests("d", {"alpha-0.1.0.crate": digest(PLAIN_ARCHIVE)})
-    verifier = create_verifier(expected, FakeCargo(), _not_published)
+    verifier = create_verifier(expected, _not_published)
 
     with pytest.raises(ArchiveUnavailableError):
         verifier.confirm_already_published(crate)

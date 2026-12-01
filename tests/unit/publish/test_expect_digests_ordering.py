@@ -1,8 +1,7 @@
 """Ordering, registry, and reporting tests for ``publish --expect-digests``.
 
-These cover where in a run each check happens: per-crate target directories,
-the registry pin on both cargo commands, the published-version check before
-packaging, validation before the pre-flight, and what a failed run reports.
+These cover the registry pin on both Cargo commands, the published-version
+check before packaging, validation before pre-flight, and failure reporting.
 """
 
 import collections.abc as cabc
@@ -38,11 +37,10 @@ if typ.TYPE_CHECKING:
 _ALREADY_EXISTS = "error: crate alpha@0.1.0 already exists on crates.io index"
 
 
-def test_each_crate_is_read_from_its_own_target_directory(
+def test_old_matching_archive_cannot_verify_a_different_crate_output(
     digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A stale matching archive in another crate's target directory is ignored."""
-    digest_rig.cargo.crate_targets = {"alpha": "t-alpha", "beta": "t-beta"}
+    """A matching archive from another Cargo command cannot verify changed bytes."""
     digest_rig.cargo.packaged["beta"] = OTHER_ARCHIVE
     digest_rig.cargo.stray_archives["alpha"] = {"beta-0.1.0.crate": PLAIN_ARCHIVE}
 

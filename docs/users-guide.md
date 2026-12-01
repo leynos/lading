@@ -1316,11 +1316,11 @@ Archive checks against /work/digests.txt:
 - wireframe_testing 0.4.0: verified (uploaded archive matches)
 ```
 
-Lading asks `cargo metadata` for the target and build directories from each
-staged crate root. The package check uses the target directory. The publish
-check uses the archive in Cargo's build directory, whose exact location depends
-on the Cargo version. Each check requires Cargo to produce fresh output, so an
-unchanged copy from an earlier command cannot satisfy it.
+Lading uses a private directory alongside the staged workspace for Cargo's
+target and build output. Both commands use it even if Cargo is configured to
+write to a shared output directory. Each check requires fresh output from its
+Cargo command. Ordinary publication continues to use the configured Cargo
+directories.
 
 Both `cargo package` and `cargo publish` receive `--locked`. A lockfile that no
 longer matches the manifests stops the run before Cargo can update it.
@@ -1360,8 +1360,9 @@ The digests describe archives built from one commit. A package built in a
 checkout and one built by lading in its staged copy normally agree, but lading
 does not promise it: if they differ, the run stops at the first crate with the
 mismatch error rather than uploading either. `--keep-staging` retains lading's
-staged workspace for comparison. Use the target directory for the package
-archive and the build directory for the publish archive.
+staged workspace for comparison. The private `.lading-cargo-*` directory
+contains the package archive under `package` and the publish archive under
+`package/tmp-crate` on current Cargo.
 
 With `--expect-digests`, lading always hides the exact values of
 `CARGO_REGISTRY_TOKEN` and `CARGO_REGISTRIES_<NAME>_TOKEN` from everything it

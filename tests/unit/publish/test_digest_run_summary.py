@@ -7,7 +7,7 @@ from lading.commands.publish_archive_outcomes import ArchiveRecorder, LoggingObs
 from lading.commands.publish_digest_files import sha256_file
 from lading.commands.publish_digest_report import archive_summary
 from lading.commands.publish_digests import ExpectedDigests
-from lading.commands.publish_target_dir import CargoOutputDirectories, archive_stamp
+from lading.commands.publish_target_dir import archive_stamp
 
 from .conftest import make_crate
 
@@ -19,7 +19,6 @@ def test_summary_names_the_digest_source_then_each_outcome(tmp_path: Path) -> No
     """Presentation lives in the summary code, not in the verifier."""
     verifier = ArchiveVerifier(
         ExpectedDigests("digests.txt", {}),
-        lambda root: CargoOutputDirectories(root, root),
         lambda name, version: None,
         ArchiveRecorder(LoggingObserver()),
         sha256_file,

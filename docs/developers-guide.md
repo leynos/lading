@@ -2254,7 +2254,7 @@ deliberately narrow and everything it needs is injected:
 
 - `publish_archive_check.ArchiveVerifier` computes and compares digests and
   records outcomes. `publish_digest_run` selects the registry adapter and
-  `create_verifier` binds it with the target locator and outcome observer.
+  `create_verifier` binds it with the archive reader and outcome observer.
   Before packaging, `settle_published` calls the injected registry adapter,
   compares the result and records the outcome. Packaging precedes publishing
   for each crate in both pipeline modes. Its explicit decision tells the
@@ -2267,14 +2267,14 @@ deliberately narrow and everything it needs is injected:
   pipeline calls `mark_unverified` when a failed Cargo step is downgraded to a
   warning and `confirm_already_published` compares a version Cargo reports as
   taken.
-- `publish_target_dir.CargoTargetLocator.load_and_cache` caches the directory
-  query for each crate root and formats failures with the supplied redaction
-  function. Archive hashing and file-stamp inspection are injected into the
-  verifier. Packaging exposes a copy in `target_directory/package`. Modern
-  Cargo publishes the file in `build_directory/package/tmp-crate`, and earlier
-  Cargo used `build_directory/package`. When metadata omits `build_directory`,
-  use the reported target directory. The publish check accepts exactly one new
-  or changed candidate.
+- `publish_target_dir.private_output` creates a run-owned directory beside the
+  staged workspace. The pipeline passes it to both Cargo commands as
+  `--target-dir` and `--config build.build-dir=…`. This keeps a concurrent
+  Cargo command's output in a shared directory out of the verification.
+  Packaging exposes a copy under `package`. Modern Cargo publishes the file
+  under `package/tmp-crate`, and earlier Cargo used `package`. The publish
+  check accepts exactly one new or changed candidate. Archive hashing and
+  file-stamp inspection are injected into the verifier.
 - `publish_archive_policy` returns decisions from the local and published
   digests, the phase and any earlier unverified outcome. The verifier records
   the decision and raises any error carried by it.
@@ -2437,32 +2437,35 @@ signature:
 | `skip_preflight`                   | `--skip-preflight` / `--no-skip-preflight` | `None`  | `LADING_SKIP_PREFLIGHT`     |
 | `sccache_stats`                    | `--sccache-stats`                          | `False` | `LADING_SCCACHE_STATS`      |
 | `sccache_stats_json`               | `--sccache-stats-json`                     | `None`  | `LADING_SCCACHE_STATS_JSON` |
+| `keep_staging`                     | `--keep-staging`                           | `False` | `LADING_KEEP_STAGING`       |
+| `summary_json`                     | `--summary-json`                           | `None`  | `LADING_SUMMARY_JSON`       |
+| `expect_digests`                   | `--expect-digests`                         | `None`  | —                           |
 
-`_publish_options(flags, command_runner)` translates the bundle into
-`PublishOptions`: the tri-state `forbid_dirty` is resolved against `live` by
-`_resolve_allow_dirty`, the tri-state `allow_unpublished_workspace_deps` is
-resolved against `live` by `_resolve_allow_unpublished_workspace_deps`, and the
-two sccache fields are forwarded unresolved because a report path implying the
-measurement is the publish command's decision (`create_session`).
-`_resolve_allow_dirty` returns `not forbid_dirty` for an explicit value and
-`not live` when the flag is omitted, so live publication forbids a dirty tree
-while a dry run allows one. The `Annotated` aliases `SccacheStatsFlag` and
-`SccacheStatsJsonOption`, and the `SCCACHE_STATS_*` parameters and
-environment-variable names, stay exported from `cli_options` for integrations
-that import CLI annotations, as do `SkipPreflightFlag`,
-`SKIP_PREFLIGHT_PARAMETER`, and `SKIP_PREFLIGHT_ENV_VAR`.
+`cli_publish_options.publish_options(flags, command_runner, checked, environ)`
+translates the bundle into `PublishOptions`: the tri-state `forbid_dirty` is
+resolved against `live` by `_resolve_allow_dirty`, the tri-state
+`allow_unpublished_workspace_deps` is resolved against `live` by
+`_resolve_allow_unpublished_workspace_deps`, and the two sccache fields are
+forwarded unresolved because a report path implying the measurement is the
+publish command's decision (`create_session`). `_resolve_allow_dirty` returns
+`not forbid_dirty` for an explicit value and `not live` when the flag is
+omitted, so live publication forbids a dirty tree while a dry run allows one.
+The `Annotated` aliases `SccacheStatsFlag` and `SccacheStatsJsonOption`, and the
+`SCCACHE_STATS_*` parameters and environment-variable names, stay exported from
+`cli_options` for integrations that import CLI annotations, as do
+`SkipPreflightFlag`, `SKIP_PREFLIGHT_PARAMETER`, and `SKIP_PREFLIGHT_ENV_VAR`.
 
-`skip_preflight` is the one field `_publish_options` labels rather than
-forwards: `_skip_preflight_override` turns the resolved tri-state into a
-`SkipPreflightDecision` carrying a `SkipPreflightSource`. The source comes from
-the dispatch tokens that `_recorded_command_tokens` publishes for the duration
-of `app(tokens)`, because Cyclopts reports the value it resolved but not the
-input it came from, and a command-line flag beats `env_var`. When the app is
-driven in-process the tokens are absent: `_environment_boolean` credits the
-variable only when it spells the value Cyclopts resolved, and anything else is
-labelled `SkipPreflightSource.IN_PROCESS` rather than attributed to a command
-line that was never parsed. Resolving an _absent_ flag against
-`[preflight] skip` stays in the command layer.
+The CLI records the provenance of `skip_preflight`: `_skip_preflight_override`
+turns the resolved tri-state into a `SkipPreflightDecision` carrying a
+`SkipPreflightSource`. The source comes from the dispatch tokens that
+`_recorded_command_tokens` publishes for the duration of `app(tokens)`, because
+Cyclopts reports the value it resolved but not the input it came from, and a
+command-line flag beats `env_var`. When the app is driven in-process the tokens
+are absent: `_environment_boolean` credits the variable only when it spells the
+value Cyclopts resolved, and anything else is labelled
+`SkipPreflightSource.IN_PROCESS` rather than attributed to a command line that
+was never parsed. Resolving an _absent_ flag against `[preflight] skip` stays
+in the command layer.
 
 ### `_PublishExecutionOptions`
 

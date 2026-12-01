@@ -54,7 +54,7 @@ from lading.commands.publish_errors import (
     PublishedArchiveUnavailableError,
 )
 from lading.commands.publish_target_dir import (
-    CargoTargetLocator,
+    archive_paths,
     archive_stamp,
     select_fresh_archive,
 )
@@ -64,9 +64,7 @@ if typ.TYPE_CHECKING:
     from lading.commands.publish_target_dir import (
         ArchiveSnapshot,
         ArchiveStamp,
-        CargoOutputDirectories,
     )
-    from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
 
@@ -80,8 +78,6 @@ class ArchiveVerifier:
     ----------
     expected : ExpectedDigests
         The validated digests, covering exactly the planned crates.
-    locate_target : Callable[[Path], CargoOutputDirectories]
-        Returns Cargo's target and build directories for a crate root.
     fetch : PublishedDigestFetcher
         Reports the digest of an already-published archive.
     recorder : ArchiveRecorder
@@ -93,39 +89,25 @@ class ArchiveVerifier:
     """
 
     expected: ExpectedDigests
-    locate_target: cabc.Callable[[Path], CargoOutputDirectories]
     fetch: PublishedDigestFetcher
     recorder: ArchiveRecorder
     hash_archive: cabc.Callable[[Path], str]
     stamp_archive: cabc.Callable[[Path], ArchiveStamp | None]
 
-    def _archive_paths(
-        self, crate: WorkspaceCrate, crate_root: Path, phase: ArchivePhase
-    ) -> tuple[Path, ...]:
-        """Locate Cargo's candidate archive paths for the given subcommand."""
-        directories = self.locate_target(crate_root)
-        return directories.archive_paths(
-            crate_archive_filename(crate), publishing=phase is not PACKAGED
-        )
-
     def snapshot_archive(
-        self, crate: WorkspaceCrate, crate_root: Path, phase: ArchivePhase
+        self, crate: WorkspaceCrate, output: Path, phase: ArchivePhase
     ) -> ArchiveSnapshot:
-        """Remember Cargo's possible output files before running the command.
-
-        The production locator runs ``cargo metadata`` on a cache miss
-        and caches usable directory paths. A failure propagates as
-        ``ArchiveUnavailableError``. The caller owns outcome recording.
+        """Remember possible output files before running the Cargo command.
 
         Returns
         -------
         ArchiveSnapshot
             Candidate paths and previous file identities and change times.
         """
-        return tuple(
-            (path, self.stamp_archive(path))
-            for path in self._archive_paths(crate, crate_root, phase)
+        paths = archive_paths(
+            output, crate_archive_filename(crate), publishing=phase is not PACKAGED
         )
+        return tuple((path, self.stamp_archive(path)) for path in paths)
 
     def _digest_archive(self, previous: ArchiveSnapshot) -> str:
         """Hash the archive the preceding command produced."""
@@ -253,34 +235,11 @@ class ArchiveVerifier:
 
 
 def create_verifier(
-    expected: ExpectedDigests,
-    runner: CommandRunner,
-    fetch: PublishedDigestFetcher,
-    *,
-    redact: cabc.Callable[[str], str] = str,
+    expected: ExpectedDigests, fetch: PublishedDigestFetcher
 ) -> ArchiveVerifier:
-    """Build the production verifier: Cargo-located archives, logged outcomes.
-
-    Parameters
-    ----------
-    expected : ExpectedDigests
-        The validated digests.
-    runner : CommandRunner
-        Runs ``cargo metadata`` to locate archives.
-    fetch : PublishedDigestFetcher
-        The caller-selected adapter for looking up published archives.
-    redact : Callable[[str], str]
-        Redact cargo metadata diagnostics before rendering.
-
-    Returns
-    -------
-    ArchiveVerifier
-        A verifier wired to a :class:`CargoTargetLocator` and a
-        :class:`LoggingObserver`.
-    """
+    """Bind the registry adapter, archive reader and outcome observer."""
     return ArchiveVerifier(
         expected,
-        CargoTargetLocator(runner, redact).load_and_cache,
         fetch,
         ArchiveRecorder(LoggingObserver()),
         sha256_file,

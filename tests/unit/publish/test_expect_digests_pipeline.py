@@ -48,24 +48,39 @@ def test_matching_archives_are_published_with_locked_cargo(
         assert f"- {name} 0.1.0: verified" in summary, f"{name} must be verified"
 
 
-def test_archive_is_found_in_the_workspace_target_directory(
+def test_checked_runs_own_distinct_cargo_output_directories(
     digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The archive is read from where Cargo reports its target, not ``target/``."""
-    digest_rig.cargo.target_name = "elsewhere"
+    """Cargo commands use a fresh directory even with shared configured output."""
+    digest_rig.cargo.target_name = "shared-target"
+    digest_rig.cargo.build_name = "shared-build"
+    expected = digest_rig.digests_file()
 
-    digest_rig.run(
-        monkeypatch, live=True, expect_digests=digest_rig.digests_file(), cleanup=False
-    )
+    outputs = []
+    for index in range(2):
+        digest_rig.cargo.calls.clear()
+        digest_rig.run(
+            monkeypatch,
+            live=True,
+            expect_digests=expected,
+            cleanup=False,
+            build_directory=digest_rig.build_directory / str(index),
+        )
+        commands = [
+            *digest_rig.cargo.subcommands("package"),
+            *digest_rig.cargo.subcommands("publish"),
+        ]
+        targets = {command[command.index("--target-dir") + 1] for command in commands}
+        assert len(targets) == 1, "one run must use one output directory"
+        outputs.append(Path(targets.pop()))
+        assert (
+            outputs[-1] / "package" / "tmp-crate" / "alpha-0.1.0.crate"
+        ).is_file(), "Cargo must publish from the private output"
+        assert not (outputs[-1].parent / "workspace" / "shared-build").exists(), (
+            "the configured build directory must be unused"
+        )
 
-    staged = digest_rig.build_directory / "workspace"
-    assert (staged / "elsewhere" / "package" / "alpha-0.1.0.crate").is_file(), (
-        "the archive must be where cargo reported its target directory"
-    )
-    assert not (staged / "target").exists(), "nothing may assume target/"
-    assert len(digest_rig.cargo.subcommands("metadata")) == len(LIVE_ORDER), (
-        "Cargo is asked once per run"
-    )
+    assert outputs[0] != outputs[1], "successive runs must never share output"
 
 
 def test_relative_digest_file_resolves_against_the_workspace_root(

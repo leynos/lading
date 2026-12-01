@@ -9,14 +9,10 @@ import pytest
 from lading import cli
 from lading.commands import publish as publish_command
 from lading.commands import publish_diagnostics, publish_sccache
-from lading.commands.publish_archive_check import PACKAGED, create_verifier
-from lading.commands.publish_digests import ExpectedDigests
-from lading.commands.publish_errors import ArchiveUnavailableError
 from lading.utils.log_redaction import protect_process_logging
 from lading.utils.redaction import REDACTED
 from lading.utils.secret_scope import use_secrets
 from lading.workspace import WorkspaceModelError
-from tests.unit.publish.conftest import make_crate
 from tests.unit.publish.sccache_doubles import WRAPPER, ScriptedRunner, payload
 
 if typ.TYPE_CHECKING:
@@ -24,31 +20,6 @@ if typ.TYPE_CHECKING:
 
 _LEAK = "sink-credential-77aa88bb99cc"
 _LOGGER = logging.getLogger("lading.test.sink")
-
-
-def test_archive_lookup_error_hides_the_secret_even_across_the_truncation(
-    tmp_path: Path,
-) -> None:
-    """``cargo metadata`` output in the error is redacted before it is cut."""
-    crate = make_crate(tmp_path, "alpha")
-    noisy = "x" * 190 + _LEAK
-
-    def runner(*_args: object, **_kwargs: object) -> tuple[int, str, str]:
-        """Fail like a ``cargo metadata`` that echoes the secret."""
-        return 101, "", noisy
-
-    with use_secrets((_LEAK,)) as scope:
-        verifier = create_verifier(
-            ExpectedDigests("d", {"alpha-0.1.0.crate": "0" * 64}),
-            runner,
-            lambda name, version: None,
-            redact=scope.redact,
-        )
-        with pytest.raises(ArchiveUnavailableError) as excinfo:
-            verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
-
-    assert _LEAK[:8] not in str(excinfo.value), "no fragment of the secret may remain"
-    assert REDACTED[:6] in str(excinfo.value), "the redaction must show"
 
 
 def test_compiletest_diagnostics_hide_paths_and_file_tails(tmp_path: Path) -> None:

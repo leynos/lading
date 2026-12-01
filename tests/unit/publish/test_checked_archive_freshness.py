@@ -64,7 +64,7 @@ def test_each_phase_requires_a_new_archive(
 
 
 @pytest.mark.parametrize("use_scratch", [True, False], ids=["current", "historical"])
-def test_publish_reads_the_archive_in_cargos_separate_build_directory(
+def test_publish_reads_the_archive_in_the_expected_cargo_layout(
     digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch, *, use_scratch: bool
 ) -> None:
     """Review both observed Cargo layouts independently of the package copy."""
@@ -76,5 +76,5 @@ def test_publish_reads_the_archive_in_cargos_separate_build_directory(
     )
 
     assert "alpha 0.1.0: verified (dry-run publish archive matches)" in result, (
-        "the dry-run must check the bytes in the reported build directory"
+        "the dry-run must check the bytes in the private output directory"
     )

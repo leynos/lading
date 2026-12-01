@@ -1,139 +1,72 @@
-"""Find where Cargo writes a crate's packaged archive.
-
-Cargo metadata reports the target directory for the output of ``cargo package``
-and the build directory for the file ``cargo publish`` sends to the registry.
-``CargoTargetLocator`` resolves both per crate root to account for per-member
-Cargo configuration and independent build and target directories.
-
-Examples
---------
->>> locator = CargoTargetLocator(
-...     lambda command, **_: (0, '{"target_directory": "/t"}', "")
-... )
->>> str(locator.load_and_cache(Path("/ws/alpha")).target)
-'/t'
-"""
+"""Isolate and identify the archives created by checked Cargo commands."""
 
 import collections.abc as cabc
-import dataclasses as dc
+import contextlib
 import json
-import typing as typ
+import logging
+import tempfile
 from pathlib import Path
 
 from lading.commands.publish_errors import ArchiveUnavailableError
-from lading.utils.process import selected_command_output
+from lading.commands.publish_staging_cleanup import (
+    remove_staged_tree_or_report,
+    track_staging_root,
+)
 
-if typ.TYPE_CHECKING:
-    from lading.runtime import CommandRunner
-
-_METADATA_COMMAND = ("cargo", "metadata", "--format-version", "1", "--no-deps")
-
-
-@dc.dataclass(frozen=True, slots=True)
-class CargoOutputDirectories:
-    """Cargo's artifact and intermediate build directories for one crate."""
-
-    target: Path
-    build: Path
-
-    def archive_paths(self, filename: str, *, publishing: bool) -> tuple[Path, ...]:
-        """Return candidate archive paths for the Cargo subcommand.
-
-        Returns
-        -------
-        tuple[Path, ...]
-            The packaged artifact path or the modern and historical publication
-            paths. Publication checks use file changes to identify the output.
-        """
-        if not publishing:
-            return (self.target / "package" / filename,)
-        package = self.build / "package"
-        return package / "tmp-crate" / filename, package / filename
+LOGGER = logging.getLogger(__name__)
 
 
-@dc.dataclass(slots=True)
-class CargoTargetLocator:
-    """Resolve and remember Cargo's target and build directories per crate.
+@contextlib.contextmanager
+def private_output(
+    parent: Path, *, checked: bool, cleanup: bool
+) -> cabc.Generator[Path | None]:
+    """Provide a run-owned output directory alongside the staged workspace.
 
-    Parameters
-    ----------
-    runner : CommandRunner
-        Runs ``cargo metadata`` in the crate root.
-    redact : Callable[[str], str]
-        Transform raw output before formatting a lookup failure.
+    Cargo can include intermediate files under the package source tree even
+    with a target override, so keep the output outside the workspace copy.
+
+    Yields
+    ------
+    Path | None
+        The private output directory for a checked run.
+
+    Raises
+    ------
+    ArchiveUnavailableError
+        If the directory cannot be created.
     """
-
-    runner: CommandRunner
-    redact: cabc.Callable[[str], str] = str
-    _cache: dict[Path, CargoOutputDirectories] = dc.field(
-        default_factory=dict, init=False
-    )
-
-    def load_and_cache(self, crate_root: Path) -> CargoOutputDirectories:
-        """Run Cargo metadata on a cache miss and cache its usable paths.
-
-        Failed subprocess calls or invalid metadata leave the cache unchanged.
-
-        Returns
-        -------
-        CargoOutputDirectories
-            The target and build directories Cargo uses.
-
-        Raises
-        ------
-        ArchiveUnavailableError
-            If Cargo does not supply usable output directories.
-        """
-        if crate_root not in self._cache:
-            result = _query_cargo_directories(self.runner, crate_root)
-            if isinstance(result, _CargoDirectoryFailure):
-                raise ArchiveUnavailableError(
-                    _directory_failure_message(result, self.redact)
-                ) from result.cause
-            self._cache[crate_root] = result
-        return self._cache[crate_root]
-
-
-@dc.dataclass(frozen=True, slots=True)
-class _CargoDirectoryFailure:
-    """Raw information to display safely when directory lookup fails."""
-
-    exit_code: int
-    detail: str = dc.field(repr=False)
-    cause: Exception | None = dc.field(default=None, repr=False)
-
-
-def _directory_failure_message(
-    failure: _CargoDirectoryFailure, redact: cabc.Callable[[str], str]
-) -> str:
-    """Describe the failure after redacting and shortening the text."""
-    detail = redact(failure.detail).strip()[:200]
-    return (
-        "Cannot find the Cargo target directory and build directory for the "
-        f"archive (cargo metadata exited {failure.exit_code}): {detail}"
-    )
-
-
-def _query_cargo_directories(
-    runner: CommandRunner, crate_root: Path
-) -> CargoOutputDirectories | _CargoDirectoryFailure:
-    """Read the output directories or return why Cargo's answer was unusable."""
-    exit_code, stdout, stderr = runner(
-        _METADATA_COMMAND, cwd=crate_root, env=None, echo_stdout=False
-    )
-    if exit_code != 0:
-        return _CargoDirectoryFailure(
-            exit_code, selected_command_output(stdout, stderr)
-        )
+    if not checked:
+        yield None
+        return
     try:
-        metadata = json.loads(stdout)
-        target = Path(metadata["target_directory"])
-        build = metadata.get("build_directory")
-        return CargoOutputDirectories(target, target if build is None else Path(build))
-    except (ValueError, KeyError, TypeError) as exc:
-        return _CargoDirectoryFailure(
-            exit_code, selected_command_output(stdout, stderr), exc
-        )
+        output = Path(tempfile.mkdtemp(prefix=".lading-cargo-", dir=parent))
+    except OSError as exc:
+        message = f"Cannot create private Cargo output in {parent}: {exc}"
+        raise ArchiveUnavailableError(message) from exc
+    if cleanup:
+        track_staging_root(output)
+    else:
+        LOGGER.info("Keeping checked Cargo output at %s", output)
+    try:
+        yield output
+    finally:
+        if cleanup:
+            remove_staged_tree_or_report(output)
+
+
+def output_flags(directory: Path) -> tuple[str, ...]:
+    """Set Cargo's target and build directories for checked runs."""
+    build_dir = json.dumps(str(directory), ensure_ascii=False)
+    return ("--target-dir", str(directory), "--config", f"build.build-dir={build_dir}")
+
+
+def archive_paths(
+    directory: Path, filename: str, *, publishing: bool
+) -> tuple[Path, ...]:
+    """Return the package archive or the two supported publish layouts."""
+    package = directory / "package"
+    final = package / filename
+    return (package / "tmp-crate" / filename, final) if publishing else (final,)
 
 
 #: Identity and change times used to reject an archive left by an earlier command.

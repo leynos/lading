@@ -1,6 +1,7 @@
 """Load digest expectations and assemble the checked publication verifier."""
 
 import collections.abc as cabc
+import contextlib
 import dataclasses as dc
 import functools
 import pathlib
@@ -14,11 +15,12 @@ from lading.commands import (
 )
 from lading.commands.publish_archive_check import ArchiveVerifier, create_verifier
 from lading.commands.publish_registry_telemetry import FetchTelemetry
+from lading.utils.secret_scope import use_secrets
 
 if typ.TYPE_CHECKING:
     from lading.commands.publish_digest_config import CargoEnvironment
     from lading.commands.publish_plan import PublishPlan
-    from lading.runtime import CommandRunner
+    from lading.utils.secret_scope import SecretScope
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -26,7 +28,6 @@ class DigestCheckContext:
     """Workspace and command dependencies for digest verification."""
 
     workspace_root: pathlib.Path
-    runner: CommandRunner
     redact: cabc.Callable[[str], str]
     environment: CargoEnvironment | None
     fetch: publish_registry.PublishedDigestFetcher | None
@@ -58,7 +59,7 @@ def digest_checks(
         fetch = functools.partial(
             publish_registry.fetch_crates_io_digest, observe=FetchTelemetry
         )
-    return create_verifier(expected, context.runner, fetch, redact=context.redact)
+    return create_verifier(expected, fetch)
 
 
 def recheck_plan(
@@ -70,3 +71,23 @@ def recheck_plan(
     publish_digest_registry.require_checkout_registries(plan, environment)
     publish_digests.validate_against_plan(expected, plan)
     publish_digests.require_crates_io_crates(plan)
+
+
+def publication_scope(
+    digest_path: pathlib.Path | None,
+    environment: CargoEnvironment | None,
+    *,
+    parent: SecretScope | None,
+) -> contextlib.AbstractContextManager[SecretScope | None]:
+    """Hide the caller's registry tokens from shown messages for a digest run.
+
+    Returns
+    -------
+    AbstractContextManager[SecretScope | None]
+        :func:`~lading.utils.secret_scope.use_secrets` for the known secrets,
+        yielding the scope the run's runners extend, or a no-op yielding
+        ``None`` when digests are not expected.
+    """
+    if digest_path is None or environment is None:
+        return contextlib.nullcontext()
+    return use_secrets(environment.secrets, parent=parent)

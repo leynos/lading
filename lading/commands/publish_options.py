@@ -154,6 +154,7 @@ class PublishExecutionOptions:
     environ: cabc.Mapping[str, str] | None = dc.field(default=None, repr=False)
     locked: bool = False
     verifier: publish_archive_check.ArchiveVerifier | None = None
+    archive_output: Path | None = None
     redact: cabc.Callable[[str], str] = str
     measurements: publish_metrics.PublishMetrics | None = None
 

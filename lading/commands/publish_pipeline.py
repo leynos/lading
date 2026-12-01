@@ -45,6 +45,7 @@ from lading.commands.publish_result import (
 )
 from lading.commands.publish_sccache import create_session
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
+from lading.commands.publish_target_dir import output_flags
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -74,6 +75,7 @@ def _package_publishable_crates(
 
 def _cargo_flags(options: _PublishExecutionOptions) -> tuple[str, ...]:
     """Return the flags ``cargo package`` and ``cargo publish`` share."""
+    output = options.archive_output
     return (
         *(("--allow-dirty",) if options.allow_dirty else ()),
         # With digests, a digest only means something against a fixed lockfile
@@ -81,6 +83,7 @@ def _cargo_flags(options: _PublishExecutionOptions) -> tuple[str, ...]:
         # configuration (`[registry] default`) from sending the upload, or the
         # dependency resolution, anywhere lading cannot compare against.
         *(("--locked", "--registry", "crates-io") if options.locked else ()),
+        *(output_flags(output) if output is not None else ()),
     )
 
 
@@ -105,15 +108,18 @@ def _run_recorded_cargo(
 
 
 def _snapshot_before_cargo(
-    verifier: publish_archive_check.ArchiveVerifier | None,
+    options: _PublishExecutionOptions,
     crate: WorkspaceCrate,
-    crate_root: Path,
     phase: publish_archive_check.ArchivePhase,
 ) -> tuple[publish_archive_check.ArchiveVerifier, ArchiveSnapshot] | None:
     """Capture the archive check and record an abort before Cargo runs."""
+    verifier, output = options.verifier, options.archive_output
     if verifier is not None:
+        if output is None:
+            message = "Checked publication needs a private Cargo output directory"
+            raise ArchiveUnavailableError(message)
         try:
-            return verifier, verifier.snapshot_archive(crate, crate_root, phase)
+            return verifier, verifier.snapshot_archive(crate, output, phase)
         except ArchiveUnavailableError:
             verifier.recorder.record(
                 crate, ArchiveOutcome.UNAVAILABLE, "archive path could not be inspected"
@@ -142,9 +148,7 @@ def _package_crate(
     crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
     position = state.position(crate)
     label = crate_label(crate)
-    captured = _snapshot_before_cargo(
-        verifier, crate, crate_root, publish_archive_check.PACKAGED
-    )
+    captured = _snapshot_before_cargo(options, crate, publish_archive_check.PACKAGED)
     LOGGER.info("Running cargo package for crate %s (%s)", label, position)
     result = _run_recorded_cargo(
         publish_execution._CargoInvocation(
@@ -214,13 +218,12 @@ def _publish_crate(
     crate_root = resolve_staged_crate_root(
         crate, state.plan, state.preparation.staging_root
     )
-    verifier = options.verifier
     phase = (
         publish_archive_check.UPLOADED
         if options.live
         else publish_archive_check.DRY_RUN_PUBLISH
     )
-    captured = _snapshot_before_cargo(verifier, crate, crate_root, phase)
+    captured = _snapshot_before_cargo(options, crate, phase)
     LOGGER.info(
         "Running cargo publish%s for crate %s (%s)",
         "" if options.live else " --dry-run",
