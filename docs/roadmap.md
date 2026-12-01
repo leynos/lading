@@ -337,11 +337,15 @@ results, real-time relay, domain errors, and cmd-mox isolation.
 The [beta adoption assessment](cuprum-v0-2-0-beta1-adoption-assessment.md)
 defines the compatibility requirements and acceptance gates. 5.1.4 has since
 selected and validated the published beta on both dependency paths and migrated
-the release uploader, so the release artefact is certified and a release path
-runs on the beta. The pin has since moved to `0.2.0b2`. The production
-migration below remains open: the catalogue, the pathlib conversion, the
-source-level assessment, and the uploader are complete, and every other
-execution migration task is not.
+the release uploader, so the selected artefact runs on a release path and both
+of its distribution wheels were smoke-tested against `0.2.0b1`. The pin has
+since moved to `0.2.0b2`, which the recorded wheel smoke does not cover; the
+5.1.5 policy measurements do cover `0.2.0b2`, but they are probes, not a wheel
+smoke. That evidence is bounded: it does not certify the production command
+migration, cross-platform behaviour, or a final cuprum 0.2.0 release, none of
+which has been performed. The production migration below remains open: the
+catalogue, the pathlib conversion, the source-level assessment, and the
+uploader are complete, and every other execution migration task is not.
 
 Scope includes the production runner and every caller, real cmd-mox
 passthrough, six test files importing `subprocess`, two plumbum test helpers,
@@ -375,7 +379,8 @@ production execution. See the assessment §§1-3 and §7.
     in `scripts/upload_release_wheels.py`; each path carries its own lockfile.
   - The pin has since moved to `cuprum==0.2.0b2` on both paths, which resolved
     the 0.2.0-beta1 environment-replacement and broken-pipe blockers natively;
-    `tests/unit/test_cuprum_policies.py` pins both opt-ins.
+    `tests/unit/test_cuprum_policies.py` pins the environment mode and
+    `tests/unit/test_cuprum_echo_policies.py` the broken-pipe policy.
   - Moved the uploader's cuprum boundary into `scripts/release_gh.py`, which
     uses `scoped(catalogue=…)`, `sh.make(program, catalogue=…)`, and
     `run_sync(output=RunOutputOptions(capture=True))`, replacing the removed
@@ -387,7 +392,7 @@ production execution. See the assessment §§1-3 and §7.
     [ADR-006](adrs/adr-0006-align-cuprum-selection-across-dependency-paths.md).
   - Consequence: no final lading 0.x release until the pin moves to cuprum
     0.2.0 final (D8, and #286 for the release process).
-- [ ] 5.1.5. Record the adapter compatibility policy in the design document.
+- [x] 5.1.5. Record the adapter compatibility policy in the design document.
   - Preserve the existing `CommandRunner` tuple and exception contracts;
     separate catalogue rejection from actual spawn `OSError`.
   - Specify environment inheritance versus exact replacement, validated
@@ -395,11 +400,25 @@ production execution. See the assessment §§1-3 and §7.
     exposing a bypassing raw buffer.
   - beta2 changes two inputs to this decision: exact replacement is
     `EnvMode.REPLACE`, which replaces the beta1 plan's `os.execve` bootstrap,
-    and broken-pipe relay is `BrokenPipePolicy.BEST_EFFORT`, so neither needs
-    a compatibility shim. §7.5 of the design document records both.
-  - Success: the decision is recorded in `docs/lading-design.md` §7 and an
-    ADR where substantive; no global `os.environ` mutation or retained
-    subprocess backend is needed to implement it.
+    so no environment shim is needed. For relay, `BrokenPipePolicy.BEST_EFFORT`
+    is a *secondary guard*, not a replacement for the text facade that 5.2.2
+    requires: the facade absorbs `BrokenPipeError`, keeps the encoding
+    fallback and emits the existing relay events, and `BEST_EFFORT` only
+    ensures a failure escaping the facade cannot abort the run. §7.5 and §7.6.4
+    of the design document record both.
+  - Success met: the policy is recorded in
+    [design §7.6](lading-design.md#76-adapter-compatibility-policy-step-515)
+    as requirements R1 to R5, and the decision itself, with the rejected
+    overlay, global-mutation, and exec-shim alternatives, is
+    [ADR-015](adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md).
+    No global `os.environ` mutation and no retained subprocess backend are
+    required. Evidence: measurement of `0.2.0b2` is recorded in
+    [assessment §9](cuprum-v0-2-0-beta1-adoption-assessment.md#9-addendum-adapter-policy-measurements-against-020b2);
+    maintainer guidance is in the
+    [developers' guide](developers-guide.md#the-cuprum-adapter-contract).
+  - This is a policy record only. The adapter, the executable-path
+    registration, and the relay facade are 5.2; nothing here is certified as
+    implemented or as cross-platform behaviour.
 
 ### 5.2. Route production and passthrough through one adapter
 
@@ -423,12 +442,14 @@ and §7.
   - Requires 5.2.1.
   - Capture both streams, keep metadata stdout silent and stderr live, and
     select `max_echo_line_bytes=None` for current unbounded relay parity.
-  - Select `BrokenPipePolicy.BEST_EFFORT` for the relay contract instead of
-    building a broken-pipe-suppressing sink facade, and reuse the text path's
-    UTF-8 replacement decoding for narrow encodings; the binary fallback has
-    no production consumer, because cuprum bypasses any sink exposing a
-    `.buffer` to write raw bytes. Remove redundant pipe-draining threads once
-    cuprum owns draining.
+  - Echo through a text-only facade over `write_to_relay_sink` that absorbs
+    `BrokenPipeError`, keeps the sticky binary fallback for narrow encodings,
+    and emits the ADR-007 events; it must expose no `.buffer`, because cuprum
+    bypasses any sink that has one. Select
+    `BrokenPipePolicy.BEST_EFFORT` as the secondary guard that should stay
+    unfired while the facade absorbs the error. §7.6.4 of the design document
+    is the contract. Remove redundant pipe-draining threads once cuprum owns
+    draining.
   - Success: output arrives before exit, including partial lines; capture
     survives rejected sinks and lines over 64 KiB without truncation.
 - [ ] 5.2.3. Route every production caller through the cuprum adapter.

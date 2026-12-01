@@ -21,7 +21,9 @@ looking for project guidance, then follow the link that matches the task.
   tasks.
 - [Cuprum beta assessment](cuprum-v0-2-0-beta1-adoption-assessment.md) -
   phase 5 compatibility, migration workarounds, remaining upstream features,
-  and the beta2 follow-up that retires the environment and broken-pipe shims.
+  and the beta2 follow-up: it retires the environment shim, and records a
+  broken-pipe policy whose text facade is still to be built in 5.2, with
+  `BEST_EFFORT` as that future facade's guard.
 
 ## Migration guides
 
@@ -56,6 +58,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 - [Show documentation rewrite diffs for `lading bump`
   dry runs][execplan-bump-documentation-diff] - delivered plan for the opt-in
   `--diff` flag that closes issue #373.
+
+- [Record adapter compatibility policy](execplans/5-1-5-record-adapter-compatibility-policy.md)
+  - completed plan for roadmap 5.1.5, recording the cuprum beta2 adapter
+  policy; the 5.2 implementation remains out of scope.
 
 ## Decision records
 
@@ -94,6 +100,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 - [ADR-014: Show documentation rewrite diffs during bump dry
   runs][adr-014] - accepted design for the opt-in `--diff` flag, exact
   documentation previews, deterministic rendering, and the deferred JSON format.
+- [ADR-015: Preserve the command runner contract in the cuprum
+  adapter][adr-015] - accepted policy for the tuple and failure boundary, exact
+  environment replacement, exact-executable authorization, and text-first relay
+  behind `CommandRunner`.
 
 ## Reference documents
 
@@ -133,5 +143,6 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-013]: adrs/adr-0013-check-live-publish-registry-credentials.md
 [adr-014]: adrs/adr-0014-show-documentation-rewrite-diffs.md
 [execplan-bump-documentation-diff]: execplans/issue-373-bump-show-what-dry-run-would-change-in-documentation-not-just-which-files.md
+[adr-015]: adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md
