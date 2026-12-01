@@ -33,6 +33,7 @@ if typ.TYPE_CHECKING:
     from lading.utils.secret_scope import SecretScope
 
 _STANDARD_ATTRIBUTES = frozenset(logging.makeLogRecord({}).__dict__)
+_STANDARD_METADATA = _STANDARD_ATTRIBUTES - {"msg", "exc_text", "stack_info"}
 
 
 def redact_record(record: logging.LogRecord, redact: Redact) -> None:
@@ -53,6 +54,15 @@ def redact_record(record: logging.LogRecord, redact: Redact) -> None:
         record.exc_text = redact(record.exc_text)
     if record.stack_info:
         record.stack_info = redact(record.stack_info)
+    _redact_metadata(record, redact)
+
+
+def _redact_metadata(record: logging.LogRecord, redact: Redact) -> None:
+    """Mask standard text fields without changing numeric logging metadata."""
+    for name in _STANDARD_METADATA:
+        value = getattr(record, name, None)
+        if isinstance(value, str):
+            setattr(record, name, redact(value))
 
 
 def redact_extras(record: logging.LogRecord, redact: Redact) -> None:
@@ -100,6 +110,7 @@ class RedactingFilter(logging.Filter):
             Always ``True``; the record is rewritten, never dropped.
         """
         redact_record(record, self._redact)
+        redact_extras(record, self._redact)
         return True
 
 

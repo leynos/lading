@@ -51,7 +51,8 @@ class PublishOptions:
     configuration : LadingConfig | None
         Optional loaded configuration used instead of loading it from disk.
     workspace : WorkspaceGraph | None
-        Optional discovered workspace graph used instead of rediscovery.
+        Optional graph used for the initial plan. Checked publication always
+        performs fresh locked discovery after pre-flight.
     command_runner : CommandRunner | None
         Optional command runner, primarily for dependency injection and tests.
     allow_unpublished_workspace_deps : bool

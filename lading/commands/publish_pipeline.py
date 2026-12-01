@@ -105,19 +105,21 @@ def _run_recorded_cargo(
 
 
 def _snapshot_before_cargo(
-    verifier: publish_archive_check.ArchiveVerifier,
+    verifier: publish_archive_check.ArchiveVerifier | None,
     crate: WorkspaceCrate,
     crate_root: Path,
     phase: publish_archive_check.ArchivePhase,
-) -> ArchiveSnapshot:
-    """Inspect the candidate paths and record an abort before Cargo runs."""
-    try:
-        return verifier.snapshot_archive(crate, crate_root, phase)
-    except ArchiveUnavailableError:
-        verifier.recorder.record(
-            crate, ArchiveOutcome.UNAVAILABLE, "archive path could not be inspected"
-        )
-        raise
+) -> tuple[publish_archive_check.ArchiveVerifier, ArchiveSnapshot] | None:
+    """Capture the archive check and record an abort before Cargo runs."""
+    if verifier is not None:
+        try:
+            return verifier, verifier.snapshot_archive(crate, crate_root, phase)
+        except ArchiveUnavailableError:
+            verifier.recorder.record(
+                crate, ArchiveOutcome.UNAVAILABLE, "archive path could not be inspected"
+            )
+            raise
+    return None
 
 
 def _package_crate(
@@ -140,12 +142,8 @@ def _package_crate(
     crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
     position = state.position(crate)
     label = crate_label(crate)
-    previous = (
-        None
-        if verifier is None
-        else _snapshot_before_cargo(
-            verifier, crate, crate_root, publish_archive_check.PACKAGED
-        )
+    captured = _snapshot_before_cargo(
+        verifier, crate, crate_root, publish_archive_check.PACKAGED
     )
     LOGGER.info("Running cargo package for crate %s (%s)", label, position)
     result = _run_recorded_cargo(
@@ -162,9 +160,10 @@ def _package_crate(
             position,
             result.elapsed_seconds,
         )
-        if verifier is not None:
+        if captured is not None:
+            verifier, previous = captured
             verifier.check_archive(
-                crate, crate_root, publish_archive_check.PACKAGED, previous=previous
+                crate, publish_archive_check.PACKAGED, previous=previous
             )
         return _PhaseCompletion(PhaseResult.SUCCEEDED)
     return handle_package_failure(
@@ -195,8 +194,7 @@ def _publish_planned_crate(
 ) -> None:
     """Execute and record one crate's publish phase."""
     _begin_phase(state, crate, "publish")
-    completion = _publish_crate(crate, state, runner=runner, decision=decision)
-    _record_phase(state, crate, "publish", completion)
+    _publish_crate(crate, state, runner=runner, decision=decision)
 
 
 def _publish_crate(
@@ -208,7 +206,9 @@ def _publish_crate(
 ) -> _PhaseCompletion:
     """Publish one crate unless its package phase found a matching upload."""
     if decision is PhaseResult.ALREADY_PUBLISHED:
-        return _PhaseCompletion(PhaseResult.ALREADY_PUBLISHED)
+        skipped = _PhaseCompletion(PhaseResult.ALREADY_PUBLISHED)
+        _record_phase(state, crate, "publish", skipped)
+        return skipped
     options = state.options
     publish_args = (*_cargo_flags(options), *(() if options.live else ("--dry-run",)))
     crate_root = resolve_staged_crate_root(
@@ -220,11 +220,7 @@ def _publish_crate(
         if options.live
         else publish_archive_check.DRY_RUN_PUBLISH
     )
-    previous = (
-        None
-        if verifier is None
-        else _snapshot_before_cargo(verifier, crate, crate_root, phase)
-    )
+    captured = _snapshot_before_cargo(verifier, crate, crate_root, phase)
     LOGGER.info(
         "Running cargo publish%s for crate %s (%s)",
         "" if options.live else " --dry-run",
@@ -241,8 +237,10 @@ def _publish_crate(
     completion = _handle_publish_result(
         crate, result, state=state, crate_root=crate_root
     )
-    if verifier is not None and completion.result is PhaseResult.SUCCEEDED:
-        verifier.check_archive(crate, crate_root, phase, previous=previous)
+    _record_phase(state, crate, "publish", completion)
+    if captured is not None and completion.result is PhaseResult.SUCCEEDED:
+        verifier, previous = captured
+        verifier.check_archive(crate, phase, previous=previous)
     return completion
 
 

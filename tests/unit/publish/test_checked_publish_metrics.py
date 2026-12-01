@@ -69,7 +69,7 @@ def test_later_cargo_home_protects_earlier_publish_metrics(
                 assert status == 0, "the command with its own Cargo home must run"
         return digest_rig.cargo(command, cwd=cwd, env=env, echo_stdout=echo_stdout)
 
-    digest_rig.run(
+    summary = digest_rig.run(
         monkeypatch,
         command_runner=cargo,
         scope=scope,
@@ -78,6 +78,7 @@ def test_later_cargo_home_protects_earlier_publish_metrics(
     )
 
     assert scope.redact("alpha") == REDACTED, "the later command discovered the value"
+    assert "alpha" not in summary, "mask the command's rendered summary as well"
     assert (
         metrics.duration_stats(
             CARGO_DURATION_METRIC, subcommand="package", crate=REDACTED

@@ -15,6 +15,7 @@ from lading.commands.publish_credentials import (
     CredentialCheckOutcome,
     CredentialSourceKind,
 )
+from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import (
     PublishCredentialsError,
     PublishPreflightError,
@@ -27,6 +28,7 @@ from .credential_test_helpers import crate_with_registries
 if typ.TYPE_CHECKING:
     from lading.config import LadingConfig
     from lading.workspace import WorkspaceGraph
+    from tests.helpers.publish_digests import PublishRig
 
 
 @pytest.fixture(autouse=True)
@@ -369,4 +371,39 @@ def test_live_run_rediscovers_the_workspace_after_preflight(
     )
     assert gate_workspace is not fresh_workspace, (
         "the probe needs two distinct graph objects to tell them apart"
+    )
+
+
+def test_checked_live_gate_reuses_the_initial_graph(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A checked live run discovers once before pre-flight and once afterwards."""
+    graph = digest_rig.workspace()
+    discovered: list[Path] = []
+
+    def load_graph(
+        root: Path, *, locked: bool, redact: cabc.Callable[[str], str]
+    ) -> WorkspaceGraph:
+        """Record each locked discovery without dispatching real Cargo."""
+        assert locked, "a checked plan always discovers from a locked workspace"
+        assert redact("example") == "example", "preserve ordinary metadata text"
+        discovered.append(root)
+        return graph
+
+    monkeypatch.setattr(workspace_module, "load_workspace", load_graph)
+    monkeypatch.setenv("CARGO_REGISTRY_TOKEN", "fixture-registry-credential")
+    publish.run(
+        digest_rig.root,
+        make_config(),
+        options=publish.PublishOptions(
+            live=True,
+            build_directory=digest_rig.build_directory,
+            command_runner=digest_rig.cargo,
+            published_digest_fetcher=digest_rig.registry,
+            expect_digests=digest_rig.digests_file(),
+            cargo_environment=CargoEnvironment(None, digest_rig.build_directory),
+        ),
+    )
+    assert discovered == [digest_rig.root, digest_rig.root], (
+        "initial digest validation and the credential gate share one graph"
     )

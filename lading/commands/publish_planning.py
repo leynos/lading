@@ -6,6 +6,7 @@ import typing as typ
 from functools import partial
 from pathlib import Path
 
+from lading import config as config_module
 from lading import workspace as workspace_module
 from lading.commands import publish_plan
 from lading.workspace import metadata as metadata_module
@@ -13,11 +14,10 @@ from lading.workspace import metadata as metadata_module
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-    from lading import config as config_module
     from lading.runtime import CommandRunner
 
 
-@dc.dataclass(frozen=True, slots=True)
+@dc.dataclass(slots=True)
 class PublicationPlanning:
     """What it takes to plan publication, so it can be done at either point."""
 
@@ -30,10 +30,17 @@ class PublicationPlanning:
     # output passes through the same redaction as every other command.
     runner: CommandRunner | None = None
     redact: cabc.Callable[[str], str] = str
+    _discovered: workspace_module.WorkspaceGraph | None = dc.field(
+        default=None, init=False, repr=False
+    )
 
-    def workspace_graph(self) -> workspace_module.WorkspaceGraph:
-        """Use the supplied graph or discover it through the checked runner."""
-        return self._discover() if self.workspace is None else self.workspace
+    def load_and_cache_workspace(self) -> workspace_module.WorkspaceGraph:
+        """Use the supplied graph or discover and cache one for this planning phase."""
+        if self.workspace is not None:
+            return self.workspace
+        if self._discovered is None:
+            self._discovered = self._discover()
+        return self._discovered
 
     def _discover(self) -> workspace_module.WorkspaceGraph:
         """Discover from the root without changing the checked lockfile."""
@@ -56,7 +63,19 @@ class PublicationPlanning:
     def plan(self) -> publish_plan.PublishPlan:
         """Plan publication for the workspace (discovering it when needed)."""
         return publish_plan.plan_publication(
-            self.workspace_graph(),
+            self.load_and_cache_workspace(),
             self.configuration,
             workspace_root=self.workspace_root,
         )
+
+
+def load_publication_configuration(
+    configuration: config_module.LadingConfig | None, workspace_root: Path
+) -> config_module.LadingConfig:
+    """Return the active configuration, loading it from disk when required."""
+    if configuration is None:
+        try:
+            configuration = config_module.current_configuration()
+        except config_module.ConfigurationNotLoadedError:
+            configuration = config_module.load_configuration(workspace_root)
+    return configuration

@@ -45,7 +45,7 @@ from lading.commands.cargo_output_adapter import CargoSubprocessResult
 from lading.commands.lockfile_repository import CargoLockfileInspectionRepository
 from lading.commands.publish_diagnostics import _append_compiletest_diagnostics
 from lading.commands.publish_errors import PublishPreflightError
-from lading.commands.publish_execution import invoke
+from lading.commands.publish_execution import command_runner as select_command_runner
 from lading.commands.publish_lockfile_preflight import _validate_lockfile_freshness
 from lading.commands.publish_preflight_arguments import (
     _apply_compiletest_externs,
@@ -303,7 +303,7 @@ def _run_checks(
     failing ``git status`` is excluded from these metrics.
     """
     started_at = request.clock()
-    command_runner = invoke if request.runner is None else request.runner
+    command_runner = select_command_runner(scope, None, request.runner)
     preflight_config = request.configuration.preflight
     base_env = _build_preflight_environment(preflight_config.env_overrides)
     context = _PreflightCommandContext(command_runner, base_env, scope)

@@ -45,7 +45,7 @@ def test_archive_lookup_error_hides_the_secret_even_across_the_truncation(
             redact=scope.redact,
         )
         with pytest.raises(ArchiveUnavailableError) as excinfo:
-            verifier.check_archive(crate, crate.root_path, PACKAGED)
+            verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
 
     assert _LEAK[:8] not in str(excinfo.value), "no fragment of the secret may remain"
     assert REDACTED[:6] in str(excinfo.value), "the redaction must show"
@@ -103,11 +103,26 @@ def test_log_sink_filter_hides_a_message_built_without_redaction(
     """The handler filter works alone: nothing upstream redacted this message."""
     caplog.set_level(logging.INFO)
     record = logging.LogRecord(
-        _LOGGER.name, logging.INFO, __file__, 0, "built before %s", (_LEAK,), None
+        f"synthetic.{_LEAK}",
+        logging.INFO,
+        f"/example/{_LEAK}/module.py",
+        42,
+        "built before %s",
+        (_LEAK,),
+        None,
     )
+    vars(record)["note"] = [_LEAK]
 
     with use_secrets((_LEAK,)) as scope, protect_process_logging(scope):
         caplog.handler.handle(record)
+        assert record.name == f"synthetic.{REDACTED}", "redact the original logger name"
+        assert record.pathname == f"/example/{REDACTED}/module.py", (
+            "redact the original path"
+        )
+        assert record.lineno == 42, "preserve numeric source metadata"
+        assert vars(record)["note"] == [REDACTED], (
+            "redact extras on a manually constructed record"
+        )
         _LOGGER.info("formatted early %s", f"value={_LEAK}")
         built_early = f"f-string {_LEAK}"
         _LOGGER.error(built_early)

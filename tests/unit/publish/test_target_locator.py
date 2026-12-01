@@ -10,7 +10,7 @@ from lading.commands.publish_errors import ArchiveUnavailableError
 from lading.commands.publish_target_dir import (
     CargoOutputDirectories,
     CargoTargetLocator,
-    fresh_archive_path,
+    select_fresh_archive,
 )
 from lading.utils.secret_scope import use_secrets
 
@@ -48,9 +48,9 @@ def test_each_crate_root_is_asked_once_and_remembered() -> None:
     cargo = _Cargo()
     locator = CargoTargetLocator(cargo)
 
-    first = locator.resolve(Path("/ws/alpha"))
-    again = locator.resolve(Path("/ws/alpha"))
-    other = locator.resolve(Path("/ws/beta"))
+    first = locator.load_and_cache(Path("/ws/alpha"))
+    again = locator.load_and_cache(Path("/ws/alpha"))
+    other = locator.load_and_cache(Path("/ws/beta"))
 
     assert (
         first
@@ -71,7 +71,7 @@ def test_unusable_cargo_metadata_is_reported(stdout: str) -> None:
     locator = CargoTargetLocator(_Cargo(stdout))
 
     with pytest.raises(ArchiveUnavailableError, match="target directory"):
-        locator.resolve(Path("/ws/alpha"))
+        locator.load_and_cache(Path("/ws/alpha"))
 
 
 def test_multiple_fresh_publish_candidates_are_ambiguous(tmp_path: Path) -> None:
@@ -86,7 +86,7 @@ def test_multiple_fresh_publish_candidates_are_ambiguous(tmp_path: Path) -> None
         path.write_bytes(b"test archive")
 
     with pytest.raises(ArchiveUnavailableError, match="multiple possible archives"):
-        fresh_archive_path(before)
+        select_fresh_archive(before)
 
 
 def test_locator_uses_the_supplied_redaction_outside_ambient_scope() -> None:
@@ -99,7 +99,7 @@ def test_locator_uses_the_supplied_redaction_outside_ambient_scope() -> None:
         use_secrets(("illustrative phrase",)),
         pytest.raises(ArchiveUnavailableError) as failed,
     ):
-        locator.resolve(Path("/ws/sample"))
+        locator.load_and_cache(Path("/ws/sample"))
 
     assert str(failed.value).endswith("illustrative phrase"), (
         "only the supplied transform should determine the adapter's message"
@@ -113,9 +113,9 @@ def test_failed_metadata_with_valid_output_cannot_supply_directories() -> None:
     locator = CargoTargetLocator(cargo)
 
     with pytest.raises(ArchiveUnavailableError, match="cargo metadata exited 101"):
-        locator.resolve(crate)
+        locator.load_and_cache(crate)
 
     cargo.exit_code = 0
-    assert locator.resolve(crate).target == Path("/targets/alpha"), (
+    assert locator.load_and_cache(crate).target == Path("/targets/alpha"), (
         "a failed answer must not be cached"
     )

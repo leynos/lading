@@ -2267,14 +2267,14 @@ deliberately narrow and everything it needs is injected:
   pipeline calls `mark_unverified` when a failed Cargo step is downgraded to a
   warning and `confirm_already_published` compares a version Cargo reports as
   taken.
-- `publish_target_dir.CargoTargetLocator.resolve` caches the directory query for
-  each crate root and formats failures with the supplied redaction function.
-  Archive hashing and file-stamp inspection are injected into the verifier.
-  Packaging exposes a copy in `target_directory/package`. Modern Cargo
-  publishes the file in `build_directory/package/tmp-crate`, and earlier Cargo
-  used `build_directory/package`. When metadata omits `build_directory`, use
-  the reported target directory. The publish check accepts exactly one new or
-  changed candidate.
+- `publish_target_dir.CargoTargetLocator.load_and_cache` caches the directory
+  query for each crate root and formats failures with the supplied redaction
+  function. Archive hashing and file-stamp inspection are injected into the
+  verifier. Packaging exposes a copy in `target_directory/package`. Modern
+  Cargo publishes the file in `build_directory/package/tmp-crate`, and earlier
+  Cargo used `build_directory/package`. When metadata omits `build_directory`,
+  use the reported target directory. The publish check accepts exactly one new
+  or changed candidate.
 - `publish_archive_policy` returns decisions from the local and published
   digests, the phase and any earlier unverified outcome. The verifier records
   the decision and raises any error carried by it.
@@ -2289,14 +2289,26 @@ deliberately narrow and everything it needs is injected:
   registry. A later command can discover a value that matches an earlier
   observation's crate label. Ordinary runs record these metrics immediately.
 
+`publish_planning.PublicationPlanning` uses a supplied graph or discovers one
+with the configured runner. Checked discovery uses `cargo metadata --locked`
+and an explicit redactor. A missing workspace root becomes
+`WorkspaceModelError`. Each planning phase caches its discovered graph, and
+`plan()` gives it to `publish_plan.plan_publication`. After pre-flight, checked
+publication starts a fresh planning phase.
+
 `publish_execution` selects runners for Cargo invocations and workspace
 discovery. `publish_digest_run` loads expectations, validates the plan before
 pre-flight and rechecks a fresh locked plan afterwards.
 `publish_digest_registry` checks the checkout and staged registry defaults.
-`publish_cargo_config_files` supplies lazy filesystem reads. The registry
-policy checks `CARGO_REGISTRY_DEFAULT`, then configuration files from the
-invocation directory through its ancestors, then Cargo home. Where a directory
-has both Cargo configuration files, the extensionless one wins.
+`publish_digest_config.CargoEnvironment` carries the caller-resolved default,
+Cargo home and known values. `effective_default_registry` selects the effective
+default and `refuse_alternate_default_at` refuses every non-empty registry
+other than crates.io. The registry adapter supplies the paths and configuration
+values for both checkout and staged workspaces. `publish_cargo_config_files`
+supplies lazy filesystem reads. The registry policy checks
+`CARGO_REGISTRY_DEFAULT`, then configuration files from the invocation
+directory through its ancestors, then Cargo home. Where a directory has both
+Cargo configuration files, the extensionless one wins.
 
 `lading.cli_environment` resolves `PublishOptions.cargo_environment` from the
 environment and Cargo credentials file. `lading.cli_redaction` protects
@@ -2727,6 +2739,10 @@ responsibilities live in dedicated modules, imported by their original homes:
   tests replace it).
 - `lading.cli_environment` resolves the Cargo environment and credentials
   supplied by the entry point for a digest-checked publish.
+- `lading.cli_publish_options.publish_options` maps `PublishFlags`, the command
+  runner, an optional `CheckedPublishContext` and supplied environment into
+  `PublishOptions`. The `cleanup` option is the inverse of `keep_staging`. It
+  forwards the labelled pre-flight override to the command's policy.
 - `lading.cli_redaction` opens protection before parsing and renders safe
   diagnostics. The entry point binds the parent scope to the parsed publish
   command through a non-CLI parameter after Cyclopts parses the flags.
@@ -2734,6 +2750,12 @@ responsibilities live in dedicated modules, imported by their original homes:
   subprocess and display sinks. Each child receives its parent from its caller.
   The child sanitizes escaping exceptions and returns learned values to the
   parent before its protection ends.
+- `lading.utils.exception_redaction.scrub_value` masks strings in structured
+  values and log extras. Its traversal tracks identities so cyclic containers
+  terminate. Objects whose display fails use the `<unrenderable>` fallback.
+  `sanitize_exception` masks exception arguments, attributes, causes and
+  contexts, and repairs cycle links if it has to replace an exception.
+  `use_secrets` applies it when an exception leaves a checked scope.
 - `lading.utils.log_redaction` owns a single temporary `LogRedaction` handle
   during checked commands. It is the installed record factory and owns the
   wrapper for record extras, the handler filter and the active scopes. A lock

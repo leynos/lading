@@ -160,8 +160,9 @@ def discovery_runner(
     """Return the runner for workspace discovery, only when digests are expected.
 
     Without digests discovery keeps its ambient runner, so behaviour is as
-    before. With them it uses the injected runner, or one that hides the
-    caller's registry tokens, so ``cargo metadata`` output cannot leak one.
+    before. For checked runs the default runner redacts its relayed output
+    and discovers credentials. A supplied override is used unchanged and
+    owns both output handling and credential discovery.
     ``scope`` is the run's open secret scope, which that runner extends with
     the tokens each command brings.
 

@@ -89,8 +89,8 @@ with one `<64 hex digits>  <name>-<version>.crate` entry per line.
   and listed in the publish summary.
 - **Registry.** Only crates.io is supported. The option is refused when
   `CARGO_REGISTRY_DEFAULT` names another registry or a publishable crate's
-  `publish` key omits `crates-io`; `WorkspaceCrate.registries` carries that
-  key. The effective default registry is found in Cargo's own order
+  `publish` key omits `crates-io`; `WorkspaceCrate.publish_registries` carries
+  that key. The effective default registry is found in Cargo's own order
   (`CARGO_REGISTRY_DEFAULT`, then `.cargo/config` or `.cargo/config.toml`, the
   extensionless file winning when both exist, from the workspace root and from
   each publishable crate's root upward, then Cargo home) and refused before
@@ -123,6 +123,11 @@ constructed outside logging's factory. Ordinary invocations leave these hooks
 alone. Overlapping checked invocations share the same protection, and the last
 scope restores hooks still owned by Lading while preserving wrappers installed
 by the host.
+
+`IMMEDIATE_PUBLISH_METRICS` is the stateless default for direct execution
+adapters. It has no queue or credential state. Checked dispatch instead owns a
+temporary queue for duration and downgrade labels, then records them through
+the final redactor before the scope closes.
 
 The publish coordinator sets the lockfile flag and supplies the verifier through
 `_PublishExecutionOptions`. Archive reporting is independent of Cargo flag

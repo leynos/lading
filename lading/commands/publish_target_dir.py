@@ -10,7 +10,7 @@ Examples
 >>> locator = CargoTargetLocator(
 ...     lambda command, **_: (0, '{"target_directory": "/t"}', "")
 ... )
->>> str(locator.resolve(Path("/ws/alpha")).target)
+>>> str(locator.load_and_cache(Path("/ws/alpha")).target)
 '/t'
 """
 
@@ -69,8 +69,10 @@ class CargoTargetLocator:
         default_factory=dict, init=False
     )
 
-    def resolve(self, crate_root: Path) -> CargoOutputDirectories:
-        """Return Cargo's output directories for one crate, asking Cargo once.
+    def load_and_cache(self, crate_root: Path) -> CargoOutputDirectories:
+        """Run Cargo metadata on a cache miss and cache its usable paths.
+
+        Failed subprocess calls or invalid metadata leave the cache unchanged.
 
         Returns
         -------
@@ -165,17 +167,17 @@ def archive_stamp(path: Path) -> ArchiveStamp | None:
 type ArchiveSnapshot = tuple[tuple[Path, ArchiveStamp | None], ...]
 
 
-def fresh_archive_path(
+def select_fresh_archive(
     previous: ArchiveSnapshot,
     *,
     stamp: cabc.Callable[[Path], ArchiveStamp | None] = archive_stamp,
-) -> Path:
+) -> tuple[Path, ArchiveStamp]:
     """Find the only candidate archive Cargo created or changed.
 
     Returns
     -------
-    Path
-        The archive to hash after the command completes.
+    tuple[Path, ArchiveStamp]
+        The selected archive and the stamp observed during selection.
 
     Raises
     ------
@@ -183,7 +185,7 @@ def fresh_archive_path(
         If none of the candidates changed, or more than one changed.
     """
     changed = [
-        path
+        (path, after)
         for path, before in previous
         if (after := stamp(path)) is not None and after != before
     ]

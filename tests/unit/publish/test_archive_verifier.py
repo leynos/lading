@@ -51,9 +51,10 @@ def test_missing_archive_is_reported_with_its_path(tmp_path: Path) -> None:
     """``cargo package`` that wrote nothing cannot be treated as a match."""
     crate = make_crate(tmp_path, "alpha")
     verifier = _verifier(FakeCargo())
+    previous = verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
 
     with pytest.raises(ArchiveUnavailableError) as excinfo:
-        verifier.check_archive(crate, crate.root_path, PACKAGED)
+        verifier.check_archive(crate, PACKAGED, previous=previous)
 
     assert "alpha-0.1.0.crate" in str(excinfo.value), "the path must be named"
     assert [decided.outcome for decided in verifier.recorder.outcomes] == [
@@ -79,12 +80,13 @@ def test_outcomes_are_kept_in_decision_order(tmp_path: Path) -> None:
     """The summary lists crates in the order their outcomes were decided."""
     first = make_crate(tmp_path, "alpha")
     cargo = FakeCargo(packaged={"alpha": PLAIN_ARCHIVE})
-    cargo(("cargo", "package"), cwd=first.root_path)
     verifier = _verifier(cargo)
+    previous = verifier.snapshot_archive(first, first.root_path, PACKAGED)
+    cargo(("cargo", "package"), cwd=first.root_path)
     second = make_crate(tmp_path, "beta")
 
     verifier.mark_unverified(second, "no archive")
-    verifier.check_archive(first, first.root_path, PACKAGED)
+    verifier.check_archive(first, PACKAGED, previous=previous)
 
     assert [outcome.crate for outcome in verifier.recorder.outcomes] == [
         "beta",
@@ -99,11 +101,12 @@ def test_mismatch_leaves_a_mismatch_outcome(tmp_path: Path) -> None:
     """A refused archive is recorded as a mismatch before the error escapes."""
     crate = make_crate(tmp_path, "alpha")
     cargo = FakeCargo(packaged={"alpha": b"different"})
-    cargo(("cargo", "package"), cwd=crate.root_path)
     verifier = _verifier(cargo)
+    previous = verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
+    cargo(("cargo", "package"), cwd=crate.root_path)
 
     with pytest.raises(ArchiveMismatchError):
-        verifier.check_archive(crate, crate.root_path, PACKAGED)
+        verifier.check_archive(crate, PACKAGED, previous=previous)
 
     assert verifier.recorder.outcomes[0].outcome is ArchiveOutcome.MISMATCH, (
         "a refused archive must be recorded as a mismatch"
@@ -116,7 +119,6 @@ def test_target_lookup_reads_cargo_metadata_without_echoing_it(
     """The metadata JSON is captured for the target directory, never relayed."""
     crate = make_crate(tmp_path, "alpha")
     cargo = FakeCargo(packaged={"alpha": PLAIN_ARCHIVE})
-    cargo(("cargo", "package"), cwd=crate.root_path)
     echoes: list[tuple[tuple[str, ...], bool]] = []
 
     def runner(
@@ -130,7 +132,10 @@ def test_target_lookup_reads_cargo_metadata_without_echoing_it(
         echoes.append((tuple(command), echo_stdout))
         return cargo(command, cwd=cwd, env=env, echo_stdout=echo_stdout)
 
-    _verifier(runner).check_archive(crate, crate.root_path, PACKAGED)
+    verifier = _verifier(runner)
+    previous = verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
+    cargo(("cargo", "package"), cwd=crate.root_path)
+    verifier.check_archive(crate, PACKAGED, previous=previous)
 
     metadata = [echo for command, echo in echoes if command[1] == "metadata"]
     assert metadata == [False], "cargo metadata output must not be echoed"
@@ -219,9 +224,10 @@ def test_verifier_compares_archives_through_an_injected_locator(
     verifier, observer = _injected(tmp_path, None)
     package_dir = crate.root_path / "target" / "package"
     package_dir.mkdir(parents=True)
+    previous = verifier.snapshot_archive(crate, crate.root_path, PACKAGED)
     (package_dir / "alpha-0.1.0.crate").write_bytes(PLAIN_ARCHIVE)
 
-    verifier.check_archive(crate, crate.root_path, PACKAGED)
+    verifier.check_archive(crate, PACKAGED, previous=previous)
 
     assert [item.outcome for item in observer.seen] == [ArchiveOutcome.VERIFIED], (
         "a matching archive found through the injected locator is verified"
@@ -290,11 +296,27 @@ def test_archive_verifier_uses_injected_stamp_and_hash(tmp_path: Path) -> None:
 
     verifier.stamp_archive = lambda _path: (1, 2, 3, 4, 5)
     verifier.hash_archive = hash_archive
-    verifier.check_archive(
-        crate, crate.root_path, PACKAGED, previous=((archive, None),)
-    )
+    verifier.check_archive(crate, PACKAGED, previous=((archive, None),))
 
     assert reads == [archive], "the verifier must hash through the supplied adapter"
     assert observer.seen[0].outcome is ArchiveOutcome.VERIFIED, (
         "report the verified result"
+    )
+
+
+def test_archive_stamp_must_stay_stable_while_hashing(tmp_path: Path) -> None:
+    """A digest is unusable if the selected archive changes during the read."""
+    crate = make_crate(tmp_path, "alpha")
+    verifier, observer = _injected(tmp_path, None)
+    archive = crate.root_path / "target" / "package" / "alpha-0.1.0.crate"
+    verifier.stamp_archive = mock.Mock(side_effect=[(1, 2, 3, 4, 5), (1, 2, 3, 4, 6)])
+    verifier.hash_archive = mock.Mock(return_value=digest(PLAIN_ARCHIVE))
+
+    with pytest.raises(
+        ArchiveUnavailableError, match="changed while it was being hashed"
+    ):
+        verifier.check_archive(crate, PACKAGED, previous=((archive, None),))
+
+    assert observer.seen[0].outcome is ArchiveOutcome.UNAVAILABLE, (
+        "a changed archive cannot be recorded as verified"
     )

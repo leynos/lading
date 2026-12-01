@@ -1098,6 +1098,11 @@ variable supplies the default:
 lading publish --summary-json target/publish-summary.json
 ```
 
+If Cargo uploads a crate and the subsequent archive comparison fails, the
+report keeps that crate's `published` outcome and marks the run `failed`. The
+archive diagnostics identify the mismatch. The registry already holds the
+uploaded version, so releasing corrected bytes requires a new version.
+
 When used with `--expect-digests`, the report masks known credential values in
 dynamic text fields. Field names, outcome labels, and counts keep their usual
 format.

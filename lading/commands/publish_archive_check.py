@@ -56,7 +56,7 @@ from lading.commands.publish_errors import (
 from lading.commands.publish_target_dir import (
     CargoTargetLocator,
     archive_stamp,
-    fresh_archive_path,
+    select_fresh_archive,
 )
 
 if typ.TYPE_CHECKING:
@@ -113,8 +113,9 @@ class ArchiveVerifier:
     ) -> ArchiveSnapshot:
         """Remember Cargo's possible output files before running the command.
 
-        An ``ArchiveUnavailableError`` from path resolution or inspection
-        propagates to the caller, which owns outcome recording.
+        The production locator runs ``cargo metadata`` on a cache miss
+        and caches usable directory paths. A failure propagates as
+        ``ArchiveUnavailableError``. The caller owns outcome recording.
 
         Returns
         -------
@@ -128,20 +129,23 @@ class ArchiveVerifier:
 
     def _digest_archive(self, previous: ArchiveSnapshot) -> str:
         """Hash the archive the preceding command produced."""
-        path = fresh_archive_path(previous, stamp=self.stamp_archive)
+        path, selected_stamp = select_fresh_archive(previous, stamp=self.stamp_archive)
         try:
-            return self.hash_archive(path)
+            digest = self.hash_archive(path)
         except OSError as exc:
             message = f"Cannot read the archive at {path}: {exc}"
             raise ArchiveUnavailableError(message) from exc
+        if self.stamp_archive(path) != selected_stamp:
+            message = f"Archive changed while it was being hashed: {path}"
+            raise ArchiveUnavailableError(message)
+        return digest
 
     def check_archive(
         self,
         crate: WorkspaceCrate,
-        crate_root: Path,
         phase: ArchivePhase,
         *,
-        previous: ArchiveSnapshot | None = None,
+        previous: ArchiveSnapshot,
     ) -> None:
         """Require the archive Cargo wrote for ``crate`` to match its digest.
 
@@ -149,7 +153,8 @@ class ArchiveVerifier:
         (:data:`PACKAGED`, checked before this crate is uploaded), the one
         ``cargo publish --dry-run`` packaged again (:data:`DRY_RUN_PUBLISH`),
         or the one ``cargo publish`` uploaded (:data:`UPLOADED`, which cannot
-        be undone so the run fails loudly).
+        be undone so the run fails loudly). ``previous`` must be the
+        snapshot taken before Cargo ran.
 
         Raises
         ------
@@ -163,15 +168,7 @@ class ArchiveVerifier:
             The crate is recorded as unavailable before the error propagates.
         """  # ruff: ignore[docstring-extraneous-exception]  # raised through _apply_decision and _digest_archive
         try:
-            candidates = (
-                previous
-                if previous is not None
-                else tuple(
-                    (path, None)
-                    for path in self._archive_paths(crate, crate_root, phase)
-                )
-            )
-            actual = self._digest_archive(candidates)
+            actual = self._digest_archive(previous)
         except ArchiveUnavailableError:
             self.recorder.record(
                 crate, ArchiveOutcome.UNAVAILABLE, "archive could not be read"
@@ -283,7 +280,7 @@ def create_verifier(
     """
     return ArchiveVerifier(
         expected,
-        CargoTargetLocator(runner, redact).resolve,
+        CargoTargetLocator(runner, redact).load_and_cache,
         fetch,
         ArchiveRecorder(LoggingObserver()),
         sha256_file,

@@ -8,7 +8,6 @@ import tempfile
 import typing as typ
 from pathlib import Path
 
-from lading import config as config_module
 from lading.commands import (
     publish_credentials,
     publish_digest_registry,
@@ -20,7 +19,9 @@ from lading.commands import (
     publish_staging,
     publish_worktree,
 )
-from lading.commands.publish_errors import PublishPreflightError
+from lading.commands.publish_errors import (
+    PublishPreflightError as PublishPreflightError,
+)
 from lading.commands.publish_manifest import _apply_strip_patch_strategy
 from lading.commands.publish_metrics import collect_publish_metrics
 from lading.commands.publish_options import PublishOptions as PublishOptions
@@ -31,7 +32,10 @@ from lading.commands.publish_plan import PublishPlan as PublishPlan
 from lading.commands.publish_plan import PublishPlanError as PublishPlanError
 from lading.commands.publish_plan import format_plan
 from lading.commands.publish_plan import plan_publication as plan_publication
-from lading.commands.publish_planning import PublicationPlanning
+from lading.commands.publish_planning import (
+    PublicationPlanning,
+    load_publication_configuration,
+)
 from lading.utils.log_redaction import protect_process_logging
 from lading.utils.path import normalize_workspace_root
 from lading.utils.secret_scope import use_secrets
@@ -39,6 +43,7 @@ from lading.utils.secret_scope import use_secrets
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from lading import config as config_module
     from lading.commands.publish_archive_check import ArchiveVerifier
     from lading.commands.publish_digest_config import CargoEnvironment
     from lading.commands.publish_metrics import PublishMetrics
@@ -54,18 +59,6 @@ _DIRTY_LIVE_PUBLISH_WARNING = (
     "working-tree check and passes --allow-dirty to cargo. Uploaded crate "
     "versions may not match any commit or tag."
 )
-
-
-def _ensure_configuration(
-    configuration: config_module.LadingConfig | None, workspace_root: Path
-) -> config_module.LadingConfig:
-    """Return the active configuration, loading it from disk when required."""
-    if configuration is not None:
-        return configuration
-    try:
-        return config_module.current_configuration()
-    except config_module.ConfigurationNotLoadedError:
-        return config_module.load_configuration(workspace_root)
 
 
 def _execution_options(
@@ -137,7 +130,7 @@ def _run_live_credential_gate(
     publish_credentials.ensure_publish_credentials(
         workspace_root=run.root,
         configuration=planning.configuration,
-        workspace=planning.workspace_graph(),
+        workspace=planning.load_and_cache_workspace(),
         options=publish_credentials.CredentialCheckOptions(
             environ=os.environ, staging_parent=parent
         ),
@@ -148,7 +141,7 @@ def _validated_configuration(run: _PublicationRun) -> config_module.LadingConfig
     """Validate options and guard the source before pre-flight can modify it."""
     options = run.options
     validate_publication_options(options, logger=LOGGER)
-    configuration = _ensure_configuration(options.configuration, run.root)
+    configuration = load_publication_configuration(options.configuration, run.root)
     if options.live and options.allow_dirty:
         LOGGER.warning(_DIRTY_LIVE_PUBLISH_WARNING)
     if not options.allow_dirty:
@@ -202,7 +195,8 @@ def _preflight_and_refresh_plan(
         ),
     )
     # Auxiliary builds can change manifests and the lockfile.
-    refreshed = planning if verifier is None else dc.replace(planning, workspace=None)
+    supplied = options.workspace if verifier is None else None
+    refreshed = dc.replace(planning, workspace=supplied)
     plan = refreshed.plan()
     if verifier is not None and options.cargo_environment is not None:
         publish_digest_run.recheck_plan(
@@ -258,7 +252,9 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
         plan_message = format_plan(
             plan, strip_patches=configuration.publish.strip_patches
         )
-    return publish_digest_report.render_summary(plan_message, staged, verifier)
+    return run.redact(
+        publish_digest_report.render_summary(plan_message, staged, verifier)
+    )
 
 
 def _finalize_publication(
@@ -276,8 +272,8 @@ def _finalize_publication(
             "Could not record publish outcome details; the publish result stands",
             exc_info=True,
         )
-    verifier = None if prepared is None else prepared.verifier
-    if verifier is not None and isinstance(error, PublishPreflightError):
+    verifier = prepared.verifier if error is not None and prepared is not None else None
+    if verifier is not None and verifier.recorder.outcomes:
         LOGGER.error("\n".join(publish_digest_report.archive_summary(verifier)))
     report_path = run.options.summary_json
     PublishOutcomeFinalizer(
@@ -340,6 +336,16 @@ def run(
     -------
     str
         Human-readable publication plan and staged-workspace summary.
+
+    Raises
+    ------
+    PublishPreflightError
+        Validation, preparation or publication failed. A package mismatch
+        stops before uploading that crate. An uploaded-archive mismatch
+        reports a failure after Cargo uploaded the version. That upload
+        cannot be undone and a corrected upload requires a new version.
+    PublishPlanError
+        The workspace or configured publish order cannot form a plan.
     """
     given = PublishOptions() if options is None else options
     # The explicit arguments win over the options' own fields.

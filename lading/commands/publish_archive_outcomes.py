@@ -76,7 +76,11 @@ class CrateOutcome:
 
 
 class ArchiveObserver(typ.Protocol):
-    """Port told of each outcome as the verifier decides it."""
+    """Report one decision through an injectable side-effect boundary.
+
+    Production uses the logging observer. Tests supply a recorder so they can
+    assert notification order without relying on logs or global metrics.
+    """
 
     def outcome_decided(self, decided: CrateOutcome) -> None:
         """Handle one decided outcome."""

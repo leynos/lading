@@ -8,8 +8,10 @@ archive outcomes decided so far.
 
 import collections.abc as cabc
 import dataclasses as dc
+import json
 import logging
 import typing as typ
+from pathlib import Path
 
 import pytest
 
@@ -91,6 +93,7 @@ def test_archive_publish_errors_log_the_abort_and_the_outcomes(
             live=True,
             expect_digests=digest_rig.digests_file(),
             published_digest_fetcher=fetcher,
+            summary_json=Path("summary.json"),
         )
 
     messages = caplog.messages
@@ -110,6 +113,11 @@ def test_archive_publish_errors_log_the_abort_and_the_outcomes(
     report = summaries[0].getMessage()
     assert "- alpha 0.1.0: verified" in report, "earlier outcomes are reported"
     assert f"- beta 0.1.0: {failure.outcome}" in report, "the failing crate is reported"
+    payload = json.loads((digest_rig.root / "summary.json").read_text(encoding="utf-8"))
+    assert payload["status"] == "failed", "archive verification fails the whole run"
+    beta = next(crate for crate in payload["crates"] if crate["crate"] == "beta")
+    cargo_outcome = "published" if failure.outcome == "mismatch" else "failed"
+    assert beta["outcome"] == cargo_outcome, "report Cargo's outcome separately"
 
 
 def test_unavailable_snapshot_is_reported_before_cargo_runs(
@@ -131,3 +139,30 @@ def test_unavailable_snapshot_is_reported_before_cargo_runs(
 
     assert not digest_rig.cargo.crates_run("package"), "inspection precedes Cargo"
     assert "- alpha 0.1.0: unavailable" in caplog.text, "record the failed inspection"
+
+
+def test_interrupt_reports_archive_results_already_recorded(
+    digest_rig: PublishRig,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Interrupting the second crate still reports the first archive outcome."""
+
+    def cargo(
+        command: cabc.Sequence[str], *, cwd: Path | None = None, **_kwargs: object
+    ) -> tuple[int, str, str]:
+        """Interrupt the second package once the first crate is verified."""
+        crate = None if cwd is None else cwd.name
+        if crate == "beta" and tuple(command[:2]) == ("cargo", "package"):
+            raise KeyboardInterrupt
+        return digest_rig.cargo(command, cwd=cwd)
+
+    caplog.set_level(logging.ERROR)
+    with pytest.raises(KeyboardInterrupt):
+        digest_rig.run(
+            monkeypatch, expect_digests=digest_rig.digests_file(), command_runner=cargo
+        )
+
+    assert "- alpha 0.1.0: verified" in caplog.text, (
+        "preserve the completed archive check"
+    )
