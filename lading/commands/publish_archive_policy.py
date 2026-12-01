@@ -1,4 +1,9 @@
-"""Pure digest comparisons and the failure policy for each Cargo phase."""
+"""Decide the outcome of local and published archive comparisons.
+
+The archive verifier supplies digests and the Cargo phase to these pure
+decisions. Each decision carries an outcome and any failure to report.
+The verifier owns hashing, registry calls and outcome recording.
+"""
 
 import dataclasses as dc
 import enum

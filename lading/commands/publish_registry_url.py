@@ -1,4 +1,9 @@
-"""Construct the fixed crates.io archive URL from a validated crate identity."""
+"""Build the crates.io archive URL for a validated crate identity.
+
+The registry adapter uses this constructor to pin lookups to the
+static crates.io archive host and reject names or versions that are
+invalid archive path components.
+"""
 
 import re
 

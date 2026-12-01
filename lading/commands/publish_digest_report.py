@@ -1,4 +1,9 @@
-"""Render checked archive outcomes and staged publication summaries."""
+"""Render checked archive outcomes in the publication summary.
+
+Show the verifier's recorded outcomes without performing checks.
+The publication coordinator joins these lines with the plan and the
+staging result after the staging context has finished cleanup.
+"""
 
 import typing as typ
 

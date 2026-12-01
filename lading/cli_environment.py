@@ -1,4 +1,9 @@
-"""Resolve Cargo registry inputs from the environment supplied by the CLI."""
+"""Read Cargo settings and credentials for the checked publish CLI.
+
+Build the CargoEnvironment from the supplied environment and candidate
+Cargo homes. Return file failures so cli_redaction can report them after
+installing the collected credentials in its secret scope.
+"""
 
 import collections.abc as cabc
 import os

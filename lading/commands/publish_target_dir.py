@@ -1,4 +1,9 @@
-"""Isolate and identify the archives created by checked Cargo commands."""
+"""Isolate and identify archives created by checked Cargo commands.
+
+Create a private output directory next to the staged workspace and
+give the pipeline its Cargo flags. The verifier uses the archive
+paths and file stamps to confirm that each command produced fresh output.
+"""
 
 import collections.abc as cabc
 import contextlib

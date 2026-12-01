@@ -1,4 +1,9 @@
-"""Load the workspace and derive the locked or ordinary publication plan."""
+"""Discover Cargo workspaces and derive publication plans.
+
+PublicationPlanning exposes an explicit discovery operation for the
+coordinator and a separate plan query over a supplied graph. Checked
+discovery uses locked metadata and the configured diagnostic redactor.
+"""
 
 import contextlib
 import dataclasses as dc

@@ -1,4 +1,9 @@
-"""Keep publication metric labels private until a checked command ends."""
+"""Record publication telemetry with redacted crate labels.
+
+The coordinator supplies a sink to Cargo execution and to downgrade
+reporting. Checked runs queue observations until the final set of
+credentials is known. Ordinary runs write observations immediately.
+"""
 
 import collections.abc as cabc
 import contextlib

@@ -1,4 +1,9 @@
-"""Configuration supplied by callers of the publish command."""
+"""Define the options and execution inputs for publication.
+
+PublishOptions is the caller-facing configuration. Validation rejects
+incompatible options before the coordinator starts pre-flight. The
+coordinator passes the execution options and request to the pipeline.
+"""
 
 import collections.abc as cabc
 import dataclasses as dc

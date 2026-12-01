@@ -1,4 +1,9 @@
-"""Open and hash a crates.io archive response in a single bounded attempt."""
+"""Fetch and hash one crates.io archive response.
+
+The registry adapter supplies the opener and deadline. This module
+bounds the response size and checks its declared length while hashing,
+then reports either the digest, a missing version or a fetch failure.
+"""
 
 import collections.abc as cabc
 import contextlib

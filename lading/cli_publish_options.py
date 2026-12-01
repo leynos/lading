@@ -1,4 +1,9 @@
-"""Resolve the publish adapter's flags and pass them to the command."""
+"""Translate publish CLI flags into command options.
+
+The Cyclopts adapter calls publish_options to resolve mode-dependent
+flags, record the pre-flight override's provenance and pass the checked
+environment and runner to the publication coordinator.
+"""
 
 import typing as typ
 

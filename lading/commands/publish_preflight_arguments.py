@@ -1,4 +1,9 @@
-"""Construct Cargo arguments and environment entries for publish pre-flight."""
+"""Construct the Cargo commands used by publication pre-flight.
+
+Combine common target and environment settings with Cargo check and
+test arguments, including test exclusions and compiletest externs.
+The pre-flight executor runs the resulting commands.
+"""
 
 import collections.abc as cabc
 import dataclasses as dc

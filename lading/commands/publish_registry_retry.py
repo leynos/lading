@@ -1,4 +1,9 @@
-"""Decide whether another archive lookup attempt fits the retry budget."""
+"""Decide when the registry adapter should retry an archive lookup.
+
+Classify transient transport and HTTP failures and apply the attempt
+limit and remaining deadline. The caller owns sleeping, subsequent
+attempts and reporting.
+"""
 
 import http
 import http.client

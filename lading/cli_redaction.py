@@ -1,4 +1,9 @@
-"""Activate checked-publish redaction and render safe CLI diagnostics."""
+"""Protect checked publish diagnostics from CLI startup through dispatch.
+
+Open the secret scope before argument parsing or credential discovery,
+extend it with the discovered values and provide the protected context
+to the CLI command adapter. Format CLI errors through the same scope.
+"""
 
 import collections.abc as cabc
 import dataclasses as dc

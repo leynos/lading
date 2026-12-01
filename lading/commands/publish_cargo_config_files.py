@@ -1,4 +1,9 @@
-"""Read Cargo's candidate registry defaults from files in precedence order."""
+"""Read candidate registry defaults from Cargo configuration files.
+
+Find configuration along Cargo's directory search path and honour the
+legacy file name when both names exist. Yield defaults lazily for the
+digest registry guard to combine with the environment setting.
+"""
 
 import collections.abc as cabc
 import stat

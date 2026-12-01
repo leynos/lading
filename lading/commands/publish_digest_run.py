@@ -1,4 +1,9 @@
-"""Load digest expectations and assemble the checked publication verifier."""
+"""Assemble the verifier and redaction scope for checked publication.
+
+The coordinator supplies parsed expectations and an explicit plan.
+Check the plan and registry, select the archive fetch adapter and its
+telemetry, and reuse the plan checks after pre-flight discovery.
+"""
 
 import contextlib
 import functools

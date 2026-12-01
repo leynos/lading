@@ -1,4 +1,9 @@
-"""Read expected digests and hash local archives for checked publication."""
+"""Read digest expectations and hash the local crate archive.
+
+The publication coordinator loads the expected digest file through
+this adapter and delegates parsing to publish_digests. The archive
+verifier uses its streaming SHA-256 reader for the Cargo output.
+"""
 
 import collections.abc as cabc
 import hashlib

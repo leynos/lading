@@ -1,4 +1,9 @@
-"""Check the effective Cargo registries for digest-checked publication."""
+"""Enforce the crates.io boundary of checked publication.
+
+Combine environment and configuration defaults for the workspace and
+its crates. The publication coordinator calls these guards before
+pre-flight and after staging, where ancestor configuration can differ.
+"""
 
 import collections.abc as cabc
 import typing as typ
