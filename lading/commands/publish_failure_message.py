@@ -1,4 +1,9 @@
-"""Render a per-crate Cargo failure line for publish diagnostics."""
+"""Describe per-crate Cargo failures for publication diagnostics.
+
+Use CargoSubprocessResult to carry captured streams, format the registry
+with publish_outcomes.registry_label and select output through
+lading.utils.process. The pipeline supplies the redactor for checked runs.
+"""
 
 import collections.abc as cabc
 

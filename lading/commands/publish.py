@@ -1,4 +1,10 @@
-"""Prepare, stage and dispatch the ``lading publish`` workflow."""
+"""Coordinate the CLI's ``lading publish`` workflow through ``run``.
+
+Validate inputs with ``publish_options`` and plan through ``publish_planning``.
+Use ``publish_digest_run`` and ``publish_digest_registry`` before pre-flight.
+After refreshing the plan, ``publish_staging`` copies the workspace for
+``publish_pipeline``, using ``publish_execution`` and ``publish_archive_check``.
+"""
 
 import dataclasses as dc
 import logging
@@ -306,9 +312,8 @@ def run(
 ) -> str:
     """Plan, stage, and execute publication from a workspace root.
 
-    Checked publication temporarily installs process-wide logging protection,
-    including for loggers owned by Cargo adapters or user callbacks. The last
-    checked scope to close restores hooks that Lading still owns.
+    Checked publication guards process-wide logs from Cargo adapters and user
+    callbacks. The last checked scope restores hooks Lading still owns.
 
     Parameters
     ----------
@@ -363,9 +368,7 @@ def _publish(
     effective_options: PublishOptions,
     scope: SecretScope | None,
 ) -> str:
-    """Plan, stage, and execute publication; see :func:`run`.
-
-    ``scope`` is the digest run's open secret scope, which its runners extend.
+    """Plan, stage and execute publication in the given scope. See :func:`run`.
 
     Returns
     -------
