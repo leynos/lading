@@ -62,12 +62,16 @@ fence.
 
 ### Before: unprotected fence
 
+<!-- lading: no-bump -->
+
 <!-- tested-example: migration-docs-marker-before -->
 
+````markdown
 ```toml
 [dependencies]
 ortho_config = "0.9.0"
 ```
+````
 
 ### After: protected fence
 
