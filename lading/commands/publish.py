@@ -43,6 +43,9 @@ from lading.commands.publish_planning import (
     PublicationPlanning,
     load_publication_configuration,
 )
+from lading.commands.publish_provenance_manifest import (
+    CargoManifestVersionSource,
+)
 from lading.commands.publish_provenance_repository import (
     CargoReleaseProvenanceRepository,
 )
@@ -179,6 +182,7 @@ def _verify_provenance(
     release = publish_provenance.verify_release_provenance(
         workspace_root,
         request.configuration,
+        version_source=CargoManifestVersionSource(workspace_root),
         repository=repository,
     )
     return _ProvenanceEvidence(release=release, repository=repository)

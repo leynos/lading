@@ -70,9 +70,10 @@ from lading.commands.publish_provenance_checks import (
 from lading.commands.publish_provenance_checks import (
     PROVENANCE_METRIC as PROVENANCE_METRIC,
 )
-from lading.commands.publish_provenance_repository import (
+from lading.commands.publish_provenance_port import (
     GitOperationalError,
     ReleaseProvenanceRepository,
+    ReleaseVersionSource,
 )
 
 if typ.TYPE_CHECKING:
@@ -219,6 +220,7 @@ def verify_release_provenance(
     workspace_root: Path,
     configuration: LadingConfig,
     *,
+    version_source: ReleaseVersionSource,
     repository: ReleaseProvenanceRepository,
 ) -> VerifiedRelease:
     """Prove that the live publish target is a released, pushed commit.
@@ -226,10 +228,13 @@ def verify_release_provenance(
     Parameters
     ----------
     workspace_root : Path
-        Root directory of the Cargo workspace being published.
+        Root directory whose path the operator-facing messages name.
     configuration : LadingConfig
         Active configuration supplying ``publish.provenance`` and
         ``publish.exclude``.
+    version_source : ReleaseVersionSource
+        Port supplying the version the workspace declares; bound to a manifest
+        adapter by the caller.
     repository : ReleaseProvenanceRepository
         Port supplying the Git evidence; bound to a command runner by the
         caller.
@@ -259,7 +264,7 @@ def verify_release_provenance(
     provenance = configuration.publish.provenance
     try:
         version, tag = checks.check_release_version(
-            workspace_root, provenance.tag_pattern
+            version_source, provenance.tag_pattern
         )
         head_oid, tag_oid = checks.check_local_tag(tag, workspace_root, repository)
         checks.check_remote_tag(tag, tag_oid, provenance.remote, repository)
@@ -308,10 +313,12 @@ def confirm_verified_head(
 ) -> None:
     """Refuse the publish when ``HEAD`` no longer names the verified commit.
 
-    The provenance checks run before the pre-flight, and a pre-flight auxiliary
-    build command could check out a different commit. Staging copies the
-    working tree, so without this guard the published source could differ from
-    the commit the tag was proved to name.
+    This is a precondition check on ``HEAD``, run immediately before staging:
+    it proves which commit is checked out at that moment, not which tree is
+    staged. Staging copies the working tree, so uncommitted changes can still
+    differ from the tagged commit — that is what ``--forbid-dirty`` is for. The
+    check closes the case the pre-flight can cause, where an auxiliary build
+    command checks out a different commit before the copy is made.
 
     Parameters
     ----------
@@ -336,7 +343,7 @@ def _confirm_head(
 ) -> None:
     """Record the head-stability check, refusing a moved or unknown HEAD."""
     with checks.recorded_check(checks.CHECK_HEAD_STABLE):
-        current = repository.resolve_commit("HEAD")
+        current = repository.head_commit()
         if current != verified_head_oid:
             message = (
                 "Release provenance check failed: HEAD moved to "

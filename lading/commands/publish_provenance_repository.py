@@ -1,12 +1,16 @@
 """Git-backed port and adapter for the release-provenance check.
 
-This module holds the hexagonal boundary for release provenance: the
-:class:`ReleaseProvenanceRepository` port names the Git evidence the domain
-needs, and :class:`CargoReleaseProvenanceRepository` is the adapter bound to a
-:class:`~lading.runtime.CommandRunner` at the composition root. The policy
-that decides what the evidence means lives in
+This module holds the Git adapter for release provenance:
+:class:`CargoReleaseProvenanceRepository` implements the
+:class:`~lading.commands.publish_provenance_port.ReleaseProvenanceRepository`
+port, bound to a :class:`~lading.runtime.CommandRunner` at the composition
+root. The policy that decides what the evidence means lives in
 :mod:`lading.commands.publish_provenance`; keeping the wiring here leaves that
 module free of process concerns.
+
+Git's own vocabulary stays inside this adapter. The port speaks of a head
+commit and a tag's commit, and the ``rev-parse`` revision syntax that names
+them appears only here.
 
 Two invariants make the evidence trustworthy:
 
@@ -34,7 +38,7 @@ from lading.runtime import subprocess_runner
 repository = CargoReleaseProvenanceRepository(
     runner=subprocess_runner, workspace_root=Path(".")
 )
-repository.resolve_commit("HEAD")
+repository.head_commit()
 ```
 """
 
@@ -159,19 +163,18 @@ class CargoReleaseProvenanceRepository:
             "validate the release tag name", exit_code, stdout, stderr
         )
 
-    def find_local_tag(self, tag: str) -> str | None:
-        """Return the full ref name of the local tag, or ``None``.
+    def has_local_tag(self, tag: str) -> bool:
+        """Return whether the repository carries exactly this tag.
 
         Parameters
         ----------
         tag : str
-            Short tag name, without the ``refs/tags/`` prefix.
+            Short tag name under test.
 
         Returns
         -------
-        str | None
-            ``refs/tags/<tag>`` when that exact ref exists locally, otherwise
-            :data:`None`.
+        bool
+            :data:`True` when a tag with exactly this name exists locally.
 
         Raises
         ------
@@ -195,7 +198,7 @@ class CargoReleaseProvenanceRepository:
         # Split on the record delimiter only: ``str.splitlines`` also splits on
         # U+2028 and friends, which Git accepts in a ref name.
         names = set(stdout.split("\n"))
-        return expected if expected in names else None
+        return expected in names
 
     def is_configured_remote(self, remote: str) -> bool:
         """Return whether ``remote`` names a remote configured in the repository.
@@ -225,26 +228,56 @@ class CargoReleaseProvenanceRepository:
             )
         return remote in set(stdout.split("\n"))
 
-    def resolve_commit(self, revision: str) -> str | None:
-        """Return the commit OID ``revision`` peels to, or ``None``.
+    def head_commit(self) -> str | None:
+        """Return the commit ``HEAD`` names, or ``None``.
+
+        Returns
+        -------
+        str | None
+            The commit object ID, or :data:`None` when ``HEAD`` does not resolve
+            to a commit.
+
+        Raises
+        ------
+        GitOperationalError
+            If the probe itself fails.
+        """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+        return self._peeled_commit("HEAD")
+
+    def tag_commit(self, tag: str) -> str | None:
+        """Return the commit the local tag names, or ``None``.
 
         Parameters
         ----------
-        revision : str
-            Revision expression such as ``HEAD`` or ``refs/tags/v1.0.0``.
+        tag : str
+            Short tag name under test.
+
+        Returns
+        -------
+        str | None
+            The peeled commit object ID, or :data:`None` when the tag does not
+            name a commit.
+
+        Raises
+        ------
+        GitOperationalError
+            If the probe itself fails.
+        """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+        return self._peeled_commit(f"refs/tags/{tag}")
+
+    def _peeled_commit(self, revision: str) -> str | None:
+        """Return the commit ``revision`` peels to, or ``None``.
+
+        Git's revision syntax stays inside the adapter: the port exposes
+        ``head_commit`` and ``tag_commit``, and this helper is the one place
+        that turns either into a ``rev-parse`` invocation.
 
         Returns
         -------
         str | None
             The commit object ID, or :data:`None` when ``revision`` does not
             resolve to a commit.
-
-        Raises
-        ------
-        GitOperationalError
-            If the runner cannot spawn Git, returns an undecodable value, or
-            Git reports a failure that is not a resolution miss.
-        """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+        """
         exit_code, stdout, stderr = self._run(
             ("git", "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}"),
             action=f"resolve {revision} to a commit",

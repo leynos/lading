@@ -700,3 +700,29 @@ over its line limit, all from the correctness work in the previous round.
 The two modules now share a stdlib import preamble; a reasoned duplication
 exception records why extracting it would couple a primitive module to an
 orchestrator for no behavioural gain.
+
+## Twentieth round: CodeRabbit's Domain Architecture pre-merge check
+
+The check failed on three points, and all three were right about the code.
+
+1. **The policy read and parsed a manifest.** `read_release_version(Path)`
+   called `read_text` and `tomlkit.parse` from the domain path. The new
+   `ReleaseVersionSource` port supplies the declared version, and
+   `publish_provenance_manifest.CargoManifestVersionSource` is the adapter, so
+   the only `read_text`/`tomlkit` use in this feature sits in an adapter. The
+   policy keeps `validate_release_version`, because deciding whether text is a
+   release identity is domain policy, not I/O.
+2. **The port mirrored Git.** `resolve_commit("HEAD")` and
+   `refs/tags/<tag>` were domain-side Git vocabulary. The port now names
+   `head_commit()`, `tag_commit(tag)` and `has_local_tag(tag)`, and the
+   `rev-parse` revision syntax and `refs/tags/` prefixes live only in the
+   adapter's private `_peeled_commit`.
+3. **The HEAD guard was documented as enforcement.** It is a precondition
+   check on `HEAD` immediately before staging, and staging copies the working
+   tree. The docstrings, the design document and the users' guide now say
+   exactly that, and the users' guide also reflects #428's second dirty-tree
+   inspection rather than claiming one check before the pre-flight.
+
+The minor point — CLI flag names inside the `ProvenanceSource` descriptions —
+follows the repository's existing `publish_skip.py` precedent, so it is left
+as-is and cited in the reply.

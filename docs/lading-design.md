@@ -998,9 +998,15 @@ may version crates independently.
 After planning and immediately before staging, the verified commit passes to
 `confirm_verified_head`, which records the `head_stable` check and refuses the
 publish when `HEAD` moved. That is the last point at which a moved `HEAD` can
-be caught before source is packaged, so an auxiliary build that checks out
+be caught before source is copied, so an auxiliary build that checks out
 another commit is refused, and one that edits a manifest without moving `HEAD`
 is reflected in the graph the plan was built from.
+
+The guard is a precondition check on `HEAD`, not an enforcement that the staged
+tree equals the tagged commit: staging copies the working tree, and nothing
+holds it still between the check and the copy. Uncommitted changes are what
+`--forbid-dirty` (the live default since #428) is for, and the users' guide
+says so.
 
 Missing, mismatched, and operational outcomes stay distinct. A missing or
 mismatched tag is a `PublishProvenanceError`; a probe that cannot run is a
@@ -1009,12 +1015,19 @@ publish with exit status 1. Each started check records one
 `publish.provenance.check` counter with `check` and `outcome` labels, written
 in a `finally` block so a check that raises is still counted.
 
-The Git evidence crosses a port:
-`publish_provenance_port.ReleaseProvenanceRepository` names tag-name validity,
-an exact local ref lookup, commit resolution, the configured-remote check, and
-the remote probe; its `GitOperationalError` is the port's failure type, and
+Two ports keep the policy free of infrastructure.
+`publish_provenance_port.ReleaseVersionSource` supplies the release version the
+workspace declares, so the policy never reads or parses a manifest:
+`publish_provenance_manifest.CargoManifestVersionSource` is the adapter, and
+the policy's `validate_release_version` decides whether the declared text is a
+release identity. `publish_provenance_port.ReleaseProvenanceRepository` names
+the Git evidence in the policy's own vocabulary — tag-name validity, whether an
+exact local tag exists, the head commit, a tag's commit, the configured-remote
+check, and the remote probe — rather than mirroring `git rev-parse` or
+`git for-each-ref`. Its `GitOperationalError` is the port's failure type, and
 `publish_provenance_repository.CargoReleaseProvenanceRepository` implements the
-port over the injected `CommandRunner`. Every invocation captures stdout
+port over the injected `CommandRunner`, keeping Git's revision syntax and
+`refs/tags/` prefixes inside the adapter. Every invocation captures stdout
 without mirroring it, the remote probe also passes `CaptureControls` to
 suppress stderr mirroring and to carry a whole-invocation deadline that
 terminates and reaps the child; a timed probe runs in its own process group, so

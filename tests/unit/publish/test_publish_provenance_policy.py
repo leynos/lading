@@ -225,7 +225,7 @@ def test_confirm_verified_head_translates_an_operational_failure(
 ) -> None:
     """A Git failure during the guard surfaces as a provenance failure."""
     repository = make_provenance_repository()
-    repository.raise_for["resolve_commit"] = GitOperationalError("repository broken")
+    repository.raise_for["head_commit"] = GitOperationalError("repository broken")
 
     with pytest.raises(PublishProvenanceError, match="could not complete"):
         publish_provenance.confirm_verified_head(repository, HEAD_OID)
@@ -285,7 +285,7 @@ def test_verify_uses_the_configured_tag_pattern_and_remote(tmp_path: Path) -> No
         ),
     )
 
-    assert repository.calls[1] == ("find_local_tag", ("release/0.1.0",)), (
+    assert repository.calls[1] == ("has_local_tag", ("release/0.1.0",)), (
         "the rendered tag must be looked up locally"
     )
     assert ("remote_tag_oid", ("upstream", "release/0.1.0")) in repository.calls, (

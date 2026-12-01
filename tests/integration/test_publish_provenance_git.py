@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from lading import config as config_module
-from lading.commands import publish_provenance
+from lading.commands import publish_provenance, publish_provenance_manifest
 from lading.commands.publish_errors import PublishProvenanceError
 from lading.commands.publish_provenance_repository import (
     CargoReleaseProvenanceRepository,
@@ -126,6 +126,9 @@ def _verify(repository: _Repository, *, remote: str = "origin") -> None:
     release = publish_provenance.verify_release_provenance(
         repository.work,
         _configuration(remote),
+        version_source=publish_provenance_manifest.CargoManifestVersionSource(
+            repository.work
+        ),
         repository=repository.adapter,
     )
     publish_provenance.verify_crate_versions(
@@ -136,12 +139,12 @@ def _verify(repository: _Repository, *, remote: str = "origin") -> None:
 def test_lightweight_tag_at_head_is_verified(tmp_path: Path) -> None:
     """A pushed lightweight tag names the ``HEAD`` commit on the remote."""
     repository = _repository(tmp_path)
-    head = repository.adapter.resolve_commit("HEAD")
+    head = repository.adapter.head_commit()
     repository.git("tag", TAG)
     repository.git("push", "--quiet", "origin", f"refs/tags/{TAG}")
 
     assert head is not None, "the work repository must have a commit at HEAD"
-    assert repository.adapter.find_local_tag(TAG) == f"refs/tags/{TAG}", (
+    assert repository.adapter.has_local_tag(TAG) is True, (
         "the local tag must be found by its exact ref name"
     )
     assert repository.adapter.remote_tag_oid("origin", TAG) == head, (
@@ -153,7 +156,7 @@ def test_lightweight_tag_at_head_is_verified(tmp_path: Path) -> None:
 def test_annotated_tag_at_head_is_verified(tmp_path: Path) -> None:
     """An annotated tag's peeled remote OID is the commit it names."""
     repository = _repository(tmp_path)
-    head = repository.adapter.resolve_commit("HEAD")
+    head = repository.adapter.head_commit()
     repository.git("tag", "--annotate", TAG, "--message", "release")
     repository.git("push", "--quiet", "origin", f"refs/tags/{TAG}")
 
@@ -169,7 +172,7 @@ def test_annotated_tag_at_head_is_verified(tmp_path: Path) -> None:
 def test_nested_annotated_tag_at_head_is_verified(tmp_path: Path) -> None:
     """A tag of a tag peels through to the same commit on the remote."""
     repository = _repository(tmp_path)
-    head = repository.adapter.resolve_commit("HEAD")
+    head = repository.adapter.head_commit()
     repository.git("tag", "--annotate", "inner", "--message", "inner")
     repository.git("tag", "--annotate", TAG, "--message", "outer", "inner")
     repository.git("push", "--quiet", "origin", "refs/tags/inner", f"refs/tags/{TAG}")
@@ -186,7 +189,7 @@ def test_path_shaped_remote_is_refused_even_when_it_has_the_tag(
 ) -> None:
     """A repository path that carries the tag is not a configured remote."""
     repository = _repository(tmp_path)
-    head = repository.adapter.resolve_commit("HEAD")
+    head = repository.adapter.head_commit()
     repository.git("tag", TAG)
     repository.git("push", "--quiet", "origin", f"refs/tags/{TAG}")
     mirror = repository.work / "mirror.git"
@@ -206,7 +209,7 @@ def test_inherited_repository_location_does_not_redirect_the_probe(
 ) -> None:
     """An inherited ``GIT_DIR`` must not substitute another repository's evidence."""
     repository = _repository(tmp_path)
-    head = repository.adapter.resolve_commit("HEAD")
+    head = repository.adapter.head_commit()
     other = tmp_path / "other"
     other.mkdir()
     _git(other, "init", "--quiet", home=repository.home)
@@ -221,7 +224,7 @@ def test_inherited_repository_location_does_not_redirect_the_probe(
         runner=subprocess_runner, workspace_root=repository.work, env=env
     )
 
-    resolved = redirected.resolve_commit("HEAD")
+    resolved = redirected.head_commit()
 
     assert head is not None, "the work repository must have a commit at HEAD"
     assert other_head != head, "the two repositories must differ"
@@ -233,7 +236,7 @@ def test_unpushed_tag_is_refused_as_absent_from_the_remote(tmp_path: Path) -> No
     repository = _repository(tmp_path)
     repository.git("tag", TAG)
 
-    assert repository.adapter.find_local_tag(TAG) is not None, (
+    assert repository.adapter.has_local_tag(TAG) is True, (
         "the tag must exist locally for this case to be meaningful"
     )
     assert repository.adapter.remote_tag_oid("origin", TAG) is None, (
@@ -261,7 +264,7 @@ def test_remote_tag_pointing_elsewhere_is_refused(tmp_path: Path) -> None:
     repository.git("push", "--quiet", "origin", f"refs/tags/{TAG}")
     repository.git("commit", "--quiet", "--allow-empty", "-m", "later")
     repository.git("tag", "--force", TAG)
-    head = repository.adapter.resolve_commit("HEAD")
+    head = repository.adapter.head_commit()
     remote = repository.adapter.remote_tag_oid("origin", TAG)
 
     assert head is not None, "the moved tag must name a commit"

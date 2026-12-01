@@ -1714,15 +1714,25 @@ rather than short-circuiting on the first stale result (issue #83), so the
 raised error can list each stale lockfile with its repair command and the
 operator repairs the workspace in a single pass.
 
-The release-provenance check (issue #379) follows the same shape.
-`publish_provenance_port.ReleaseProvenanceRepository` is the port naming the
-Git evidence the policy needs — tag-name validity, an exact local ref lookup, a
-commit resolution, a configured-remote check, and a remote tag probe — with
-`GitOperationalError` as its failure type. `CargoReleaseProvenanceRepository` in
-`publish_provenance_repository.py` is the adapter bound to a `CommandRunner`,
-the workspace root, and an `os.environ`-based environment. The policy in
-`publish_provenance.verify_release_provenance` depends only on the port, so the
-decision about what the evidence means never holds a raw runner.
+The release-provenance check (issue #379) follows the same shape, over two
+ports. `publish_provenance_port.ReleaseVersionSource` supplies the release
+version the workspace declares;
+`publish_provenance_manifest.CargoManifestVersionSource` is its adapter, so the
+only `read_text` and `tomlkit` use in this feature sits in an adapter module
+and the policy receives a version value. `validate_release_version` then
+decides whether that text is a release identity.
+
+`publish_provenance_port.ReleaseProvenanceRepository` names the Git evidence —
+tag-name validity, whether an exact local tag exists, the head commit, a tag's
+commit, a configured-remote check, and a remote tag probe — with
+`GitOperationalError` as its failure type. The operations are phrased in the
+policy's vocabulary: `git rev-parse` revision syntax and `refs/tags/` prefixes
+stay inside `CargoReleaseProvenanceRepository` in
+`publish_provenance_repository.py`, the adapter bound to a `CommandRunner`, the
+workspace root, and an `os.environ`-based environment. The policy in
+`publish_provenance.verify_release_provenance` depends only on the ports, so
+the decision about what the evidence means never holds a raw runner or a path
+to parse.
 
 Ref lookups are exact: `for-each-ref` and `ls-remote` both match by prefix or
 tail, so both outputs are filtered by full ref name, and the remote must be a

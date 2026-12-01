@@ -1,10 +1,15 @@
-"""The Git-evidence port the release-provenance policy depends on.
+"""The ports the release-provenance policy depends on.
 
-Keeping the port in its own module separates the domain contract from the
-command-runner adapter that implements it, and keeps both modules within the
-file-size ceiling. :mod:`lading.commands.publish_provenance_repository`
-re-exports :class:`ReleaseProvenanceRepository` so existing imports keep
-working.
+Two ports keep the policy free of infrastructure. :class:`ReleaseVersionSource`
+supplies the release version the workspace declares, so the policy never reads
+or parses a manifest itself. :class:`ReleaseProvenanceRepository` supplies the
+Git evidence, and is shaped in the policy's own vocabulary — a head commit, a
+tag's commit, a remote's tag — rather than mirroring ``git rev-parse`` or
+``git for-each-ref``.
+
+Keeping the ports in their own module separates those contracts from the
+adapters that implement them, and keeps every module within the file-size
+ceiling.
 
 Examples
 --------
@@ -18,8 +23,34 @@ import typing as typ
 from lading.exceptions import LadingError
 
 
+class ReleaseVersionSource(typ.Protocol):
+    """Port supplying the release version the workspace declares."""
+
+    def declared_version(self) -> str:
+        """Return the release version declared by the workspace.
+
+        Returns
+        -------
+        str
+            The declared version, unvalidated. The policy decides whether it
+            is a semantic version, so a malformed value is refused there with
+            the policy's own diagnostic.
+
+        Raises
+        ------
+        PublishProvenanceError
+            If the declaration cannot be read at all — the manifest is missing,
+            unparseable, or declares no version.
+        """
+
+
 class ReleaseProvenanceRepository(typ.Protocol):
-    """Port naming the Git evidence a release-provenance check requires."""
+    """Port naming the Git evidence a release-provenance check requires.
+
+    Every operation is phrased in the policy's terms. Git's own vocabulary —
+    revision expressions, ``refs/tags/`` prefixes, ``HEAD`` — stays inside the
+    adapter that implements this port.
+    """
 
     def is_valid_tag_ref(self, tag: str) -> bool:
         """Return whether ``tag`` is a valid Git tag name.
@@ -40,40 +71,54 @@ class ReleaseProvenanceRepository(typ.Protocol):
             If the ref-name probe cannot run.
         """
 
-    def find_local_tag(self, tag: str) -> str | None:
-        """Return the full ref name of the local tag, or ``None``.
+    def has_local_tag(self, tag: str) -> bool:
+        """Return whether the repository carries exactly this tag.
 
         Parameters
         ----------
         tag : str
-            Short tag name, without the ``refs/tags/`` prefix.
+            Short tag name under test.
 
         Returns
         -------
-        str | None
-            ``refs/tags/<tag>`` when that exact ref exists locally, otherwise
-            :data:`None`. A longer tag that merely starts with ``tag`` is not a
-            match.
+        bool
+            :data:`True` when a tag with exactly this name exists locally. A
+            longer tag that merely starts with ``tag`` is not a match.
 
         Raises
         ------
         GitOperationalError
-            If the ref listing cannot run.
+            If the tag listing cannot run.
         """
 
-    def resolve_commit(self, revision: str) -> str | None:
-        """Return the commit OID ``revision`` peels to, or ``None``.
-
-        Parameters
-        ----------
-        revision : str
-            Revision expression such as ``HEAD`` or ``refs/tags/v1.0.0``.
+    def head_commit(self) -> str | None:
+        """Return the commit ``HEAD`` names, or ``None``.
 
         Returns
         -------
         str | None
-            The commit object ID, or :data:`None` when ``revision`` does not
-            resolve to a commit (for example a tag naming a blob).
+            The commit object ID, or :data:`None` when ``HEAD`` does not
+            resolve to a commit.
+
+        Raises
+        ------
+        GitOperationalError
+            If Git reports a failure that is not a resolution miss.
+        """
+
+    def tag_commit(self, tag: str) -> str | None:
+        """Return the commit the local tag names, or ``None``.
+
+        Parameters
+        ----------
+        tag : str
+            Short tag name under test.
+
+        Returns
+        -------
+        str | None
+            The peeled commit object ID, or :data:`None` when the tag does not
+            name a commit.
 
         Raises
         ------
@@ -135,4 +180,8 @@ class GitOperationalError(LadingError):
     """
 
 
-__all__ = ["GitOperationalError", "ReleaseProvenanceRepository"]
+__all__ = [
+    "GitOperationalError",
+    "ReleaseProvenanceRepository",
+    "ReleaseVersionSource",
+]

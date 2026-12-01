@@ -459,9 +459,16 @@ def test_the_provenance_adapter_does_not_borrow_the_pipeline_runner(
     captured: list[CargoReleaseProvenanceRepository] = []
 
     def _capture_repository(
-        _root: Path, _configuration: object, *, repository: object
+        _root: Path,
+        _configuration: object,
+        *,
+        version_source: object,
+        repository: object,
     ) -> publish_provenance.VerifiedRelease:
         """Record the adapter the stage built, then report a verified release."""
+        assert version_source is not None, (
+            "the stage must bind a release-version source"
+        )
         captured.append(typ.cast("CargoReleaseProvenanceRepository", repository))
         return publish_provenance.VerifiedRelease(
             version=RELEASE_VERSION, tag="v0.1.0", head_oid=VERIFIED_HEAD
@@ -491,4 +498,4 @@ def test_the_provenance_adapter_does_not_borrow_the_pipeline_runner(
         with pytest.raises(
             publish_provenance.GitOperationalError, match="Git failed to resolve"
         ):
-            adapter.resolve_commit("HEAD")
+            adapter.head_commit()

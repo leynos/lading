@@ -1303,19 +1303,20 @@ continues, because a workspace may version crates independently.
 The tag checks run before the pre-flight, and a pre-flight auxiliary build
 command could check out a different commit. `lading` therefore resolves `HEAD`
 again after the pre-flight and planning, immediately before it stages the
-workspace, and refuses the publish if it moved, so the staged tree cannot
-silently be a different commit from the tagged one. The workspace graph is
-discovered only after the pre-flight, because a `cargo metadata` call before it
-could rewrite a stale `Cargo.lock` before its freshness was checked; the
-advisory crate-version comparison uses that graph.
+workspace, and refuses the publish if it moved. This is a precondition check on
+`HEAD` at that moment: it proves which commit is checked out when staging
+begins, not which tree is copied. The workspace graph is discovered only after
+the pre-flight, because a `cargo metadata` call before it could rewrite a stale
+`Cargo.lock` before its freshness was checked; the advisory crate-version
+comparison uses that graph.
 
 What the check proves is narrow: the tag names the commit at `HEAD`, and the
 remote carries that tag. It cannot prove that the tree being packaged equals
 the tagged tree, because packaging copies the working tree. Combine it with
-`--forbid-dirty` when the publication must correspond to the tagged tree, and
-keep auxiliary pre-flight builds from modifying tracked files: `--forbid-dirty`
-inspects the working tree before the pre-flight runs, so a change an auxiliary
-build makes afterwards is outside its guarantee.
+`--forbid-dirty` when the publication must correspond to the tagged tree;
+`--forbid-dirty` inspects the working tree before the pre-flight and again
+immediately before staging, so a change an auxiliary build makes is caught by
+the second inspection.
 
 The remote is only addressed by name. `publish.provenance.remote` is validated
 as a Git remote name, so a URL or a filesystem path cannot be configured, and

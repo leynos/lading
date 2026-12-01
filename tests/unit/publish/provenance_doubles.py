@@ -122,7 +122,7 @@ class ProvenanceRepositoryDouble:
         self._record("is_valid_tag_ref", tag)
         return self.valid_ref
 
-    def find_local_tag(self, tag: str) -> str | None:
+    def has_local_tag(self, tag: str) -> bool:
         """Return the scripted local tag name.
 
         Parameters
@@ -135,28 +135,37 @@ class ProvenanceRepositoryDouble:
         str | None
             :attr:`local_tag_name`, unchanged.
         """
-        self._record("find_local_tag", tag)
+        self._record("has_local_tag", tag)
         # Answer only when the scripted ref actually names the queried tag;
         # a double that answered regardless would hide a mismatched lookup.
-        if self.local_tag_name != f"refs/tags/{tag}":
-            return None
-        return self.local_tag_name
+        return self.local_tag_name == f"refs/tags/{tag}"
 
-    def resolve_commit(self, revision: str) -> str | None:
-        """Return the scripted commit answer for ``revision``.
-
-        Parameters
-        ----------
-        revision : str
-            Revision expression, such as ``HEAD``.
+    def head_commit(self) -> str | None:
+        """Return the scripted commit answer for ``HEAD``.
 
         Returns
         -------
         str | None
-            The OID scripted in :attr:`commits`, or :data:`None` when the
-            revision has no entry.
+            The OID scripted under ``HEAD`` in :attr:`commits`, or
+            :data:`None` when no entry is scripted.
         """
-        return self._lookup("resolve_commit", self.commits, revision, revision)
+        self._record("head_commit")
+        return self.commits.get("HEAD")
+
+    def tag_commit(self, tag: str) -> str | None:
+        """Return the scripted commit answer for the local ``tag``.
+
+        Parameters
+        ----------
+        tag : str
+            Short tag name under test.
+
+        Returns
+        -------
+        str | None
+            The OID scripted for ``refs/tags/<tag>``, or :data:`None`.
+        """
+        return self._lookup("tag_commit", self.commits, f"refs/tags/{tag}", tag)
 
     def is_configured_remote(self, remote: str) -> bool:
         """Return whether ``remote`` is in the scripted configured set.

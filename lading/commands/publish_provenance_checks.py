@@ -23,16 +23,17 @@ import typing as typ
 from lading.commands import publish_plan
 from lading.commands.publish_errors import PublishProvenanceError
 from lading.commands.publish_provenance_version import (
-    read_release_version,
     render_release_tag,
+    validate_release_version,
 )
 from lading.utils import metrics
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
-    from lading.commands.publish_provenance_repository import (
+    from lading.commands.publish_provenance_port import (
         ReleaseProvenanceRepository,
+        ReleaseVersionSource,
     )
     from lading.config import LadingConfig
     from lading.workspace import WorkspaceCrate, WorkspaceGraph
@@ -105,13 +106,15 @@ def recorded_check(check: str) -> cabc.Generator[CheckOutcome]:
         metrics.increment_counter(PROVENANCE_METRIC, check=check, outcome=outcome.value)
 
 
-def check_release_version(workspace_root: Path, tag_pattern: str) -> tuple[str, str]:
+def check_release_version(
+    version_source: ReleaseVersionSource, tag_pattern: str
+) -> tuple[str, str]:
     """Return the release version and the tag rendered for it.
 
     Parameters
     ----------
-    workspace_root : Path
-        Root directory whose ``Cargo.toml`` declares the release version.
+    version_source : ReleaseVersionSource
+        Port supplying the version the workspace declares.
     tag_pattern : str
         Template containing one ``{version}`` placeholder.
 
@@ -127,7 +130,7 @@ def check_release_version(workspace_root: Path, tag_pattern: str) -> tuple[str, 
         version, or the pattern cannot render a tag.
     """  # ruff: ignore[docstring-extraneous-exception] - raised by the helpers it calls
     with recorded_check(CHECK_RELEASE_VERSION):
-        version = read_release_version(workspace_root)
+        version = validate_release_version(version_source.declared_version())
         tag = render_release_tag(tag_pattern, version)
         LOGGER.info(
             "Release provenance: version %s renders release tag '%s'", version, tag
@@ -150,7 +153,7 @@ def _require_local_tag(
     tag: str, workspace_root: Path, repository: ReleaseProvenanceRepository
 ) -> None:
     """Reject a release tag the workspace does not carry."""
-    if repository.find_local_tag(tag) is not None:
+    if repository.has_local_tag(tag):
         return
     message = (
         f"Release provenance check failed: the release tag '{tag}' does "
@@ -160,36 +163,30 @@ def _require_local_tag(
     raise PublishProvenanceError(message)
 
 
-def _required_commit(
-    revision: str, missing_message: str, repository: ReleaseProvenanceRepository
-) -> str:
-    """Return the commit ``revision`` names, or raise ``missing_message``."""
-    oid = repository.resolve_commit(revision)
-    if oid is None:
-        raise PublishProvenanceError(missing_message)
-    return oid
-
-
 def _resolve_tagged_commit(tag: str, repository: ReleaseProvenanceRepository) -> str:
     """Return the commit the local release tag names."""
-    return _required_commit(
-        f"refs/tags/{tag}",
-        f"Release provenance check failed: the release tag '{tag}' does "
-        "not resolve to a commit.",
-        repository,
-    )
+    oid = repository.tag_commit(tag)
+    if oid is None:
+        message = (
+            f"Release provenance check failed: the release tag '{tag}' does "
+            "not resolve to a commit."
+        )
+        raise PublishProvenanceError(message)
+    return oid
 
 
 def _resolve_head_commit(
     workspace_root: Path, repository: ReleaseProvenanceRepository
 ) -> str:
     """Return the commit ``HEAD`` names."""
-    return _required_commit(
-        "HEAD",
-        f"Release provenance check failed: could not resolve HEAD to a "
-        f"commit in {workspace_root}.",
-        repository,
-    )
+    oid = repository.head_commit()
+    if oid is None:
+        message = (
+            f"Release provenance check failed: could not resolve HEAD to a "
+            f"commit in {workspace_root}."
+        )
+        raise PublishProvenanceError(message)
+    return oid
 
 
 def _require_tag_at_head(tag: str, head_oid: str, tag_oid: str) -> None:

@@ -5,7 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import publish_provenance, publish_provenance_version
+from lading.commands import (
+    publish_provenance,
+    publish_provenance_manifest,
+    publish_provenance_version,
+)
 from lading.commands.publish_errors import PublishProvenanceError
 
 from .provenance_workspace_doubles import write_workspace_manifest
@@ -69,7 +73,9 @@ def test_read_release_version_prefers_the_workspace_table(tmp_path: Path) -> Non
         '[workspace.package]\nversion = "0.10.0"\n[package]\nversion = "9.9.9"\n',
     )
 
-    version = publish_provenance_version.read_release_version(tmp_path)
+    version = publish_provenance_manifest.CargoManifestVersionSource(
+        tmp_path
+    ).declared_version()
 
     assert version == "0.10.0", "the workspace package version must win"
 
@@ -78,7 +84,9 @@ def test_read_release_version_falls_back_to_the_package_table(tmp_path: Path) ->
     """A single-package repository declares ``[package].version``."""
     write_workspace_manifest(tmp_path, '[package]\nname = "tool"\nversion = "1.2.3"\n')
 
-    version = publish_provenance_version.read_release_version(tmp_path)
+    version = publish_provenance_manifest.CargoManifestVersionSource(
+        tmp_path
+    ).declared_version()
 
     assert version == "1.2.3", "the package version must be the fallback"
 
@@ -88,10 +96,10 @@ def test_read_release_version_falls_back_to_the_package_table(tmp_path: Path) ->
     [
         ("[workspace]\nmembers = []\n", "neither"),
         ("[workspace.package]\nversion = 3\n", "Integer"),
-        ('[workspace.package]\nversion = "one.two.three"\n', "not a semantic version"),
+        ("[workspace.package]\nversion = true\n", "bool"),
         ("[workspace.package\nversion = ", "Failed to parse"),
     ],
-    ids=["no-version", "non-string", "not-semver", "unparseable"],
+    ids=["no-version", "non-string", "boolean", "unparseable"],
 )
 def test_read_release_version_reports_manifest_problems(
     tmp_path: Path, content: str, expected: str
@@ -100,7 +108,9 @@ def test_read_release_version_reports_manifest_problems(
     write_workspace_manifest(tmp_path, content)
 
     with pytest.raises(PublishProvenanceError, match=expected):
-        publish_provenance_version.read_release_version(tmp_path)
+        publish_provenance_manifest.CargoManifestVersionSource(
+            tmp_path
+        ).declared_version()
 
 
 @pytest.mark.parametrize(
@@ -124,14 +134,12 @@ def test_read_release_version_reports_manifest_problems(
         "non-ascii-prerelease",
     ],
 )
-def test_read_release_version_rejects_versions_semver_forbids(
-    tmp_path: Path, version: str
+def test_validate_release_version_rejects_versions_semver_forbids(
+    version: str,
 ) -> None:
-    """A version no published release could carry is refused before pre-flight."""
-    write_workspace_manifest(tmp_path, f'[workspace.package]\nversion = "{version}"\n')
-
+    """A version no published release could carry is refused by the policy."""
     with pytest.raises(PublishProvenanceError, match="not a semantic version"):
-        publish_provenance_version.read_release_version(tmp_path)
+        publish_provenance_version.validate_release_version(version)
 
 
 @pytest.mark.parametrize(
@@ -139,19 +147,34 @@ def test_read_release_version_rejects_versions_semver_forbids(
     ["1.2.3-rc.1+build.7", "0.0.0", "1.0.0-0.3.7", "1.0.0+x.7"],
     ids=["prerelease-and-build", "zeroes", "numeric-identifiers", "build-only"],
 )
-def test_read_release_version_accepts_full_semver(tmp_path: Path, version: str) -> None:
+def test_validate_release_version_accepts_full_semver(version: str) -> None:
     """The strict grammar still accepts every form SemVer allows."""
-    write_workspace_manifest(tmp_path, f'[workspace.package]\nversion = "{version}"\n')
-
-    assert publish_provenance_version.read_release_version(tmp_path) == version, (
+    assert publish_provenance_version.validate_release_version(version) == version, (
         "a valid SemVer version must be returned unchanged"
+    )
+
+
+def test_the_manifest_source_returns_the_declared_version_unvalidated(
+    tmp_path: Path,
+) -> None:
+    """The adapter reads the manifest; the policy decides what the text means."""
+    write_workspace_manifest(tmp_path, '[workspace.package]\nversion = "01.2.3"\n')
+
+    declared = publish_provenance_manifest.CargoManifestVersionSource(
+        tmp_path
+    ).declared_version()
+
+    assert declared == "01.2.3", (
+        "the adapter must return the declared text, leaving validation to the policy"
     )
 
 
 def test_read_release_version_reports_a_missing_manifest(tmp_path: Path) -> None:
     """A missing manifest is a provenance failure, not an absent version."""
     with pytest.raises(PublishProvenanceError, match="Failed to read"):
-        publish_provenance_version.read_release_version(tmp_path)
+        publish_provenance_manifest.CargoManifestVersionSource(
+            tmp_path
+        ).declared_version()
 
 
 def test_render_release_tag_reports_an_unusable_pattern() -> None:

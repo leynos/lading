@@ -11,7 +11,10 @@ import typing as typ
 from pathlib import Path
 
 from lading import config as config_module
-from lading.commands import publish_provenance, publish_provenance_version
+from lading.commands import (
+    publish_provenance,
+    publish_provenance_manifest,
+)
 from lading.workspace import WorkspaceCrate, WorkspaceGraph
 
 from .provenance_doubles import HEAD_OID, RELEASE_TAG, ProvenanceRepositoryDouble
@@ -142,7 +145,7 @@ def write_workspace_manifest(root: Path, content: str) -> None:
     content : str
         Complete manifest text. Any previous manifest at that path is replaced.
     """
-    (root / publish_provenance_version.MANIFEST_FILENAME).write_text(
+    (root / publish_provenance_manifest.MANIFEST_FILENAME).write_text(
         content, encoding="utf-8"
     )
 
@@ -177,6 +180,7 @@ def run_provenance_check(
     return publish_provenance.verify_release_provenance(
         root,
         configuration if configuration is not None else make_provenance_config(),
+        version_source=publish_provenance_manifest.CargoManifestVersionSource(root),
         repository=repository,
     )
 

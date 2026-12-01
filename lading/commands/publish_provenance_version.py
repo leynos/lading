@@ -1,25 +1,16 @@
-r"""Release version and tag resolution for the publish provenance check.
+r"""Release-version grammar and tag rendering for the provenance check.
 
-The provenance check publishes nothing itself; it proves that the version
-about to be published can be identified publicly. This module owns the first
-half of that proof: reading the release version from the workspace root
-manifest and rendering the tag that should carry it.
+The provenance check publishes nothing itself; it proves that the version about
+to be published can be identified publicly. This module owns the policy half of
+that proof: deciding whether a declared version is a release identity, and
+rendering the tag that should carry it.
 
-The root manifest is the only manifest read here. A workspace declared with
-``[workspace.package].version`` carries one release version for its members;
-a single-package repository declares ``[package].version`` instead. A member
-that overrides its own version is reported by the crate-version check in
-:mod:`lading.commands.publish_provenance` rather than rejected here.
+Reading the manifest that declares the version is infrastructure, and lives in
+:mod:`lading.commands.publish_provenance_manifest`.
 
 Examples
 --------
->>> from pathlib import Path
->>> from tempfile import TemporaryDirectory
->>> with TemporaryDirectory() as directory:
-...     _ = Path(directory, "Cargo.toml").write_text(
-...         '[workspace.package]\nversion = "0.10.0"\n', encoding="utf-8"
-...     )
-...     read_release_version(Path(directory))
+>>> validate_release_version("0.10.0")
 '0.10.0'
 >>> render_release_tag("v{version}", "0.10.0")
 'v0.10.0'
@@ -27,20 +18,12 @@ Examples
 'release/1.0.0-rc.1'
 """
 
-import collections.abc as cabc
 import re
 import typing as typ
-from pathlib import Path
-
-import tomlkit
-from tomlkit.exceptions import TOMLKitError
 
 from lading.commands.publish_errors import PublishProvenanceError
 
-MANIFEST_FILENAME = "Cargo.toml"
 VERSION_PLACEHOLDER = "{version}"
-_WORKSPACE_PACKAGE_PATH: typ.Final[tuple[str, ...]] = ("workspace", "package")
-_PACKAGE_PATH: typ.Final[tuple[str, ...]] = ("package",)
 
 # SemVer 2.0.0, strictly. The CLI's ``VERSION_PATTERN`` accepts a wider
 # grammar so an operator can pass a version lading itself does not manage, but
@@ -54,108 +37,37 @@ _SEMVER_PATTERN: typ.Final[re.Pattern[str]] = re.compile(
 )
 
 
-def _declared_version(document: cabc.Mapping[str, object]) -> str | None:
-    """Return the version declared for a release, preferring the workspace one."""
-    for path in (_WORKSPACE_PACKAGE_PATH, _PACKAGE_PATH):
-        table = _table_at(document, path)
-        if table is None:
-            continue
-        declared = table.get("version")
-        if declared is None:
-            continue
-        if not isinstance(declared, str):
-            joined = ".".join(path)
-            message = (
-                f"The workspace manifest declares [{joined}].version as "
-                f"{type(declared).__name__}; a semantic version string is "
-                "required."
-            )
-            raise PublishProvenanceError(message)
-        return declared
-    return None
-
-
-def _table_at(
-    document: cabc.Mapping[str, object], path: cabc.Sequence[str]
-) -> cabc.Mapping[str, object] | None:
-    """Return the nested table at ``path``, or ``None`` when it is absent."""
-    current: object = document
-    for key in path:
-        if not isinstance(current, cabc.Mapping):
-            return None
-        current = current.get(key)
-    if not isinstance(current, cabc.Mapping):
-        return None
-    return typ.cast("cabc.Mapping[str, object]", current)
-
-
-def read_release_version(workspace_root: Path) -> str:
-    r"""Return the semantic release version declared by ``workspace_root``.
+def validate_release_version(version: str) -> str:
+    """Return ``version`` when it is a release identity, otherwise refuse it.
 
     Parameters
     ----------
-    workspace_root : Path
-        Root directory of the Cargo workspace whose ``Cargo.toml`` is read.
+    version : str
+        Version declared by the workspace.
 
     Returns
     -------
     str
-        The version declared by ``[workspace.package].version`` when present,
-        otherwise by ``[package].version``.
+        ``version``, unchanged.
 
     Raises
     ------
     PublishProvenanceError
-        If the manifest cannot be read or parsed, declares no version, declares
-        a non-string version, or declares a version that is not a semantic
-        version.
+        If ``version`` is not a semantic version in the strict grammar.
 
     Examples
     --------
-    >>> from pathlib import Path
-    >>> from tempfile import TemporaryDirectory
-    >>> with TemporaryDirectory() as directory:
-    ...     _ = Path(directory, "Cargo.toml").write_text(
-    ...         '[package]\nversion = "1.2.3"\n', encoding="utf-8"
-    ...     )
-    ...     read_release_version(Path(directory))
-    '1.2.3'
+    >>> validate_release_version("1.2.3-rc.1+build.7")
+    '1.2.3-rc.1+build.7'
     """
-    manifest_path = workspace_root / MANIFEST_FILENAME
-    document = _parse_manifest(manifest_path)
-    version = _declared_version(document)
-    if version is None:
-        message = (
-            f"The workspace manifest {manifest_path} declares neither "
-            "[workspace.package].version nor [package].version, so the release "
-            "version cannot be determined."
-        )
-        raise PublishProvenanceError(message)
-    if not _SEMVER_PATTERN.fullmatch(version):
-        message = (
-            f"The workspace manifest {manifest_path} declares version "
-            f"{version!r}, which is not a semantic version in the form "
-            "<major>.<minor>.<patch> with optional pre-release and build "
-            "segments."
-        )
-        raise PublishProvenanceError(message)
-    return version
-
-
-def _parse_manifest(manifest_path: Path) -> cabc.Mapping[str, object]:
-    """Return the parsed ``Cargo.toml`` at ``manifest_path``."""
-    try:
-        text = manifest_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        message = f"Failed to read the workspace manifest {manifest_path}: {exc}"
-        raise PublishProvenanceError(message) from exc
-    try:
-        # ``tomlkit`` is used rather than ``tomllib`` for consistency with the
-        # rest of the workspace manifests this project reads.
-        return typ.cast("cabc.Mapping[str, object]", tomlkit.parse(text))
-    except TOMLKitError as exc:
-        message = f"Failed to parse the workspace manifest {manifest_path}: {exc}"
-        raise PublishProvenanceError(message) from exc
+    if _SEMVER_PATTERN.fullmatch(version):
+        return version
+    message = (
+        f"The workspace declares version {version!r}, which is not a semantic "
+        "version in the form <major>.<minor>.<patch> with optional "
+        "pre-release and build segments."
+    )
+    raise PublishProvenanceError(message)
 
 
 def render_release_tag(tag_pattern: str, version: str) -> str:
@@ -198,8 +110,7 @@ def render_release_tag(tag_pattern: str, version: str) -> str:
 
 
 __all__ = [
-    "MANIFEST_FILENAME",
     "VERSION_PLACEHOLDER",
-    "read_release_version",
     "render_release_tag",
+    "validate_release_version",
 ]

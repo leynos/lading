@@ -51,63 +51,63 @@ def test_check_ref_format_translates_an_unexpected_status(tmp_path: Path) -> Non
         _adapter(runner, tmp_path).is_valid_tag_ref(TAG)
 
 
-def test_find_local_tag_requires_an_exact_ref(tmp_path: Path) -> None:
+def test_has_local_tag_requires_an_exact_ref(tmp_path: Path) -> None:
     """A longer tag sharing the prefix is not the release tag."""
     command = ("git", "for-each-ref", "--format=%(refname)", f"refs/tags/{TAG}")
     runner = _ScriptedRunner({command: (0, f"refs/tags/{TAG}-next\n", "")})
 
-    found = _adapter(runner, tmp_path).find_local_tag(TAG)
+    found = _adapter(runner, tmp_path).has_local_tag(TAG)
 
-    assert found is None, "a prefix-sharing tag must not count as the release tag"
+    assert found is False, "a prefix-sharing tag must not count as the release tag"
 
 
-def test_find_local_tag_returns_the_full_ref(tmp_path: Path) -> None:
-    """An exact match is returned as the full ref name."""
+def test_has_local_tag_accepts_the_exact_ref(tmp_path: Path) -> None:
+    """An exact match reports that the tag exists."""
     command = ("git", "for-each-ref", "--format=%(refname)", f"refs/tags/{TAG}")
     runner = _ScriptedRunner({command: (0, f"refs/tags/{TAG}\n", "")})
 
-    found = _adapter(runner, tmp_path).find_local_tag(TAG)
+    found = _adapter(runner, tmp_path).has_local_tag(TAG)
 
-    assert found == f"refs/tags/{TAG}", "an exact match must yield the full ref name"
+    assert found is True, "an exact match must report the tag exists"
 
 
-def test_find_local_tag_reports_a_git_failure(tmp_path: Path) -> None:
+def test_has_local_tag_reports_a_git_failure(tmp_path: Path) -> None:
     """A failing ref listing is operational, not an absent tag."""
     command = ("git", "for-each-ref", "--format=%(refname)", f"refs/tags/{TAG}")
     runner = _ScriptedRunner({command: (128, "", "fatal: not a git repository")})
 
     with pytest.raises(GitOperationalError, match="not a git repository"):
-        _adapter(runner, tmp_path).find_local_tag(TAG)
+        _adapter(runner, tmp_path).has_local_tag(TAG)
 
 
-def test_resolve_commit_peels_the_revision(tmp_path: Path) -> None:
+def test_tag_commit_peels_the_revision(tmp_path: Path) -> None:
     """The commit probe asks Git to peel the revision to a commit."""
     command = ("git", "rev-parse", "--verify", "--quiet", f"refs/tags/{TAG}^{{commit}}")
     runner = _ScriptedRunner({command: (0, f"{OID}\n", "")})
 
-    resolved = _adapter(runner, tmp_path).resolve_commit(f"refs/tags/{TAG}")
+    resolved = _adapter(runner, tmp_path).tag_commit(TAG)
 
     assert resolved == OID, "the peeled commit OID must be returned"
     assert runner.calls[0].command == command, "the probe must ask Git to peel"
 
 
-def test_resolve_commit_reports_a_non_commit_revision(tmp_path: Path) -> None:
+def test_head_commit_reports_a_non_commit_revision(tmp_path: Path) -> None:
     """Exit 1 is Git answering that the revision does not peel to a commit."""
     command = ("git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     runner = _ScriptedRunner({command: (1, "", "")})
 
-    resolved = _adapter(runner, tmp_path).resolve_commit("HEAD")
+    resolved = _adapter(runner, tmp_path).head_commit()
 
     assert resolved is None, "an unresolvable revision must answer None"
 
 
-def test_resolve_commit_keeps_an_operational_failure(tmp_path: Path) -> None:
+def test_head_commit_keeps_an_operational_failure(tmp_path: Path) -> None:
     """A broken repository is a failure, not an unresolvable revision."""
     command = ("git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     runner = _ScriptedRunner({command: (128, "", "fatal: not a git repository")})
 
     with pytest.raises(GitOperationalError, match="not a git repository"):
-        _adapter(runner, tmp_path).resolve_commit("HEAD")
+        _adapter(runner, tmp_path).head_commit()
 
 
 def test_configured_remote_requires_an_exact_name(tmp_path: Path) -> None:
@@ -140,6 +140,6 @@ def test_local_tag_lookup_keeps_a_ref_containing_a_line_separator(
     command = ("git", "for-each-ref", "--format=%(refname)", f"refs/tags/{tag}")
     runner = _ScriptedRunner({command: (0, f"refs/tags/{tag}\n", "")})
 
-    found = _adapter(runner, tmp_path).find_local_tag(tag)
+    found = _adapter(runner, tmp_path).has_local_tag(tag)
 
-    assert found == f"refs/tags/{tag}", "the exact ref must be found"
+    assert found is True, "the exact ref must be found"
