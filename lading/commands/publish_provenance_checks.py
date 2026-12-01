@@ -163,30 +163,42 @@ def _require_local_tag(
     raise PublishProvenanceError(message)
 
 
+def _required_commit(oid: str | None, missing_message: str) -> str:
+    """Return ``oid``, or raise ``missing_message`` when it is absent.
+
+    Returns
+    -------
+    str
+        The commit object ID the port answered with.
+
+    Raises
+    ------
+    PublishProvenanceError
+        If the port answered with :data:`None`.
+    """
+    if oid is None:
+        raise PublishProvenanceError(missing_message)
+    return oid
+
+
 def _resolve_tagged_commit(tag: str, repository: ReleaseProvenanceRepository) -> str:
     """Return the commit the local release tag names."""
-    oid = repository.tag_commit(tag)
-    if oid is None:
-        message = (
-            f"Release provenance check failed: the release tag '{tag}' does "
-            "not resolve to a commit."
-        )
-        raise PublishProvenanceError(message)
-    return oid
+    return _required_commit(
+        repository.tag_commit(tag),
+        f"Release provenance check failed: the release tag '{tag}' does "
+        "not resolve to a commit.",
+    )
 
 
 def _resolve_head_commit(
     workspace_root: Path, repository: ReleaseProvenanceRepository
 ) -> str:
     """Return the commit ``HEAD`` names."""
-    oid = repository.head_commit()
-    if oid is None:
-        message = (
-            f"Release provenance check failed: could not resolve HEAD to a "
-            f"commit in {workspace_root}."
-        )
-        raise PublishProvenanceError(message)
-    return oid
+    return _required_commit(
+        repository.head_commit(),
+        f"Release provenance check failed: could not resolve HEAD to a "
+        f"commit in {workspace_root}.",
+    )
 
 
 def _require_tag_at_head(tag: str, head_oid: str, tag_oid: str) -> None:
