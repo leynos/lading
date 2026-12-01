@@ -273,10 +273,13 @@ def test_dirty_workspace_allowed_by_default(
         env: cabc.Mapping[str, str] | None = None,
         controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Fail the test if git status is invoked; succeed otherwise."""
-        del cwd, env
+        """Fail the test if any working-tree probe is invoked."""
+        del cwd, env, controls
         normalized_cmd = tuple(command)
-        if normalized_cmd == ("git", "status", "--porcelain"):
+        # The guard issues `git status --porcelain=v1 -z ...` and the index
+        # probes; matching the program and subcommand catches every one of
+        # them, which an exact argv comparison would not.
+        if normalized_cmd[:2] == ("git", "status"):
             message = "git status should be skipped by default"
             raise AssertionError(message)
         return 0, "", ""

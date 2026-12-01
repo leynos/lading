@@ -27,8 +27,9 @@ of the following blocking conditions hold:
 - the same tag exists on the configured remote (default `origin`) and peels to
   the same commit.
 
-Immediately after the pre-flight, the publish fails unless `HEAD` still names
-the commit the tag was proved against.
+After the pre-flight, once the workspace graph has been discovered and the plan
+built, the publish fails unless `HEAD` still names the commit the tag was
+proved against; that guard runs immediately before staging.
 
 A fourth check compares each publishable crate's version with the release
 version, but it is advisory: a mismatch is logged as a warning and does not
@@ -173,20 +174,30 @@ type alias.
 
 ### Task 2 — version, tag, Git port, policy
 
-`lading/commands/publish_provenance_version.py`: `read_release_version`
-(tomlkit, `[workspace.package].version` then `[package].version`,
-semantic-version validation via the shared pattern) and `render_release_tag`.
+`lading/commands/publish_provenance_manifest.py`:
+`CargoManifestVersionSource.declared_version` reads the root manifest with
+tomlkit and returns `[workspace.package].version`, falling back to
+`[package].version`. `lading/commands/publish_provenance_version.py` owns
+`validate_release_version` and `render_release_tag`. The validator uses a
+**separate strict SemVer pattern**, not the CLI's shared `VERSION_PATTERN`:
+that pattern is deliberately wider so `bump` accepts the versions it manages,
+while a release identity must be exact (no leading zeroes, no empty
+identifiers, ASCII digits only).
 
 `lading/commands/publish_provenance_port.py` holds the
 `ReleaseProvenanceRepository` protocol and its `GitOperationalError`;
 `publish_provenance_repository.py` holds the `CargoReleaseProvenanceRepository`
-adapter. Methods: `is_valid_tag_ref`, `find_local_tag`, `resolve_commit`,
-`is_configured_remote`, `remote_tag_oid`. The remote probe is the only call
-that gets the prompt guard, the `-c http.lowSpeedLimit`/`http.lowSpeedTime`
-stall bound, and a whole-invocation deadline; `GIT_SSH_COMMAND` is left alone
-so an operator's `core.sshCommand` or `GIT_SSH` still selects their identity.
-`echo_stdout=False` everywhere, and the probe also suppresses stderr mirroring
-so a credential-bearing diagnostic is sanitized before it is shown.
+adapter. Methods, phrased in the policy's vocabulary rather than Git's:
+`is_valid_tag_ref`, `has_local_tag`, `head_commit`, `tag_commit`,
+`is_configured_remote`, `remote_tag_oid`; `rev-parse` syntax and `refs/tags/`
+prefixes stay inside the adapter. The remote probe is the only call that gets
+the prompt guard, the `-c http.lowSpeedLimit`/`http.lowSpeedTime` stall bound,
+and a whole-invocation deadline. `GIT_SSH_COMMAND` handling distinguishes two
+cases: an operator-supplied value is preserved, while an unconfigured
+repository gets `ssh -o BatchMode=yes` so the probe cannot prompt.
+`core.sshCommand` is read first, and a configured value also suppresses the
+default. `echo_stdout=False` everywhere, and the probe also suppresses stderr
+mirroring so a credential-bearing diagnostic is sanitized before it is shown.
 `GitOperationalError` carries sanitized, bounded detail. Repository-location
 variables are stripped from every invocation's environment.
 
@@ -726,3 +737,26 @@ The check failed on three points, and all three were right about the code.
 The minor point — CLI flag names inside the `ProvenanceSource` descriptions —
 follows the repository's existing `publish_skip.py` precedent, so it is left
 as-is and cited in the reply.
+
+## Twenty-first round: the resumed review
+
+CodeRabbit's resumed review raised seven findings; five were real defects in
+code or tests, and two were stale statements in this plan.
+
+1. `await_group_exit` could report a timeout for a child that met its budget:
+   the final sleep could overshoot the deadline, and the loop then returned
+   `False` without looking again. Sleeps are now capped to the remaining
+   budget, and one final non-blocking probe runs before reporting a timeout.
+2. A timer-driven POSIX wait escaped the interruption handler, because the
+   `return _await_timed_group(...)` sat before the `try`. A `KeyboardInterrupt`
+   there left the group running and the drain waiting out the deadline. The
+   whole wait now sits inside the handler, so an interrupt at any point
+   terminates and reaps.
+3. `test_run_preflight`'s "git status must not run" stub matched an exact argv
+   the guard never issues, so the test passed vacuously. It now matches the
+   program and subcommand.
+4. The developers' guide still told readers to pass `echo_stdout` directly;
+   `CaptureControls` carries both echo settings.
+5. This plan's own boundary description placed the HEAD guard straight after
+   the pre-flight, and its task text described the shared CLI version pattern
+   and an unconditional `GIT_SSH_COMMAND` policy. All three are corrected above.

@@ -2908,16 +2908,18 @@ Duration metrics aggregate a count and total seconds per label set via
 tests can inject cmd-mox or recording runners without depending on
 publish-specific infrastructure.
 
-Both runners take `echo_stdout` directly and accept a keyword-only
-`controls: CaptureControls | None` for everything else. `CaptureControls`
-bundles `echo_stderr`, which suppresses stderr mirroring while still capturing
-the text, `timeout`, a deadline for the whole invocation, and
-`max_capture_chars`, a per-stream capture cap that still drains the pipe so a
-chatty child cannot block. The defaults mirror both streams and wait
-indefinitely, so an unset `controls` keeps the historical behaviour. Bundling
-keeps the shared port at five parameters and groups the two properties of an
-invocation whose diagnostics the caller handles itself: it must not be shown
-unsanitized, and it must not hang.
+Both runners accept a keyword-only `controls: CaptureControls | None`, and
+`CaptureControls` carries **both** echo settings: `echo_stdout` and
+`echo_stderr`, each of which suppresses mirroring for its stream while still
+capturing the text. It also carries `timeout`, a deadline for the whole
+invocation, and `max_capture_chars`, a per-stream capture cap that still drains
+the pipe so a chatty child cannot block. The defaults mirror both streams and
+wait indefinitely, so an unset `controls` keeps the historical behaviour.
+Bundling keeps the shared port at four parameters and groups the properties of
+an invocation whose diagnostics the caller handles itself: it must not be shown
+unsanitized, and it must not hang. Callers write
+`controls=CaptureControls(echo_stdout=False)`; `echo_stdout` is not a separate
+argument.
 
 When a deadline expires, the production runner terminates the child, escalates
 to a kill after a short grace period, reaps it, and raises

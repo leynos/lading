@@ -82,8 +82,20 @@ def await_group_exit(process: subprocess.Popen[bytes], deadline: float) -> bool 
             return None
         if info is not None:
             return True
-        time.sleep(_GROUP_POLL_SECONDS)
-    return False
+        # Never sleep past the deadline: a later poll is wasted, and an exit
+        # that lands during the overshoot would be reported as a timeout.
+        time.sleep(min(_GROUP_POLL_SECONDS, max(0.0, deadline - time.monotonic())))
+    # One last look: the child may have exited between the final poll and now,
+    # and reporting a timeout for a child that met its budget would be wrong.
+    try:
+        info = os.waitid(
+            os.P_PID,
+            process.pid,
+            os.WEXITED | os.WNOWAIT | os.WNOHANG,
+        )
+    except ChildProcessError:
+        return None
+    return info is not None
 
 
 def _observe_exit(process: subprocess.Popen[bytes], timeout: float) -> float:

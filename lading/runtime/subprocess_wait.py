@@ -274,16 +274,18 @@ def _wait_with_deadline(
     """
     isolates = _isolates_process_group(context)
     timeout = context.timeout
-    if isolates and timeout is not None:
-        return _await_timed_group(process, context, timeout)
     try:
+        if isolates and timeout is not None:
+            return _await_timed_group(process, context, timeout)
         return _WaitOutcome(process.wait(timeout=context.timeout), expired=False)
     except subprocess.TimeoutExpired:
         return _terminate_then_report(process, context, isolates=isolates)
     except BaseException:
         # A timed invocation runs in its own session, so the caller's terminal
-        # signal never reached it. Release the child and its group first.
-        if context.timeout is not None:
+        # signal never reached it. Release the child and its group first. This
+        # covers an interrupt at any point above, including the observation
+        # loop, which would otherwise leave the group running.
+        if timeout is not None:
             terminate_and_reap(
                 process, isolate_group=isolates, grace=_granted_grace(context)
             )
