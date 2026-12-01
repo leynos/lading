@@ -1900,11 +1900,13 @@ Complete capture retains a stream's output in full, so a large output keeps its
 current memory cost. That is the capture path, and it is where the cost lives.
 The echo path is not additionally buffered: `max_echo_line_bytes=None` makes
 cuprum build no line limiter at all and write each chunk straight to the
-facade, so an unterminated line costs the facade nothing while it accumulates
-and only the capture buffer grows. This policy makes no bounded-memory claim
-and adds no truncation limit. It also promises no ordering between stdout and
-stderr; each stream is ordered with itself, and the two are relayed
-concurrently.
+facade, so -- with no line observer registered, which §7.6.5 requires -- an
+unterminated line costs the facade nothing while it accumulates and only the
+capture buffer grows. A registered line observer would instead keep the
+unterminated line until a line ending or end of stream, unbounded by
+`max_echo_line_bytes`. This policy makes no bounded-memory claim and adds no
+truncation limit. It also promises no ordering between stdout and stderr; each
+stream is ordered with itself, and the two are relayed concurrently.
 
 #### 7.6.5. Caller and cmd-mox boundary (R5)
 

@@ -605,7 +605,8 @@ Complete capture retains a stream's output in full and therefore carries a
 potentially unbounded memory cost; this policy makes no bounded-memory claim
 and introduces no new truncation limit. The cost is capture's, not echo's: with
 `max_echo_line_bytes=None` cuprum builds no line limiter and writes each chunk
-straight through, so an unterminated line adds no buffering on the echo path.
+straight through, so -- with the no-observer policy stated below -- an
+unterminated line adds no buffering on the echo path.
 
 R5: keep arguments positional, leave command-specific construction in callers,
 and preserve stdin distinctions (inheritance, empty text, and supplied data).
