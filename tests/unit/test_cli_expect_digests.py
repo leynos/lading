@@ -11,10 +11,14 @@ import pytest
 from lading import cli, cli_environment, config
 from lading.cli_options import PublishFlags
 from lading.commands import publish as publish_command
+from lading.utils.redaction import REDACTED
 
 if typ.TYPE_CHECKING:
     from lading.commands.publish_digest_config import CargoEnvironment
     from lading.workspace import WorkspaceCrate, WorkspaceGraph
+
+
+_SUMMARY_MARKER = "synthetic-summary-marker"
 
 
 @pytest.fixture(autouse=True)
@@ -50,8 +54,14 @@ def captured_options(
         """Capture the publish options and return a canned summary."""
         del workspace_root, configuration, workspace_model
         assert options is not None, "the CLI must pass PublishOptions"
+        scope = options.scope
+        assert (scope is not None) == (options.expect_digests is not None), (
+            "only checked publishes carry the parent scope"
+        )
         captured["options"] = options
-        return "publish"
+        if scope is not None:
+            scope.hide((_SUMMARY_MARKER,))
+        return f"publish {_SUMMARY_MARKER}"
 
     monkeypatch.setattr(publish_command, "run", fake_run)
     monkeypatch.setattr(cli, "load_workspace", lambda _, **__: graph)
@@ -73,15 +83,20 @@ def _environment(
 
 
 def test_expect_digests_path_reaches_the_publish_options(
-    tmp_path: Path, captured_options: dict[str, publish_command.PublishOptions]
+    tmp_path: Path,
+    captured_options: dict[str, publish_command.PublishOptions],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--expect-digests PATH`` is forwarded as a path, unresolved."""
+    """Forward the unresolved path and carry learned values back to output."""
     assert _publish(tmp_path, "--expect-digests", "digests.txt") == 0, (
         "publish must succeed with the stubbed run"
     )
 
     assert captured_options["options"].expect_digests == Path("digests.txt"), (
         "the path must reach the options unresolved"
+    )
+    assert capsys.readouterr().out.strip() == f"publish {REDACTED}", (
+        "the parser scope must receive values learned during publication"
     )
 
 

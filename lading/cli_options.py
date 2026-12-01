@@ -12,6 +12,8 @@ from pathlib import Path
 
 from cyclopts import Parameter
 
+from lading.utils.secret_scope import SecretScope
+
 WORKSPACE_ROOT_ENV_VAR = "LADING_WORKSPACE_ROOT"
 WORKSPACE_ROOT_REQUIRED_MESSAGE = "--workspace-root requires a value"
 WORKSPACE_PARAMETER = Parameter(
@@ -291,3 +293,7 @@ __all__ = [
     "VersionArgument",
     "WorkspaceRootOption",
 ]
+
+
+# Filled by the entry point after parsing, never by an option on the command line.
+PublishScope = typ.Annotated[SecretScope | None, Parameter(parse=False)]

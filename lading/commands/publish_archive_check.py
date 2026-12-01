@@ -199,26 +199,6 @@ class ArchiveVerifier:
         """Record that no archive for ``crate`` could be compared."""
         self.recorder.record(crate, ArchiveOutcome.UNVERIFIED, reason)
 
-    def fetch_published_digest(self, crate: WorkspaceCrate) -> str | None:
-        """Fetch the digest crates.io holds for ``crate``'s version.
-
-        The injected fetcher may contact crates.io and report transport
-        telemetry. This method leaves the verifier's comparison outcomes alone.
-        A failed lookup propagates as an error.
-
-        Returns
-        -------
-        str | None
-            The published archive's digest, or ``None`` when not yet published.
-
-        Raises
-        ------
-        PublishedArchiveUnavailableError
-            If the published archive cannot be fetched or hashed, so whether
-            the version is published is unknown.
-        """  # ruff: ignore[docstring-extraneous-exception]  # raised by the injected fetcher
-        return self.fetch(crate.name, crate.version)
-
     def decide_published(self, crate: WorkspaceCrate) -> PublishedDecision:
         """Decide, record and report an already-published version (a command).
 
@@ -239,7 +219,7 @@ class ArchiveVerifier:
             recorded as unavailable first.
         """  # ruff: ignore[docstring-extraneous-exception]  # raised by _apply_decision
         try:
-            published = self.fetch_published_digest(crate)
+            published = self.fetch(crate.name, crate.version)
         except PublishedArchiveUnavailableError:
             detail = "published archive lookup failed"
             self.recorder.record(crate, ArchiveOutcome.UNAVAILABLE, detail)

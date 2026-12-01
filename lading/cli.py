@@ -31,7 +31,6 @@ from .cli_app import create_app
 from .cli_entrypoint import _dispatch_and_print as _dispatch_and_print
 from .cli_entrypoint import _dispatch_with_diagnostics as _dispatch_with_diagnostics
 from .cli_entrypoint import main as main
-from .cli_environment import hidden_environment
 from .cli_helpers import _LADING_HANDLER_NAME as _LADING_HANDLER_NAME
 from .cli_helpers import LOG_LEVEL_ENV_VAR as LOG_LEVEL_ENV_VAR
 from .cli_helpers import _configure_logging as _configure_logging
@@ -50,6 +49,7 @@ from .cli_options import (
     WORKSPACE_PARAMETER,
     BumpFlags,
     PublishFlags,
+    PublishScope,
 )
 from .cli_options import (
     WORKSPACE_ROOT_ENV_VAR as WORKSPACE_ROOT_ENV_VAR,
@@ -90,14 +90,13 @@ from .cli_options import (
 from .cli_options import (
     WorkspaceRootOption as WorkspaceRootOption,
 )
+from .cli_redaction import protected_environment
 from .cli_runner import _CMD_MOX_STUB_ENV as _CMD_MOX_STUB_ENV
 from .cli_runner import _select_runner as _select_runner
 from .commands import publish_staging as publish_staging
 from .runtime import subprocess_runner as subprocess_runner
 from .utils import normalize_workspace_root
 from .utils.confinement import BumpPreflightError as BumpPreflightError
-from .utils.log_redaction import protect_scope_logging
-from .utils.secret_scope import use_secrets
 from .workspace import (
     WorkspaceGraph,
     load_bump_workspace,
@@ -109,9 +108,8 @@ from .workspace import (
 from .workspace import metadata as metadata_module
 
 if typ.TYPE_CHECKING:
-    from .commands.publish_digest_config import CargoEnvironment
+    from .cli_redaction import CheckedPublishContext
     from .runtime import CommandRunner
-    from .utils.secret_scope import SecretScope
 
 
 # ``python -m lading.cli`` executes this module a second time as ``__main__``
@@ -132,7 +130,7 @@ def _run_with_context(
     ],
     *,
     workspace_loader: WorkspaceLoader | None = None,
-    environment: CargoEnvironment | None = None,
+    checked: CheckedPublishContext | None = None,
 ) -> str:
     """Execute ``runner`` with configuration and workspace data.
 
@@ -145,41 +143,27 @@ def _run_with_context(
     workspace_loader : WorkspaceLoader | None
         Workspace discovery function. ``None`` uses :func:`load_workspace`;
         bump passes the confined, read-only loader.
-    environment : CargoEnvironment | None
-        Given only for a digest-checked publish, which both makes the default
-        discovery run ``cargo metadata --locked`` (so a stale lockfile fails
-        rather than being updated before the publish begins) and always hides
-        ``environment.secrets``.
+    checked : CheckedPublishContext | None
+        Checked publication's environment and scope. Its discovery uses
+        ``cargo metadata --locked`` and hides registry credentials.
 
     Returns
     -------
     str
         The command's rendered summary.
     """
-    home = (
-        None
-        if environment is None
-        else environment.credential_homes or environment.cargo_home
+    home = None if checked is None else checked.environment.command_home
+    scope = None if checked is None else checked.scope
+    active_runner = _select_runner(scope, cargo_home=home)
+    loader = workspace_loader or (
+        load_workspace
+        if scope is None
+        else partial(load_workspace, locked=True, redact=scope.redact)
     )
-    hidden: AbstractContextManager[SecretScope | None] = (
-        nullcontext() if environment is None else use_secrets(environment.secrets)
-    )
-    # Entered before the configuration is loaded: a configuration error can
-    # quote `lading.toml`, which may hold a token, and leaving the scope
-    # sanitizes it.
-    with hidden as scope, protect_scope_logging(scope):
-        # The runner is given the open scope, which it extends with the tokens
-        # each command brings, so they stay hidden from later messages.
-        active_runner = _select_runner(scope, cargo_home=home)
-        loader = workspace_loader or (
-            load_workspace
-            if scope is None
-            else partial(load_workspace, locked=True, redact=scope.redact)
-        )
-        configuration, configuration_scope = _command_configuration(workspace_root)
-        with configuration_scope, metadata_module.use_command_runner(active_runner):
-            workspace_model = loader(workspace_root)
-            return runner(workspace_root, configuration, workspace_model, active_runner)
+    configuration, configuration_scope = _command_configuration(workspace_root)
+    with configuration_scope, metadata_module.use_command_runner(active_runner):
+        workspace_model = loader(workspace_root)
+        return runner(workspace_root, configuration, workspace_model, active_runner)
 
 
 def _command_configuration(
@@ -316,6 +300,7 @@ def publish(
     workspace_root: typ.Annotated[Path | None, WORKSPACE_PARAMETER] = None,
     *,
     flags: typ.Annotated[PublishFlags, Parameter(name="*")] = _DEFAULT_PUBLISH_FLAGS,
+    scope: PublishScope = None,
 ) -> str:
     """Run pre-flight checks, package crates, and execute cargo publish.
 
@@ -359,6 +344,8 @@ def publish(
         before upload. It compares the archive produced by ``cargo publish``
         after that command finishes, so an upload mismatch is detected only
         after upload. Cargo runs with ``--locked`` (issue #419).
+    scope : SecretScope | None
+        The entry point's parent scope for redacting diagnostics and output.
 
     Returns
     -------
@@ -373,19 +360,28 @@ def publish(
     True
     """
     resolved = normalize_workspace_root(workspace_root)
-    is_checked = flags.expect_digests is not None
-    # Resolved only when digests are expected, so an ordinary publish neither
-    # reads Cargo's credentials file nor changes behaviour.
-    environment = hidden_environment(os.environ) if is_checked else None
+    protection = (
+        nullcontext()
+        if flags.expect_digests is None
+        else protected_environment(os.environ, parent=scope)
+    )
+    with protection as checked:
+        return _publish_with_context(resolved, flags, checked)
+
+
+def _publish_with_context(
+    root: Path, flags: PublishFlags, checked: CheckedPublishContext | None
+) -> str:
+    """Bind workspace discovery and command execution to the same scope."""
     return _run_with_context(
-        resolved,
+        root,
         lambda root, configuration, workspace, command_runner: commands.publish.run(
             root,
             configuration,
             workspace,
-            options=_publish_options(flags, command_runner, environment),
+            options=_publish_options(flags, command_runner, checked),
         ),
-        environment=environment,
+        checked=checked,
     )
 
 
@@ -410,7 +406,7 @@ def _resolve_allow_dirty(flags: PublishFlags) -> bool:
 def _publish_options(
     flags: PublishFlags,
     command_runner: CommandRunner,
-    environment: CargoEnvironment | None = None,
+    checked: CheckedPublishContext | None = None,
 ) -> commands.publish.PublishOptions:
     """Translate the CLI flag bundle into the publish command's options."""
     return commands.publish.PublishOptions(
@@ -437,7 +433,8 @@ def _publish_options(
         expect_digests=flags.expect_digests,
         # Read here, at the composition root, so the publish command stays
         # free of ambient state. Only an expectation run consults it.
-        cargo_environment=environment,
+        cargo_environment=None if checked is None else checked.environment,
+        scope=None if checked is None else checked.scope,
         command_runner=command_runner,
     )
 

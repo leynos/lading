@@ -2,7 +2,6 @@
 
 import collections.abc as cabc
 import contextlib
-import contextvars
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -240,68 +239,33 @@ def test_secret_scope_alone_leaves_process_logging_unchanged() -> None:
         assert logging.Logger.makeRecord is original_make_record, "keep record creation"
 
 
-def test_log_hooks_are_restored_after_nested_and_overlapping_scopes() -> None:
+def test_log_hooks_are_restored_after_nested_scopes() -> None:
     """The process-wide logging hooks are exactly as before once scopes end."""
     original_factory = logging.getLogRecordFactory()
     original_make_record = logging.Logger.makeRecord
     outer = _logged_scope((_LEAK,))
     inner = _logged_scope(("other-secret-value",))
 
-    # Nested: inner opens and closes inside outer.
     with outer:
+        active_factory = logging.getLogRecordFactory()
+        active_make_record = logging.Logger.makeRecord
+        assert active_factory is not original_factory, (
+            "the outer scope installs protection"
+        )
         with inner:
-            assert logging.getLogRecordFactory() is not original_factory, (
-                "the factory must be wrapped while a scope is open"
+            assert logging.getLogRecordFactory() is active_factory, (
+                "overlapping scopes share the installed protection handle"
             )
-        assert logging.getLogRecordFactory() is not original_factory, (
+            assert logging.Logger.makeRecord is active_make_record, (
+                "overlapping scopes also share the extras hook"
+            )
+        assert logging.getLogRecordFactory() is active_factory, (
             "the outer scope's factory must remain after the inner one ends"
         )
     assert logging.getLogRecordFactory() is original_factory, "nested: factory restored"
     assert logging.Logger.makeRecord is original_make_record, (
         "nested: makeRecord restored"
     )
-
-    # Overlapping: the first scope closes while the second is still open.
-    _run_overlapping_scopes(original_factory, original_make_record)
-
-
-def _run_overlapping_scopes(
-    original_factory: cabc.Callable[..., logging.LogRecord],
-    original_make_record: object,
-) -> None:
-    """Close the first of two scopes while the second is open, then check.
-
-    Each scope enters and exits in its own :class:`contextvars.Context`, as two
-    tasks or threads would, so each ``ContextVar.reset`` restores only what its
-    own scope changed and no secret stays active once both have ended.
-    """
-    first, second = _logged_scope((_LEAK,)), _logged_scope(("another-secret-value",))
-    first_context, second_context = (
-        contextvars.copy_context(),
-        contextvars.copy_context(),
-    )
-    open_scopes: list[
-        tuple[contextvars.Context, contextlib.AbstractContextManager[object]]
-    ] = []
-    try:
-        for context, scope in ((first_context, first), (second_context, second)):
-            context.run(scope.__enter__)
-            open_scopes.append((context, scope))
-        while open_scopes:
-            context, scope = open_scopes.pop(0)
-            context.run(scope.__exit__, None, None, None)
-    finally:
-        for context, scope in open_scopes:
-            context.run(scope.__exit__, None, None, None)
-
-    assert logging.getLogRecordFactory() is original_factory, (
-        "overlapping: factory restored"
-    )
-    assert logging.Logger.makeRecord is original_make_record, (
-        "overlapping: makeRecord restored"
-    )
-    with use_secrets() as next_scope:
-        assert next_scope.redact(_LEAK) == _LEAK, "a new scope has no inherited value"
 
 
 def test_log_hooks_keep_the_second_thread_protected_after_the_first_exits() -> None:

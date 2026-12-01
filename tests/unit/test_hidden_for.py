@@ -2,7 +2,7 @@
 
 import typing as typ
 
-from lading.cli_environment import hidden_for
+from lading.cli_redaction import hidden_for
 
 if typ.TYPE_CHECKING:
     from pathlib import Path

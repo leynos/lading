@@ -68,6 +68,11 @@ class CargoEnvironment:
     secrets: tuple[str, ...] = dc.field(default=(), repr=False)
     credential_homes: CargoCredentialHomes | None = None
 
+    @property
+    def command_home(self) -> CargoCredentialHomes | Path | None:
+        """The lookup rules when available, otherwise the Cargo home."""
+        return self.credential_homes or self.cargo_home
+
 
 def effective_default_registry(
     env_default: str | None, configured: cabc.Iterable[str | None]

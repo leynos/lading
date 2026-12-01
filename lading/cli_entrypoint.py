@@ -8,25 +8,29 @@ and diagnostics. Command adapters live in :mod:`lading.cli`.
 import collections.abc as cabc
 import os
 import sys
+import typing as typ
 from functools import partial
 
 from cyclopts import CycloptsError
 
 from . import config
 from .cli_app import app
-from .cli_environment import hidden_for, print_error
 from .cli_helpers import (
     _configure_logging,
     _extract_workspace_override,
     _recorded_command_tokens,
     _workspace_env,
 )
+from .cli_redaction import hidden_for, print_error
 from .commands import publish_staging
 from .commands.bump import BumpOptionsError
 from .commands.bump_manifest_rewrite_model import ManifestRewriteError
 from .utils import metrics, normalize_workspace_root
 from .utils.confinement import BumpPreflightError
 from .workspace import WorkspaceModelError
+
+if typ.TYPE_CHECKING:
+    from .utils.secret_scope import SecretScope
 
 
 def _redact_parse_error(
@@ -37,15 +41,14 @@ def _redact_parse_error(
 
 
 def _dispatch_and_print(
-    tokens: cabc.Sequence[str], *, redact: cabc.Callable[[str], str] = str
+    tokens: cabc.Sequence[str],
+    *,
+    redact: cabc.Callable[[str], str] = str,
+    scope: SecretScope | None = None,
 ) -> int:
     """Execute the Cyclopts app and print command results."""
     try:
-        result = (
-            app(tokens, error_formatter=partial(_redact_parse_error, redact=redact))
-            if redact is not str
-            else app(tokens)
-        )
+        result = _execute(tokens, redact=redact, scope=scope)
     except SystemExit as err:
         code = err.code
         if code is None:
@@ -67,6 +70,24 @@ def _dispatch_and_print(
             print(redact(str(result)))
             status = 0
     return status
+
+
+def _execute(
+    tokens: cabc.Sequence[str],
+    *,
+    redact: cabc.Callable[[str], str],
+    scope: SecretScope | None,
+) -> object:
+    """Execute Cyclopts and bind the CLI's scope only to commands accepting it."""
+    if redact is str:
+        return app(tokens)
+    formatter = partial(_redact_parse_error, redact=redact)
+    if scope is None:
+        return app(tokens, error_formatter=formatter)
+    command, arguments, ignored = app.parse_args(tokens, error_formatter=formatter)
+    if "scope" in ignored:
+        arguments.arguments["scope"] = scope
+    return command(*arguments.args, **arguments.kwargs)
 
 
 def main(argv: cabc.Sequence[str] | None = None) -> int:
@@ -92,10 +113,10 @@ def main(argv: cabc.Sequence[str] | None = None) -> int:
     tokens = list(sys.argv[1:] if argv is None else argv)
     # The composition root: the one place the ambient environment is read.
     with hidden_for(tokens, os.environ) as scope:
-        return _main(tokens, redact=str if scope is None else scope.redact)
+        return _main(tokens, scope=scope)
 
 
-def _main(argv: cabc.Sequence[str], *, redact: cabc.Callable[[str], str]) -> int:
+def _main(argv: cabc.Sequence[str], *, scope: SecretScope | None) -> int:
     """Run the command line for ``argv``; see :func:`main`.
 
     Returns
@@ -103,6 +124,7 @@ def _main(argv: cabc.Sequence[str], *, redact: cabc.Callable[[str], str]) -> int
     int
         The process exit code.
     """
+    redact = str if scope is None else scope.redact
     try:
         _configure_logging()
         # Flush the accumulated metrics summary when this CLI process exits.
@@ -132,7 +154,7 @@ def _main(argv: cabc.Sequence[str], *, redact: cabc.Callable[[str], str]) -> int
                 config.use_configuration(configuration),
                 _recorded_command_tokens(remaining),
             ):
-                return _dispatch_with_diagnostics(remaining, redact=redact)
+                return _dispatch_with_diagnostics(remaining, redact=redact, scope=scope)
         finally:
             app.config = previous_config
     except KeyboardInterrupt:
@@ -156,7 +178,10 @@ def _manifest_rewrite_detail(error: ManifestRewriteError) -> str:
 
 
 def _dispatch_with_diagnostics(
-    remaining: cabc.Sequence[str], *, redact: cabc.Callable[[str], str] = str
+    remaining: cabc.Sequence[str],
+    *,
+    redact: cabc.Callable[[str], str] = str,
+    scope: SecretScope | None = None,
 ) -> int:
     """Dispatch ``remaining`` and translate expected domain failures.
 
@@ -173,7 +198,9 @@ def _dispatch_with_diagnostics(
         model failure keeps its established ``Workspace error:`` diagnostic.
     """
     try:
-        return _dispatch_and_print(remaining, redact=redact)
+        if scope is None:
+            return _dispatch_and_print(remaining, redact=redact)
+        return _dispatch_and_print(remaining, redact=redact, scope=scope)
     except ManifestRewriteError as exc:
         # A configured fixture rewrite failed before or during the commit;
         # the message names the offending manifest or pattern, and a write

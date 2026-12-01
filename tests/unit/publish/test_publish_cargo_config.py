@@ -13,7 +13,7 @@ from lading.commands.publish_digest_config import (
     effective_default_registry,
     refuse_alternate_default_at,
 )
-from lading.commands.publish_digest_run import registry_defaults_at
+from lading.commands.publish_digest_registry import registry_defaults_at
 from lading.commands.publish_errors import ExpectedDigestsError
 
 if typ.TYPE_CHECKING:

@@ -237,6 +237,9 @@ class PreflightRequest:
     secrets:
         Known secret values to keep out of failure messages that quote a
         command's arguments.
+    scope : SecretScope | None
+        Parent scope for a checked publish. It receives values learned from
+        auxiliary commands and their environment overrides.
 
     Examples
     --------
@@ -250,6 +253,7 @@ class PreflightRequest:
     clock: cabc.Callable[[], float] = time.perf_counter
     skip: SkipPreflightDecision | None = None
     secrets: tuple[str, ...] | None = None
+    scope: SecretScope | None = dc.field(default=None, repr=False)
 
 
 def _run_preflight_checks(workspace_root: Path, request: PreflightRequest) -> None:
@@ -259,12 +263,15 @@ def _run_preflight_checks(workspace_root: Path, request: PreflightRequest) -> No
     captured output also hide any registry token the pre-flight's own
     environment overrides carry. See :func:`_run_checks` for the checks.
     """
-    if request.secrets is None:
+    if request.secrets is None and request.scope is None:
         _run_checks(workspace_root, request)
         return
     overrides = request.configuration.preflight.env_overrides
-    hidden = (*request.secrets, *registry_token_values(dict(overrides)))
-    with use_secrets(hidden) as scope, protect_scope_logging(scope):
+    hidden = (*(request.secrets or ()), *registry_token_values(dict(overrides)))
+    with (
+        use_secrets(hidden, parent=request.scope) as scope,
+        protect_scope_logging(scope),
+    ):
         _run_checks(workspace_root, request, scope=scope)
 
 

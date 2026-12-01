@@ -102,7 +102,8 @@ def handle_index_missing_version(
         failure,
         handling=_IndexMissingVersionHandling(
             plan=plan,
-            options=options,
+            allow_unpublished_workspace_deps=options.allow_unpublished_workspace_deps,
+            redact=options.redact,
             logger=LOGGER,
             crate_display=crate_display,
         ),

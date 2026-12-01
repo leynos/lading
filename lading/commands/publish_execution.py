@@ -159,6 +159,54 @@ def _run_timed_cargo(
     return _TimedCargoResult(exit_code, stdout, stderr, elapsed)
 
 
+def discovery_runner(
+    scope: SecretScope | None,
+    cargo_home: CargoCredentialHomes | Path | None,
+    override: CommandRunner | None,
+) -> CommandRunner | None:
+    """Return the runner for workspace discovery, only when digests are expected.
+
+    Without digests discovery keeps its ambient runner, so behaviour is as
+    before. With them it uses the injected runner, or one that hides the
+    caller's registry tokens, so ``cargo metadata`` output cannot leak one.
+    ``scope`` is the run's open secret scope, which that runner extends with
+    the tokens each command brings.
+
+    Returns
+    -------
+    CommandRunner | None
+        The runner to install around discovery, or ``None`` for the ambient one.
+    """
+    return (
+        None
+        if scope is None
+        else override or redacting_runner(scope, cargo_home=cargo_home)
+    )
+
+
+def command_runner(
+    scope: SecretScope | None,
+    cargo_home: CargoCredentialHomes | Path | None,
+    override: CommandRunner | None,
+) -> CommandRunner:
+    """Return the injected runner, or the default one.
+
+    With digests expected (``scope`` is the run's open secret scope) the
+    default runner hides the caller's registry tokens from subprocess output,
+    so a programmatic caller gets the same protection as the command line.
+
+    Returns
+    -------
+    CommandRunner
+        The runner for this publish.
+    """
+    if override is not None:
+        return override
+    if scope is None:
+        return invoke
+    return redacting_invoke(scope, cargo_home=cargo_home)
+
+
 __all__ = [
     "CARGO_DURATION_METRIC",
     "_CargoInvocation",

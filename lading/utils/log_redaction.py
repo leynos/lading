@@ -6,35 +6,22 @@ it happens wherever a record can be created or formatted, and a record can come
 from any logger and be handled by a handler attached anywhere, so three hooks
 are used, each switched on only while a digest-checked run holds secrets:
 
-- a :class:`RecordFactory` wrapping the record factory, which redacts the
+- a :class:`LogRedaction` wrapping the record factory, which redacts the
   message (arguments applied), traceback and stack text as the record is
   created;
-- a :class:`MakeRecordPatch` wrapping ``logging.Logger.makeRecord``, because
+- a wrapper around ``logging.Logger.makeRecord``, because
   ``extra`` fields are applied after the factory has run;
 - a :class:`RedactingFilter` on the root logger's handlers (and on any handler
   :func:`protect_handler` is given later), as a further layer.
 
-The hooks take the redaction as a function. Command entry points install and
-remove them through :func:`protect_scope_logging` for a checked run.
-
-Both wrappers are removed, not merely disabled, when their scope ends, even if
-scopes overlap rather than nest: a wrapper whose successor is still installed
-stays in the chain, switched off, and the next removal skips over it.
-
-Examples
---------
->>> import logging
->>> hook = LogRedaction(lambda text: text.replace("hunter2", "X"))
->>> logging.getLogRecordFactory() is not logging.LogRecord
-True
->>> hook.remove()
->>> logging.getLogRecordFactory() is logging.LogRecord
-True
+Command entry points acquire a protection handle through
+:func:`protect_scope_logging`. Overlapping runs share one installed hook.
+The handle owns the active scopes and removes the hook when the last scope
+leaves. The previous logging factory and method then take over again.
 """
 
 import collections.abc as cabc
 import contextlib
-import itertools
 import logging
 import threading
 import typing as typ
@@ -48,9 +35,7 @@ if typ.TYPE_CHECKING:
 _STANDARD_ATTRIBUTES = frozenset(logging.makeLogRecord({}).__dict__)
 # Serialize hook registration and restoration. Record emission only reads a
 # snapshot of the active scopes and never needs to acquire this lock.
-_HOOK_LOCK = threading.RLock()
-_LIVE: list[RedactingFilter] = []
-_LOGGED: list[SecretScope] = []
+_HOOK_LOCK = threading.Lock()
 
 
 def redact_record(record: logging.LogRecord, redact: Redact) -> None:
@@ -118,194 +103,120 @@ class RedactingFilter(logging.Filter):
         return True
 
 
-class _Hook(typ.Protocol):
-    """What a wrapper exposes so a later removal can skip it."""
+class LogRedaction:
+    """Own the three process-wide hooks while protected runs are active.
 
-    previous: object
-
-    def is_disabled(self) -> bool:
-        """Whether the wrapper has been switched off."""
-        raise NotImplementedError
-
-
-def _unwrapped(previous: object) -> object:
-    """Return what to reinstall: ``previous``, skipping wrappers switched off.
-
-    A wrapper is either a hook object or a function tagged with its ``owner``
-    hook; each exposes ``is_disabled`` and the ``previous`` it wrapped.
-
-    Returns
-    -------
-    object
-        The first wrapped value that is not a switched-off wrapper.
-    """
-    result = previous
-    while hasattr(owner := getattr(result, "owner", result), "is_disabled"):
-        hook = typ.cast("_Hook", owner)
-        if not hook.is_disabled():
-            break
-        result = hook.previous
-    return result
-
-
-class _Switchable:
-    """What both wrappers share: a switch, and the ``previous`` they wrapped."""
-
-    previous: object
-
-    def __init__(self, previous: object) -> None:
-        """Wrap ``previous``, initially switched on."""
-        self.previous = previous
-        self._enabled = True
-
-    def is_disabled(self) -> bool:
-        """Whether this wrapper has been switched off."""
-        return not self._enabled
-
-
-class RecordFactory(_Switchable):
-    """A log-record factory that redacts each record as it is created.
-
-    Parameters
-    ----------
-    previous : Callable[..., logging.LogRecord]
-        The factory being wrapped.
-    redact : Redact
-        Replaces secrets in one string.
+    The instance is also the installed record factory, allowing overlapping
+    entry points to join the same protection without a global registry. The
+    previous hooks are supplied by the entry point that first installs it.
     """
 
     def __init__(
-        self, previous: cabc.Callable[..., logging.LogRecord], redact: Redact
+        self,
+        previous_factory: cabc.Callable[..., logging.LogRecord],
+        previous_make_record: cabc.Callable[..., logging.LogRecord],
     ) -> None:
-        """Wrap ``previous``, redacting until :meth:`disable`."""
-        super().__init__(previous)
-        self._call_previous = previous
-        self._redact = redact
+        """Capture the hooks to restore when protection ends."""
+        self._previous_factory = previous_factory
+        self._previous_make_record = previous_make_record
+        self.handler_filter = RedactingFilter(self.redact)
+        self._scopes: tuple[SecretScope, ...] = ()
+        self._installed_make_record: cabc.Callable[..., logging.LogRecord] | None = None
+
+    def redact(self, text: str) -> str:
+        """Hide the union of active secrets, longest value first."""
+        scopes = self._scopes
+        return redact_text(
+            text, tuple(value for scope in scopes for value in scope.secrets)
+        )
 
     def __call__(self, *args: object, **kwargs: object) -> logging.LogRecord:
-        """Create a record with the wrapped factory, then redact it.
-
-        Returns
-        -------
-        logging.LogRecord
-            The redacted record.
-        """
-        record = self._call_previous(*args, **kwargs)
-        if self._enabled:
-            redact_record(record, self._redact)
+        """Create and redact a record before any handler receives it."""
+        record = self._previous_factory(*args, **kwargs)
+        if self._scopes:
+            redact_record(record, self.redact)
         return record
 
-    def disable(self) -> None:
-        """Switch off, and unwrap if this is still the installed factory."""
-        self._enabled = False
-        if logging.getLogRecordFactory() is self:
-            logging.setLogRecordFactory(
-                typ.cast(
-                    "cabc.Callable[..., logging.LogRecord]", _unwrapped(self.previous)
-                )
-            )
+    def make_record(
+        self, logger: logging.Logger, *args: object, **kwargs: object
+    ) -> logging.LogRecord:
+        """Redact extras after the preceding method has attached them."""
+        record = self._previous_make_record(logger, *args, **kwargs)
+        if self._scopes:
+            redact_extras(record, self.redact)
+        return record
 
+    def install(self) -> None:
+        """Install this handle after its first scope has been registered."""
+        for handler in logging.getLogger().handlers:
+            self.handler_filter.attach(handler)
+        logging.setLogRecordFactory(self)
 
-class MakeRecordPatch(_Switchable):
-    """Wraps ``logging.Logger.makeRecord`` so ``extra`` fields are redacted too.
-
-    Parameters
-    ----------
-    redact : Redact
-        Replaces secrets in one string.
-    """
-
-    def __init__(self, redact: Redact) -> None:
-        """Install the wrapper around the current ``Logger.makeRecord``."""
-        previous: cabc.Callable[..., logging.LogRecord] = logging.Logger.makeRecord
-        super().__init__(previous)
-        self._call_previous: cabc.Callable[..., logging.LogRecord] = previous
-        self._redact = redact
-
+        # Keep a real function on Logger so its descriptor binds the logger.
         def make_record(
             logger: logging.Logger, *args: object, **kwargs: object
         ) -> logging.LogRecord:
-            """Make the record with the wrapped method, then redact it."""
-            record = self._call_previous(logger, *args, **kwargs)
-            if self._enabled:
-                redact_extras(record, self._redact)
-            return record
+            """Delegate record creation to this protection handle."""
+            return self.make_record(logger, *args, **kwargs)
 
-        make_record.owner = self  # ty: ignore[unresolved-attribute] -- tags the wrapper with its hook
-        self._installed = make_record
-        setattr(logging.Logger, "makeRecord", make_record)  # ruff: ignore[set-attr-with-constant] -- class-level wrap; direct assignment fails type checking
+        self._installed_make_record = make_record
+        setattr(logging.Logger, "makeRecord", make_record)  # ruff: ignore[set-attr-with-constant] -- assignment changes the class method
 
-    def disable(self) -> None:
-        """Switch off, and unwrap if this is still the installed method."""
-        self._enabled = False
-        if logging.Logger.makeRecord is self._installed:
-            setattr(logging.Logger, "makeRecord", _unwrapped(self.previous))  # ruff: ignore[set-attr-with-constant] -- restores the wrapped method
+    def register(self, scope: SecretScope) -> None:
+        """Make a new invocation's secrets visible to the installed hooks."""
+        self._scopes = (*self._scopes, scope)
 
-
-class LogRedaction:
-    """All three hooks, installed together and removed together.
-
-    Parameters
-    ----------
-    redact : Redact
-        Replaces secrets in one string.
-    """
-
-    def __init__(self, redact: Redact) -> None:
-        """Install the filter, factory and ``makeRecord`` wrapper."""
-        self._filter = RedactingFilter(redact)
-        with _HOOK_LOCK:
-            for handler in logging.getLogger().handlers:
-                self._filter.attach(handler)
-            _LIVE.append(self._filter)
-            self._factory = RecordFactory(logging.getLogRecordFactory(), redact)
-            logging.setLogRecordFactory(self._factory)
-            self._patch = MakeRecordPatch(redact)
-
-    def remove(self) -> None:
-        """Remove every hook, restoring what was installed before."""
-        with _HOOK_LOCK:
-            self._patch.disable()
-            self._factory.disable()
-            _LIVE.remove(self._filter)
-            self._filter.detach_all()
-
-
-def _redact_logged(text: str) -> str:
-    """Replace overlapping values whole, using every protected scope."""
-    values = itertools.chain.from_iterable(scope.secrets for scope in tuple(_LOGGED))
-    return redact_text(text, tuple(values))
+    def release(self, scope: SecretScope) -> None:
+        """Hand off the scope's secrets before withdrawing protection."""
+        scope.promote()
+        scopes = list(self._scopes)
+        scopes.remove(scope)
+        self._scopes = tuple(scopes)
+        if self._scopes:
+            return
+        if logging.getLogRecordFactory() is self:
+            logging.setLogRecordFactory(self._previous_factory)
+        if logging.Logger.makeRecord is self._installed_make_record:
+            setattr(logging.Logger, "makeRecord", self._previous_make_record)  # ruff: ignore[set-attr-with-constant] -- restores the previous method
+        self.handler_filter.detach_all()
 
 
 @contextlib.contextmanager
-def protect_scope_logging(scope: SecretScope | None) -> cabc.Generator[None]:
-    """Install log protection for the supplied scope and remove it on exit.
+def protect_scope_logging(
+    scope: SecretScope | None,
+) -> cabc.Generator[LogRedaction | None]:
+    """Register the scope for the duration of a command.
 
-    A plain invocation supplies no scope. Overlapping protected calls use the
-    union of their secrets so either thread can safely emit log records.
+    A plain invocation supplies no scope. The lock protects transitions
+    between runs and is released before command execution and log emission.
+
+    Yields
+    ------
+    LogRedaction | None
+        The installed protection handle, or ``None`` for a plain invocation.
     """
     if scope is None:
-        yield
+        yield None
         return
     with _HOOK_LOCK:
-        hooks = LogRedaction(_redact_logged)
-        _LOGGED.append(scope)
+        factory = logging.getLogRecordFactory()
+        if isinstance(factory, LogRedaction):
+            hooks = factory
+            hooks.register(scope)
+        else:
+            hooks = LogRedaction(factory, logging.Logger.makeRecord)
+            hooks.register(scope)
+            hooks.install()
     try:
-        yield
+        yield hooks
     finally:
-        # Keep the child visible until its parent knows what the child learned.
         with _HOOK_LOCK:
-            scope.promote()
-            hooks.remove()
-            _LOGGED.remove(scope)
+            hooks.release(scope)
 
 
 def protect_handler(handler: logging.Handler) -> None:
-    """Put every live redaction filter on ``handler``.
-
-    Logging is configured after the command-line entry point has activated its
-    secrets, so a handler created then would otherwise miss the filter.
-    """
+    """Protect a root handler added after the command entry point starts."""
     with _HOOK_LOCK:
-        for redaction in _LIVE:
-            redaction.attach(handler)
+        factory = logging.getLogRecordFactory()
+        if isinstance(factory, LogRedaction):
+            factory.handler_filter.attach(handler)

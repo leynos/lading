@@ -22,8 +22,8 @@ Examples
 
 import collections.abc as cabc
 import contextlib
-import contextvars
 import itertools
+import threading
 import typing as typ
 
 from lading.utils.exception_redaction import sanitize_exception
@@ -48,12 +48,13 @@ class SecretScope:
     '<redacted> <redacted>'
     """
 
-    __slots__ = ("_own", "parent")
+    __slots__ = ("_lock", "_own", "parent")
 
     def __init__(
         self, secrets: cabc.Iterable[str] = (), *, parent: SecretScope | None = None
     ) -> None:
         """Hold ``secrets`` beneath ``parent``."""
+        self._lock = threading.Lock()
         self._own = ordered_secrets(secrets)
         self.parent = parent
 
@@ -81,7 +82,9 @@ class SecretScope:
         The tuple is replaced whole, so a concurrent reader sees either the
         old or the new set.
         """
-        self._own = ordered_secrets((*self._own, *values))
+        added = tuple(values)
+        with self._lock:
+            self._own = ordered_secrets((*self._own, *added))
 
     def promote(self) -> None:
         """Carry learned values into the enclosing scope."""
@@ -99,31 +102,26 @@ class SecretScope:
         return redact_text(text, self.secrets)
 
 
-# The innermost open scope in this context.
-_ACTIVE: contextvars.ContextVar[SecretScope | None] = contextvars.ContextVar(
-    "lading_active_secrets", default=None
-)
-
-
 def _raise_replacement(safe: Exception) -> typ.Never:
     """Raise with the sanitized explicit cause."""
     raise safe from safe.__cause__
 
 
 @contextlib.contextmanager
-def use_secrets(secrets: cabc.Iterable[str] = ()) -> cabc.Generator[SecretScope]:
+def use_secrets(
+    secrets: cabc.Iterable[str] = (), *, parent: SecretScope | None = None
+) -> cabc.Generator[SecretScope]:
     """Track known values during the block and sanitize escaping exceptions.
 
-    When the block ends, the scope hands the values it learned to the enclosing
-    scope. A command that needs log protection installs it at its entry point.
+    When the block ends, the scope hands learned values to the supplied
+    ``parent``. Command entry points install log protection separately.
 
     Yields
     ------
     SecretScope
         The explicit handle to give to a runner that may learn further values.
     """
-    scope = SecretScope(secrets, parent=_ACTIVE.get())
-    token = _ACTIVE.set(scope)
+    scope = SecretScope(secrets, parent=parent)
     try:
         yield scope
     except Exception as exc:
@@ -139,4 +137,3 @@ def use_secrets(secrets: cabc.Iterable[str] = ()) -> cabc.Generator[SecretScope]
             raise
     finally:
         scope.promote()
-        _ACTIVE.reset(token)

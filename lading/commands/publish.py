@@ -1,19 +1,21 @@
 """Prepare, stage and dispatch the ``lading publish`` workflow."""
 
+import contextlib
 import dataclasses as dc
 import logging
 import os
 import tempfile
 import typing as typ
-from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
 
 from lading import config as config_module
 from lading.commands import (
     publish_credentials,
+    publish_digest_registry,
     publish_digest_report,
     publish_digest_run,
+    publish_execution,
     publish_pipeline,
     publish_preflight,
     publish_staging,
@@ -29,13 +31,16 @@ from lading.commands.publish_plan import PublishPlan, format_plan, plan_publicat
 from lading.commands.publish_plan import PublishPlanError as PublishPlanError
 from lading.utils.log_redaction import protect_scope_logging
 from lading.utils.path import normalize_workspace_root
+from lading.utils.secret_scope import use_secrets
 from lading.workspace import metadata as metadata_module
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from lading.commands.publish_archive_check import ArchiveVerifier
+    from lading.commands.publish_digest_config import CargoEnvironment
     from lading.runtime import CommandRunner
+    from lading.runtime.redacting_runner import CargoCredentialHomes
     from lading.utils.secret_scope import SecretScope
     from lading.workspace import WorkspaceGraph
 
@@ -92,23 +97,6 @@ def _ensure_workspace(
         raise WorkspaceModelError(message) from exc
 
 
-def _preflight_request(
-    options: PublishOptions,
-    configuration: config_module.LadingConfig,
-    runner: CommandRunner,
-) -> publish_preflight.PreflightRequest:
-    """Bundle the pre-flight inputs this publish run was configured with."""
-    return publish_preflight.PreflightRequest(
-        configuration=configuration,
-        runner=runner,
-        skip=options.skip_preflight,
-        # `None` leaves the pre-flight exactly as it was without digests.
-        secrets=None
-        if options.expect_digests is None or options.cargo_environment is None
-        else options.cargo_environment.secrets,
-    )
-
-
 def _execution_options(
     options: PublishOptions,
     verifier: ArchiveVerifier | None,
@@ -146,7 +134,7 @@ class _Planning:
     def workspace_graph(self) -> WorkspaceGraph:
         """Use the supplied graph or discover it through the checked runner."""
         scope = (
-            nullcontext()
+            contextlib.nullcontext()
             if self.runner is None
             else metadata_module.use_command_runner(self.runner)
         )
@@ -184,6 +172,7 @@ class _PublicationRun:
     options: PublishOptions
     runner: CommandRunner
     scope: SecretScope | None
+    cargo_home: CargoCredentialHomes | Path | None
 
     @property
     def redact(self) -> cabc.Callable[[str], str]:
@@ -232,24 +221,40 @@ def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
         configuration,
         run.root,
         locked=options.expect_digests is not None,
-        runner=publish_digest_run.discovery_runner(options, run.scope),
+        runner=publish_execution.discovery_runner(
+            run.scope, run.cargo_home, options.command_runner
+        ),
         redact=run.redact,
     )
     verifier = publish_digest_run.digest_checks(
-        options,
+        options.expect_digests,
         planning.plan,
-        publish_digest_run.DigestCheckContext(run.root, run.runner, run.redact),
+        publish_digest_run.DigestCheckContext(
+            run.root,
+            run.runner,
+            run.redact,
+            environment=options.cargo_environment,
+            fetch=options.published_digest_fetcher,
+        ),
     )
     if options.live:
         _run_live_credential_gate(run, planning)
     publish_preflight._run_preflight_checks(
-        run.root, _preflight_request(options, configuration, run.runner)
+        run.root,
+        publish_preflight.PreflightRequest(
+            configuration=configuration,
+            runner=run.runner,
+            skip=options.skip_preflight,
+            scope=run.scope,
+        ),
     )
     # Auxiliary builds can change manifests and the lockfile.
     refreshed = planning if verifier is None else dc.replace(planning, workspace=None)
     plan = refreshed.plan()
-    if verifier is not None:
-        publish_digest_run.recheck_plan(plan, verifier.expected, options)
+    if verifier is not None and options.cargo_environment is not None:
+        publish_digest_run.recheck_plan(
+            plan, verifier.expected, options.cargo_environment
+        )
     if not options.allow_dirty:
         run.check_working_tree(configuration)
     return _PreparedPublication(
@@ -270,9 +275,10 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
         _apply_strip_patch_strategy(
             staged.staging_root, plan, configuration.publish.strip_patches
         )
-        publish_digest_run.refuse_staged_defaults(
-            plan, staged.staging_root, run.options
-        )
+        if verifier is not None and run.options.cargo_environment is not None:
+            publish_digest_registry.refuse_staged_defaults(
+                plan, staged.staging_root, run.options.cargo_environment
+            )
         request = publish_pipeline._DispatchRequest(
             plan,
             staged.preparation,
@@ -316,6 +322,26 @@ def _finalize_publication(
     ).emit()
 
 
+def _publication_scope(
+    digest_path: Path | None,
+    environment: CargoEnvironment | None,
+    *,
+    parent: SecretScope | None,
+) -> contextlib.AbstractContextManager[SecretScope | None]:
+    """Hide the caller's registry tokens from shown messages for a digest run.
+
+    Returns
+    -------
+    AbstractContextManager[SecretScope | None]
+        :func:`~lading.utils.secret_scope.use_secrets` for the known secrets,
+        yielding the scope the run's runners extend, or a no-op yielding
+        ``None`` when digests are not expected.
+    """
+    if digest_path is None or environment is None:
+        return contextlib.nullcontext()
+    return use_secrets(environment.secrets, parent=parent)
+
+
 def run(
     workspace_root: Path,
     configuration: config_module.LadingConfig | None = None,
@@ -353,7 +379,11 @@ def run(
     # Opened before anything is logged or validated: the start log, the option
     # checks and every error leaving this function are inside the scope.
     with (
-        publish_digest_run.hidden_secrets(effective_options) as scope,
+        _publication_scope(
+            effective_options.expect_digests,
+            effective_options.cargo_environment,
+            parent=effective_options.scope,
+        ) as scope,
         protect_scope_logging(scope),
     ):
         return _publish(workspace_root, effective_options, scope)
@@ -375,11 +405,14 @@ def _publish(
     """
     root = normalize_workspace_root(workspace_root)
     LOGGER.info("Starting publish workflow for workspace %s", root)
+    environment = effective_options.cargo_environment
+    home = None if environment is None else environment.command_home
     run = _PublicationRun(
         root,
         effective_options,
-        publish_digest_run.command_runner(effective_options, scope),
+        publish_execution.command_runner(scope, home, effective_options.command_runner),
         scope,
+        home,
     )
     prepared: _PreparedPublication | None = None
     error: BaseException | None = None

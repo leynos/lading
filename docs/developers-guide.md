@@ -2255,17 +2255,18 @@ deliberately narrow and everything it needs is injected:
 - `publish_archive_check.ArchiveVerifier` computes and compares digests and
   records outcomes. `publish_digest_run` selects the registry adapter and
   `create_verifier` binds it with the target locator and outcome observer.
-  Before packaging, `decide_published` invokes the network-capable
-  `fetch_published_digest`, compares the result and records the outcome.
-  Packaging precedes publishing for each crate in both pipeline modes. Its
-  explicit decision tells the publish step whether to skip. Before each Cargo
-  command, `snapshot_archive` records the expected output's file identity and
-  change times, so `check_archive` refuses a pre-existing archive Cargo left
-  alone. It compares the fresh output with `PACKAGED` after `cargo package`,
-  with `DRY_RUN_PUBLISH` after `cargo publish --dry-run`, and with `UPLOADED`
-  after a live publish. The pipeline calls `mark_unverified` when a failed
-  Cargo step is downgraded to a warning and `confirm_already_published`
-  compares a version Cargo reports as taken.
+  Before packaging, `decide_published` calls the injected registry adapter,
+  compares the result and records the outcome. Packaging precedes publishing
+  for each crate in both pipeline modes. Its explicit decision tells the
+  publish step whether to skip. Before each Cargo command, `snapshot_archive`
+  returns the expected output's file identity and change times. The pipeline
+  records an unavailable outcome if inspection fails. `check_archive` refuses a
+  pre-existing archive Cargo left alone. It compares the fresh output with
+  `PACKAGED` after `cargo package`, with `DRY_RUN_PUBLISH` after
+  `cargo publish --dry-run`, and with `UPLOADED` after a live publish. The
+  pipeline calls `mark_unverified` when a failed Cargo step is downgraded to a
+  warning and `confirm_already_published` compares a version Cargo reports as
+  taken.
 - `publish_target_dir.CargoTargetLocator.resolve` caches the directory query for
   each crate root and formats failures with the supplied redaction function.
   Archive hashing and file-stamp inspection are injected into the verifier.
@@ -2283,53 +2284,47 @@ deliberately narrow and everything it needs is injected:
 - Rendering for the publish summary is presentation:
   `publish_digest_report.archive_summary`.
 
-`publish_digest_run` holds the digest-specific steps of `run()`: the runner
-choice (`command_runner`, `discovery_runner`), early validation
-(`digest_checks`), post-preflight validation of a fresh locked plan
-(`recheck_plan`), and `refuse_staged_defaults`, which repeats the registry
-check from the staged paths. `publish_cargo_config_files` supplies lazy
-filesystem reads, and `publish_digest_config.effective_default_registry`
-selects among the resulting values using Cargo's own order
-(`CARGO_REGISTRY_DEFAULT`, then `.cargo/config` or `.cargo/config.toml`, the
-extensionless file winning, from a start directory up through its ancestors,
-then Cargo home); `refuse_alternate_default` applies it to the workspace root
-and to each publishable crate's root before anything is staged. The inputs
-arrive as `PublishOptions.cargo_environment`, a `CargoEnvironment` resolved by
-`lading.cli`. `lading.utils.redaction`, `lading.utils.secret_scope` and
-`redacting_runner` keep exact registry-token values out of what lading shows,
-never out of what it parses. `lading.cli` collects the values from the
-environment and the credentials file (`runtime.credentials`) for a
-digest-checked run only, opens a scope for them with `use_secrets`, and hands
-the `SecretScope` it yields to `_select_runner`, which returns
-`redacting_runner(scope, ...)`, while a run without the option always gets the
-plain `subprocess_runner`. `publish.run` does the same for a programmatic
-caller: `hidden_secrets` yields the run's scope and `command_runner` and
-`discovery_runner` build their redacting runners on it. The entry point's file
-is only the first: a relative `CARGO_HOME` is resolved by Cargo against each
-command's working directory, so before starting each command `redacting_runner`
-reads the credentials file of the home that command runs with using non-empty
-`CARGO_HOME`, Unix `HOME`, or Windows `USERPROFILE`. Relative paths resolve
-from the command's working directory. Stable checked publishing requires Cargo
-1.90 or later for `cargo package --registry`. On Unix, Cargo 1.90 and newer in
-the tested range use the account home when `HOME` is empty. Cargo 1.88 and 1.89
-used `.cargo` in the working directory. For an explicitly empty `HOME` and
-absent or empty `CARGO_HOME`, lading inspects both locations for credentials,
-including when the command inherits that environment. The runner adds file and
-environment token values to its scope before entering the subprocess adapter.
-Windows token variable names are matched case-insensitively. A runner changes
-only the scope it is handed, never an enclosing one; when a `use_secrets` block
-ends, what its scope holds is handed to the enclosing scope
-(`SecretScope.parent`), so a learned token stays hidden until the outermost
-scope ends. A scope's `secrets` are its own values plus every enclosing
-scope's, read live, so a child sees what its parent learns later. The relative
-home is never made absolute once for the whole run. `redact_text` replaces,
-left to right, the longest secret starting at each position, so the result does
-not depend on the order secrets are given in. Every known secret is replaced,
-including one that could overlap the `<redacted>` marker, as a named-registry
-token that is just `redacted` could: `marker_for` then builds the marker from
-one character found in no secret (framed by `<` and `>` when no secret has a
-bracket), so no secret can show through it, and fails closed with `ValueError`
-if none is left. The marker depends only on the set of secrets, so
+`publish_execution` selects runners for Cargo invocations and workspace
+discovery. `publish_digest_run` loads expectations, validates the plan before
+pre-flight and rechecks a fresh locked plan afterwards.
+`publish_digest_registry` checks the checkout and staged registry defaults.
+`publish_cargo_config_files` supplies lazy filesystem reads. The registry
+policy checks `CARGO_REGISTRY_DEFAULT`, then configuration files from the
+invocation directory through its ancestors, then Cargo home. Where a directory
+has both Cargo configuration files, the extensionless one wins.
+
+`lading.cli_environment` resolves `PublishOptions.cargo_environment` from the
+environment and Cargo credentials file. `lading.cli_redaction` protects
+diagnostics before that read and gives `_select_runner` the open scope for
+workspace discovery. `publish.run` opens an explicit child scope for checked
+publication. Its runners use that scope for Cargo output and diagnostics. An
+ordinary run uses the plain subprocess runner.
+
+The entry point's file is only the first: a relative `CARGO_HOME` is resolved
+by Cargo against each command's working directory, so before starting each
+command `redacting_runner` reads the credentials file of the home that command
+runs with using non-empty `CARGO_HOME`, Unix `HOME`, or Windows `USERPROFILE`.
+Relative paths resolve from the command's working directory. Stable checked
+publishing requires Cargo 1.90 or later for `cargo package --registry`. On
+Unix, Cargo 1.90 and newer in the tested range use the account home when `HOME`
+is empty. Cargo 1.88 and 1.89 used `.cargo` in the working directory. For an
+explicitly empty `HOME` and absent or empty `CARGO_HOME`, lading inspects both
+locations for credentials, including when the command inherits that
+environment. The runner adds file and environment token values to its scope
+before entering the subprocess adapter. Windows token variable names are
+matched case-insensitively. A runner changes only the scope it is handed, never
+an enclosing one; when a `use_secrets` block ends, its values are handed to the
+supplied parent (`SecretScope.parent`), so a learned token stays hidden until
+the outermost scope ends. A scope's `secrets` are its own values plus every
+enclosing scope's, read live, so a child sees what its parent learns later. The
+relative home is never made absolute once for the whole run. `redact_text`
+replaces, left to right, the longest secret starting at each position, so the
+result does not depend on the order secrets are given in. Every known secret is
+replaced, including one that could overlap the `<redacted>` marker, as a
+named-registry token that is just `redacted` could: `marker_for` then builds
+the marker from one character found in no secret (framed by `<` and `>` when no
+secret has a bracket), so no secret can show through it, and fails closed with
+`ValueError` if none is left. The marker depends only on the set of secrets, so
 `SecretRedactor` reproduces it exactly for any chunking by keeping the tail raw
 until later input settles it (a Hypothesis property checks the equivalence).
 The runner captures each stream raw and filters only the mirrored text
@@ -2725,19 +2720,20 @@ responsibilities live in dedicated modules, imported by their original homes:
 - `lading.cli_runner` — selection of the cmd-mox, plain or redacting command
   runner for one invocation (`_select_runner`, re-exported by `cli`, where
   tests replace it).
-- `lading.cli_environment` — the Cargo environment of a digest-checked publish
-  and the scope that hides its registry tokens; `cli_entrypoint` prints errors
-  and results through it.
-- `lading.utils.secret_scope` — `use_secrets` and the `SecretScope` it yields:
-  the exact token values a digest-checked run hides, handed explicitly to the
-  redacting runners and CLI sinks. It sanitizes exceptions that leave the scope.
-- `lading.utils.log_redaction` — the process-wide logging hooks
-  (`RecordFactory`, `MakeRecordPatch`, `RedactingFilter`, installed and removed
-  together through `LogRedaction`) that redact records while an entry point
-  holds `protect_scope_logging`. A process-wide lock serializes installation,
-  removal, and registration of handlers. Overlapping invocations share the
-  hooks for the lifetime of their scopes. Record emission reads a snapshot of
-  the active scopes without acquiring the lock.
+- `lading.cli_environment` resolves the Cargo environment and credentials
+  supplied by the entry point for a digest-checked publish.
+- `lading.cli_redaction` opens protection before parsing and renders safe
+  diagnostics. The entry point binds the parent scope to the parsed publish
+  command through a non-CLI parameter after Cyclopts parses the flags.
+- `lading.utils.secret_scope` passes the values a run hides explicitly to
+  subprocess and display sinks. Each child receives its parent from its caller.
+  The child sanitizes escaping exceptions and returns learned values to the
+  parent before its protection ends.
+- `lading.utils.log_redaction` owns a single temporary `LogRedaction` handle
+  during checked commands. It is the installed record factory and owns the
+  wrapper for record extras, the handler filter and the active scopes. A lock
+  serializes registration and teardown. The last scope restores the prior
+  logging hooks. Record emission reads the immutable scope snapshot.
 - `lading.runtime.credentials` —
   `credential_file_tokens(cargo_home, *, redact)` reads `registry.token` and
   `registries.<name>.token` from Cargo's `credentials.toml` and legacy

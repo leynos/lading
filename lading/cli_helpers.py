@@ -271,8 +271,8 @@ def _configure_logging(stream: typ.TextIO | None = None) -> None:
     if existing_handler is None:
         handler = logging.StreamHandler(stream)
         handler.name = _LADING_HANDLER_NAME
-        root_logger.addHandler(handler)
         protect_handler(handler)
+        root_logger.addHandler(handler)
     else:
         handler = existing_handler
     if stream is not None and isinstance(handler, logging.StreamHandler):

@@ -8,11 +8,7 @@ from pathlib import Path
 import pytest
 
 from lading import cli, cli_environment
-from lading.commands import (
-    publish,
-    publish_digest_run,
-    publish_execution,
-)
+from lading.commands import publish_execution
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_preflight import _PreflightCommandContext
 from lading.runtime import subprocess_runner
@@ -139,22 +135,19 @@ def test_digest_checked_runs_always_select_the_redacting_runner(
 
 
 def test_programmatic_default_runner_redacts_when_digests_are_expected(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``publish.run`` wraps its own default runner without reading the environment."""
     environment = CargoEnvironment(None, None, (_FROM_NAMED,))
-    checked = publish.PublishOptions(
-        expect_digests=tmp_path / "digests.txt", cargo_environment=environment
-    )
 
-    publish_digest_run.command_runner(checked, SecretScope(environment.secrets))(
-        _echoing(_FROM_NAMED)
-    )
+    publish_execution.command_runner(
+        SecretScope(environment.secrets), environment.command_home, None
+    )(_echoing(_FROM_NAMED))
 
     assert _FROM_NAMED not in capsys.readouterr().out, (
         "the default runner must hide the secret from the relay"
     )
-    assert publish_digest_run.command_runner(publish.PublishOptions(), None) is (
+    assert publish_execution.command_runner(None, None, None) is (
         publish_execution.invoke
     ), "without digests the default runner is unchanged"
 

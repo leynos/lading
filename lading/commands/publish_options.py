@@ -14,6 +14,7 @@ if typ.TYPE_CHECKING:
     from lading.commands.publish_skip import SkipPreflightDecision
     from lading.config import LadingConfig
     from lading.runtime import CommandRunner
+    from lading.utils.secret_scope import SecretScope
     from lading.workspace import WorkspaceGraph
 
 
@@ -72,6 +73,9 @@ class PublishOptions:
     published_digest_fetcher : PublishedDigestFetcher | None
         Optional replacement for the crates.io archive download, so tests
         never reach the network. Only used with ``expect_digests``.
+    scope : SecretScope | None
+        Parent diagnostic scope for checked publication. It receives values
+        learned by the command before the caller renders the outcome.
     """
 
     allow_dirty: bool = True
@@ -90,6 +94,7 @@ class PublishOptions:
     expect_digests: Path | None = None
     cargo_environment: CargoEnvironment | None = None
     published_digest_fetcher: PublishedDigestFetcher | None = None
+    scope: SecretScope | None = dc.field(default=None, repr=False)
 
 
 def validate_publication_options(

@@ -27,7 +27,6 @@ from lading.commands.publish_registry import PublishedArchiveUnavailableError
 from lading.commands.publish_target_dir import CargoOutputDirectories, archive_stamp
 from lading.utils import metrics
 from tests.helpers.publish_digests import (
-    OTHER_ARCHIVE,
     PLAIN_ARCHIVE,
     FakeCargo,
     digest,
@@ -168,20 +167,6 @@ def _injected(
     return verifier, observer
 
 
-def test_fetching_a_digest_does_not_decide_an_archive_outcome(
-    tmp_path: Path,
-) -> None:
-    """The verifier leaves outcomes and notifications to its decision step."""
-    crate = make_crate(tmp_path, "alpha")
-    verifier, observer = _injected(tmp_path, digest(OTHER_ARCHIVE))
-
-    result = verifier.fetch_published_digest(crate)
-
-    assert result == digest(OTHER_ARCHIVE), "the lookup must return the registry digest"
-    assert not verifier.recorder.outcomes, "no outcome may be recorded by a lookup"
-    assert not observer.seen, "the observer must not be told"
-
-
 def test_outcome_query_does_not_fetch_or_notify(tmp_path: Path) -> None:
     """Reading an outcome does not trigger comparison or transport work."""
     crate = make_crate(tmp_path, "alpha")
@@ -241,19 +226,6 @@ def test_verifier_compares_archives_through_an_injected_locator(
     assert [item.outcome for item in observer.seen] == [ArchiveOutcome.VERIFIED], (
         "a matching archive found through the injected locator is verified"
     )
-
-
-def test_failed_lookup_query_raises_without_recording(tmp_path: Path) -> None:
-    """The read-only query reports an unavailable archive as an error, not None."""
-    crate = make_crate(tmp_path, "alpha")
-
-    expected = ExpectedDigests("d", {"alpha-0.1.0.crate": digest(PLAIN_ARCHIVE)})
-    verifier = create_verifier(expected, FakeCargo(), _unavailable_fetch)
-
-    with pytest.raises(PublishedArchiveUnavailableError):
-        verifier.fetch_published_digest(crate)
-
-    assert not verifier.recorder.outcomes, "a query records no outcome"
 
 
 def _unavailable_fetch(name: str, version: str) -> str | None:

@@ -18,7 +18,7 @@ from lading.utils import metrics
 if typ.TYPE_CHECKING:
     from lading.commands.cargo_output_adapter import CargoIndexLookupFailure
     from lading.commands.publish_plan import PublishPlan
-    from lading.commands.publish_result import PublishExecutionOptions
+    from lading.utils.exception_redaction import Redact
 
 # Counter incremented each time an index-lookup failure is downgraded to a
 # warning because the missing dependency is in the publish plan (issue #68).
@@ -41,7 +41,8 @@ class _IndexMissingVersionHandling:
     """Dependencies needed to classify and report an index-lookup failure."""
 
     plan: PublishPlan
-    options: PublishExecutionOptions
+    allow_unpublished_workspace_deps: bool
+    redact: Redact
     logger: logging.Logger
     crate_display: str | None = None
 
@@ -325,7 +326,7 @@ def _handle_index_missing_version(
         failure.subcommand,
         crate_display,
         CargoSubprocessResult(failure.exit_code, failure.stdout, failure.stderr),
-        redact=handling.options.redact,
+        redact=handling.redact,
     )
     context = _IndexMissingVersionFailure(
         error_cls=error_cls,
@@ -357,14 +358,14 @@ def _downgrade_or_raise(
     handling.logger.debug(
         "index-missing-version handler: allow_unpublished_workspace_deps=%r "
         "for crate %r; %s",
-        handling.options.allow_unpublished_workspace_deps,
+        handling.allow_unpublished_workspace_deps,
         context.crate_display,
         "will raise"
-        if not handling.options.allow_unpublished_workspace_deps
+        if not handling.allow_unpublished_workspace_deps
         else "will downgrade to warning",
     )
 
-    if handling.options.allow_unpublished_workspace_deps:
+    if handling.allow_unpublished_workspace_deps:
         _emit_downgrade_success(
             handling,
             failure,
