@@ -101,9 +101,9 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   runs][adr-014] - accepted design for the opt-in `--diff` flag, exact
   documentation previews, deterministic rendering, and the deferred JSON format.
 - [ADR-015: Preserve the command runner contract in the cuprum
-  adapter][adr-015] - accepted policy for the tuple and failure boundary,
-  exact environment replacement, exact-executable authorization, and
-  text-first relay behind `CommandRunner`.
+  adapter][adr-015] - accepted policy for the tuple and failure boundary, exact
+  environment replacement, exact-executable authorization, and text-first relay
+  behind `CommandRunner`.
 
 ## Reference documents
 

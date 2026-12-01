@@ -99,9 +99,9 @@ cross-platform certification.
   were valid, and both are fixed in the follow-up commit (see the Decision log).
 - [x] (2026-11-29) Hosted completeness assessment driven to a clear verdict over
   nine rounds, then rebased onto `origin/main` at `6768763c` for merge.
-- [x] (2026-12-01) Rebasing onto `origin/main` at `51fa9ecc` for merge exposed a
-  second ADR number collision, so this decision moved to ADR-015. See the
-  Decision log for both renumberings.
+- [x] (2026-12-01) Two further rebases for merge, onto `51fa9ecc` and then
+  `8c744513`, each found `main` holding the number this branch had taken, so
+  this decision moved to ADR-014 and then ADR-015. See the Decision log.
 
 ## Surprises & discoveries
 
@@ -344,16 +344,18 @@ All of it is recorded in assessment §9.
   because it is the delivery record for them.
 - (2026-12-01) Rebasing onto `origin/main` at `51fa9ecc` found `main` holding
   ADR-0013 for "Check live publish registry credentials before the pre-flight",
-  so this decision moved to ADR-014, and a further `main` advance to
-  `8c744513` found ADR-0014 taken too, by "Show documentation rewrite diffs
-  during bump dry runs", so it moved again to ADR-015. The restored §7.6 link
-  was the one reference the mechanical sweep could not reach the first time:
-  it was added by a later commit than that renumbering, so it still named
-  `adr-0013-record-…` and the rebase applied it cleanly. It is corrected with
-  the rest. The conflict surface was the same each time — `docs/contents.md`,
-  where both branches add an ADR list entry and a link definition, and this
-  plan's own decision log — plus `docs/lading-design.md` §7.6, where the
-  previous scoping rewrite and the renumber touched adjacent lines.
+  so this decision moved to ADR-014, and a further `main` advance to `8c744513`
+  found ADR-0014 taken too, by "Show documentation rewrite diffs during bump
+  dry runs", so it moved again to ADR-015. The restored §7.6 link is the one
+  reference the mechanical sweep cannot reach: it was added by a later commit
+  than each renumbering, so it replays cleanly and keeps the number it was
+  written with. It has needed the manual fix at every renumbering,
+  `adr-0013-record-…` then `adr-0014-record-…`, and is corrected with the rest
+  each time. The conflict surface was the same each time too —
+  `docs/contents.md`, where both branches add an ADR list entry and a link
+  definition, and this plan's own decision log — plus `docs/lading-design.md`
+  §7.6, where the previous scoping rewrite and the renumber touched adjacent
+  lines.
 - (2026-11-30) The formal review of the rebased head found one tense error worth
   keeping: `docs/contents.md` said the beta2 follow-up "leaves lading's text
   facade in place", which reads as though the facade exists. It does not —
@@ -435,15 +437,15 @@ already merged the beta2 adoption (PR #364), moved the pin to
 ADR-0011 allocated, so the decision was recorded as ADR-012 rather than 010. It
 was renumbered three times as `main` kept allocating the number this branch
 held -- first to ADR-013, then ADR-014, then ADR-015 -- because two ADRs may
-not share a number. The
-rebase changed which facts were available, not the plan's scope: the design
-gains §7.6 with R1–R5, ADR-015 records the decision and its rejected
-alternatives, assessment §9 reconciles measured beta2 behaviour with the beta1
-findings without rewriting them, the developer guide gains the internal adapter
-policy, and the roadmap marks 5.1.5 complete with bounded evidence wording.
-Documentation only: no Python, Rust, dependency, lockfile, test, or workflow
-file changed. Gate outcomes and the A1–A6 discharges for this milestone are
-recorded under `Concrete steps and validation`.
+not share a number. The rebase changed which facts were available, not the
+plan's scope: the design gains §7.6 with R1–R5, ADR-015 records the decision
+and its rejected alternatives, assessment §9 reconciles measured beta2
+behaviour with the beta1 findings without rewriting them, the developer guide
+gains the internal adapter policy, and the roadmap marks 5.1.5 complete with
+bounded evidence wording. Documentation only: no Python, Rust, dependency,
+lockfile, test, or workflow file changed. Gate outcomes and the A1–A6
+discharges for this milestone are recorded under
+`Concrete steps and validation`.
 
 **Retrospective.** The plan's central bet — that measuring the pinned beta
 directly would beat reasoning from the assessment and the vendored guides — was
