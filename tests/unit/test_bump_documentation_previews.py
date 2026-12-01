@@ -207,7 +207,10 @@ def test_prepare_plan_records_crlf_original_and_writes_lf(
 
     (preview,) = plan.document_previews
     assert preview.original == original, "the preview must retain the CRLF source"
-    assert "\r" not in preview.proposed, "the proposal must use LF endings"
+    expected = '# Sample\n\n```toml\n[dependencies]\nalpha = "1.2.3"\n```\n'
+    assert preview.proposed == expected, (
+        "the proposal must be the LF rewrite with the updated version"
+    )
 
     bump_plan.commit_plan(plan)
 

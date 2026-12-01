@@ -94,9 +94,9 @@ def test_bump_diff_without_dry_run_fails_on_stderr(
     manifest = workspace / "Cargo.toml"
     original = '[workspace]\nmembers = ["crates/alpha"]\n'
     manifest.write_text(original, encoding="utf-8")
-    (member / "Cargo.toml").write_text(
-        '[package]\nname = "alpha"\nversion = "0.1.0"\n', encoding="utf-8"
-    )
+    member_manifest = member / "Cargo.toml"
+    member_original = '[package]\nname = "alpha"\nversion = "0.1.0"\n'
+    member_manifest.write_text(member_original, encoding="utf-8")
     (member / "src" / "lib.rs").write_text("", encoding="utf-8")
 
     result = _run(entry_point, workspace, "bump", "1.2.3", "--diff")
@@ -104,6 +104,9 @@ def test_bump_diff_without_dry_run_fails_on_stderr(
     _assert_rejected(result, "--diff requires --dry-run", expected_status=1)
     assert manifest.read_text(encoding="utf-8") == original, (
         "the rejected invocation must not modify the workspace manifest"
+    )
+    assert member_manifest.read_text(encoding="utf-8") == member_original, (
+        "the rejected invocation must not modify the member manifest"
     )
 
 
