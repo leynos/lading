@@ -277,8 +277,10 @@ All of it is recorded in assessment §9.
   merges. On 2026-11-29 `main` had independently allocated ADR-0012 to "Confine
   every bump write target", so this decision moved to ADR-013. On 2026-12-01
   `main` had allocated ADR-0013 in turn, to "Check live publish registry
-  credentials before the pre-flight", so this decision moved again to
-  **ADR-015**, and its file is now
+  credentials before the pre-flight", so this decision moved to ADR-014, and a
+  further advance of `main` to `8c744513` took ADR-0014 as well, for "Show
+  documentation rewrite diffs during bump dry runs", so it moved once more to
+  **ADR-015**. Its file is now
   `adr-0015-record-command-runner-adapter-compatibility-policy.md`. Each time,
   every reference was updated — design §7.6, `docs/contents.md`, the roadmap,
   the developer guide, the assessment addendum and this plan — and each rebase
@@ -289,7 +291,7 @@ All of it is recorded in assessment §9.
   untouched.
 - (2026-11-29) The re-assessment after the rebase found two more. The A6
   discharge still named ADR-012, missed because the bulk renumber ran before
-  that sentence existed in this form; it now says 014 and explains the
+  that sentence existed in this form; it now names the ADR and explains the
   renumbering. More substantively, §7.6.1 said a preparation error would be
   "recorded as `cargo_exit`", and reading the handler showed that fallback is
   never reached: `_run_workspace_lockfile_update` catches only
@@ -933,12 +935,13 @@ and the assessment addendum.
 - **A6 (links, version, completion wording, checkbox).** Every cross-document
   anchor was resolved programmatically after formatting: design §7.6,
   assessment §9 and the developer-guide subsection each exist and resolve. The
-  ADR number is 013: 010 and 011 were already allocated when the decision was
-  first recorded as 012, and the rebase for merge found main had taken 012 for
-  bump confinement, so it was renumbered (see the Decision log). The target
-  version is stated as `cuprum==0.2.0b2` throughout. Completion wording is
-  bounded: roadmap 5.1.5 is `[x]` with evidence, 5.2 and later stay open, and
-  the phase preamble no longer claims certification.
+  ADR number is 015: 010 and 011 were already allocated when the decision was
+  first recorded as 012, and three successive rebases for merge found main
+  holding 012 (bump confinement), 013 (publish registry credential checks) and
+  014 (documentation rewrite diffs), so it was renumbered each time (see the
+  Decision log). The target version is stated as `cuprum==0.2.0b2` throughout.
+  Completion wording is bounded: roadmap 5.1.5 is `[x]` with evidence, 5.2 and
+  later stay open, and the phase preamble no longer claims certification.
 
 No string-presence test was used as semantic validation; each item above cites
 a paragraph and, where the claim is about cuprum, the measurement behind it.
