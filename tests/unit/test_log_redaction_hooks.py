@@ -354,8 +354,11 @@ def test_overlapping_scope_joins_handle_under_a_host_factory() -> None:
 def test_rich_tracebacks_use_redacted_exception_text() -> None:
     """A rich traceback handler cannot re-render the raw exception."""
     displayed = StringIO()
+    # An ambient FORCE_COLOR would make Rich style individual characters and
+    # split the text the assertions inspect, so pin this console as a file.
     handler = RichHandler(
-        console=Console(file=displayed, width=100), rich_tracebacks=True
+        console=Console(file=displayed, width=100, force_terminal=False),
+        rich_tracebacks=True,
     )
     logger = logging.getLogger("third_party.example")
 
