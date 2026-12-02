@@ -17,6 +17,9 @@ looking for project guidance, then follow the link that matches the task.
   for the main directories and files in the repository.
 - [Lading design](lading-design.md) - architecture, goals, constraints, and
   design rationale for the crate management tool.
+- [Release candidates and trusted publishing](release-candidates-design.md) -
+  proposed retained-archive contract, registry reconciliation, and shared
+  GitHub release boundaries for roadmap phase 6.
 - [Roadmap](roadmap.md) - phased delivery plan and tracked implementation
   tasks.
 - [Cuprum beta assessment](cuprum-v0-2-0-beta1-adoption-assessment.md) -
@@ -36,6 +39,9 @@ looking for project guidance, then follow the link that matches the task.
 Execution plans are living delivery documents under `execplans/`, one per
 branch, recording the plan, progress, decisions, and retrospective for a change.
 
+- [Document candidates and phase 6](execplans/docs-candidates-trusted-publishing-phase-6.md)
+  - documentation delivery plan for the proposed candidate design, decision
+  record, and roadmap extension; runtime implementation remains future work.
 - [Forbid a dirty tree during live publish](execplans/live-publish-forbid-dirty.md)
   - living plan for the mode-dependent working-tree guard, its explicit
   opt-out, and the live-mode warning (issue #378).
@@ -108,6 +114,9 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   upload][adr-016] - accepted design for `lading publish --expect-digests`:
   validation before staging, three comparison points, locked builds, and the
   crates.io-only scope.
+- [ADR-017: Publish retained release candidates][adr-017] - proposed boundary
+  for exact archive publication in Lading, shared GitHub orchestration, and
+  caller-owned release authority.
 
 ## Reference documents
 
@@ -150,5 +159,6 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [execplan-bump-documentation-diff]: execplans/issue-373-bump-show-what-dry-run-would-change-in-documentation-not-just-which-files.md
 [adr-015]: adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md
 [adr-016]: adrs/adr-0016-verify-archives-against-expected-digests.md
+[adr-017]: adrs/adr-0017-publish-retained-release-candidates.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md
