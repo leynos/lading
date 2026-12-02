@@ -4,6 +4,12 @@ Version: 1.0\
 Status: Proposed\
 Date: 05 October 2025
 
+The proposed [release candidate design](release-candidates-design.md) extends
+this architecture with retained-archive publication and shared trusted
+publishing. It defines roadmap phase 6 without changing the existing `publish`
+contract governed by
+[ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md).
+
 ## 1. Introduction
 
 ### 1.1. Purpose

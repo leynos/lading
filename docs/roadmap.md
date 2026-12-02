@@ -1,4 +1,16 @@
-# Lading Tool Development Roadmap
+# Lading roadmap
+
+This roadmap tracks delivery against the [Lading design](lading-design.md), the
+proposed [release candidate design](release-candidates-design.md), and the
+[architecture decision records](adrs/). Phases 1–5 retain their existing scope
+and completion history. Phase 6 translates the candidate design into
+review-sized implementation and adoption tasks.
+
+The Goals, Ideas, Steps, Tasks (GIST) structure treats a phase as a testable
+idea, a step as a workstream that answers a delivery question, and a task as a
+measurable execution unit. Dependencies describe build order; the roadmap makes
+no date commitments. Unchecked tasks describe proposed work, not capabilities
+available in the current release.
 
 ## 1. Foundation and Core Abstraction
 
@@ -527,3 +539,277 @@ assessment §7; individual task tests remain part of implementation.
   - Success: examples use real beta APIs, `make fmt`, `make markdownlint`, and
     `make nixie` pass, and the assessment's proposed shims are distinguished
     from the implementation actually delivered.
+
+## 6. Retained release candidates and trusted publishing
+
+Idea: if Lading can prepare an immutable candidate without publication
+authority, then publish and independently verify those same archives, multiple
+repositories can share a crates.io release pipeline without running candidate
+build code in the job that holds publication credentials or accepting ambiguous
+release evidence.
+
+The [candidate design](release-candidates-design.md) defines the proposed
+boundary. This phase delivers usable slices from candidate preparation through
+read-only reconciliation, exact archive publication, resumable release trains,
+and adopter workflows. The current `publish --expect-digests` path remains a
+supported bridge. Phase 5 prerequisites apply to tasks that execute commands;
+pure candidate policy and HTTP work do not require the whole modernization
+phase. Each implementation task includes its unit and behavioural coverage.
+
+Lading owns the candidate and registry contracts. Tasks explicitly assigned to
+`shared-actions`, Wireframe, or Netsuke require changes and evidence in those
+repositories; a Lading merge cannot complete them. Other registries,
+generalized binary packaging, and further extensions remain outside this phase
+as specified in
+[design §12](release-candidates-design.md#12-decisions-and-ratification-gates).
+
+### 6.1. Prepare a portable candidate with explicit provenance
+
+This step answers whether a repository can retain a complete, inspectable
+publication candidate without acquiring release credentials. Its outcome fixes
+the input contract for every later operation. See
+[design §§2–5](release-candidates-design.md#2-scope-terminology-and-invariants).
+
+- [ ] 6.1.1. Ratify the candidate scope and publication boundary.
+  - See [ADR-017](adrs/adr-0017-publish-retained-release-candidates.md) and
+    [design §2](release-candidates-design.md#2-scope-terminology-and-invariants)
+    and [§12](release-candidates-design.md#12-decisions-and-ratification-gates).
+  - Success: the accepted decision records the candidate versioning policy,
+    supported Cargo baseline, metadata conformance gate, and responsibility
+    split between Lading, shared actions, and caller workflows. Unresolved
+    decisions remain explicit prerequisites rather than implementation guesses.
+- [ ] 6.1.2. Implement offline candidate loading and integrity validation.
+  - Requires 6.1.1. See
+    [design §4](release-candidates-design.md#4-candidate-v1).
+  - Success: the reader validates the closed manifest, exact archive inventory,
+    external expected digest, and resource limits without executing commands or
+    contacting the registry. Empty release sets, malformed versions, duplicate
+    entries, unsafe paths, changed bytes, and unsupported schemas fail before
+    further effects.
+- [ ] 6.1.3. Reconstruct source state and record release provenance safely.
+  - Requires 6.1.1 and 5.2.2. See
+    [design §5](release-candidates-design.md#5-preparation-and-provenance).
+  - Integrate the active
+    [issue #379](https://github.com/leynos/lading/issues/379) provenance work
+    through the existing command boundary. Keep candidate admission policy
+    separate from the legacy command's opt-in checks.
+  - Success: ordinary checkouts, linked worktrees, and nested workspaces either
+    yield a self-contained preparation tree with verified commit identity and
+    any required release-tag evidence or fail explicitly before packaging. No
+    copied Git pointer can redirect preparation into the original checkout.
+- [ ] 6.1.4. Validate the candidate crate set and dependency order.
+  - Requires 6.1.2. See
+    [design §5](release-candidates-design.md#5-preparation-and-provenance).
+  - Success: inferred and explicit orders respect required publication edges;
+    cycles, omitted crates, and invalid sibling requirements fail. Fixtures
+    cover renamed and target-specific dependencies, virtual workspaces, and
+    per-crate versions without imposing a universal lockstep version policy.
+- [ ] 6.1.5. Deliver the credential-free candidate preparation command.
+  - Requires 6.1.2, 6.1.3, and 6.1.4. See
+    [design §5](release-candidates-design.md#5-preparation-and-provenance) and
+    [design §8](release-candidates-design.md#8-cli-and-reports).
+  - Success: `lading candidate prepare` packages and checks a fresh sibling
+    release train, retains the exact archives, and seals the manifest after all
+    preparation commands finish. It writes the strict preparation report before
+    returning success. Failed or downgraded verification cannot
+    produce an admissible candidate, and cancellation leaves no successful
+    partial bundle.
+
+### 6.2. Survey and verify candidates without release credentials
+
+This step answers whether registry observations can support safe release
+decisions without invoking Cargo or authenticating. It establishes the evidence
+contract that publication and GitHub release admission will consume. See
+[design §6](release-candidates-design.md#6-registry-observation-and-reconciliation)
+and [design §8](release-candidates-design.md#8-cli-and-reports).
+
+- [ ] 6.2.1. Observe version, archive, yank, and index state through bounded
+  reads.
+  - Requires 6.1.2. See
+    [design §6](release-candidates-design.md#6-registry-observation-and-reconciliation).
+  - Success: the registry adapter preserves separate observations and limits
+    response sizes, retries, and total elapsed time. Rate limits, malformed
+    responses, missing archive bodies, and transport failures never become
+    evidence that a version is absent.
+- [ ] 6.2.2. Classify the complete release train before any upload.
+  - Requires 6.2.1. See
+    [design §6](release-candidates-design.md#6-registry-observation-and-reconciliation).
+  - Success: one survey reports every planned crate as absent, identical,
+    conflicting, yanked, or indeterminate. A refusal for the last crate blocks
+    the first upload; previously recorded observations never authorize a later
+    write without reconciliation.
+- [ ] 6.2.3. Extend strict reports with registry and publication evidence.
+  - Requires 6.1.5 and 6.2.2. See
+    [design §8](release-candidates-design.md#8-cli-and-reports).
+  - Success: reports bind the candidate identity to distinct preparation,
+    registry, upload, and verification outcomes. Atomic report-write failure
+    prevents a success result; incomplete or missing reports cannot satisfy
+    release admission. The existing summary schema retains its documented
+    best-effort semantics.
+- [ ] 6.2.4. Expose survey and independent verification as candidate commands.
+  - Requires 6.2.2 and 6.2.3. See
+    [design §8](release-candidates-design.md#8-cli-and-reports).
+  - Success: `lading candidate survey` and `lading candidate verify` operate
+    from a retained bundle with no source checkout, Cargo executable, or
+    registry credential. Verification requires matching public archive bytes
+    and the required registry readiness evidence for every planned crate.
+
+### 6.3. Publish one retained archive without executing candidate code
+
+This step answers whether Lading can reproduce Cargo's registry submission
+contract while uploading the archive already reviewed. A successful
+single-crate path establishes the privileged operation that release trains will
+reuse. See
+[design §7](release-candidates-design.md#7-exact-retained-archive-publication).
+
+- [ ] 6.3.1. Derive and validate Cargo-compatible upload metadata from an
+  archive.
+  - Requires 6.2.4. See
+    [design §7](release-candidates-design.md#7-exact-retained-archive-publication).
+  - Success: captured Cargo submissions and local fixtures agree for normalized
+    manifests, renamed and optional dependencies, target tables, features,
+    readmes, and supported metadata. Nested fixture manifests cannot replace
+    the package's root manifest. Survey validates the full metadata before
+    authentication, and unsupported metadata fails before upload.
+- [ ] 6.3.2. Implement the bounded exact-archive registry transport.
+  - Requires 6.3.1 and 6.2.1. See
+    [design §7](release-candidates-design.md#7-exact-retained-archive-publication).
+  - Success: a fixture registry receives the correct publish framing and the
+    exact candidate archive bytes. Size limits, request deadlines, and response
+    validation hold across truncated bodies and server errors; redirects cannot
+    forward credentials, and uncertain writes do not trigger blind retries.
+- [ ] 6.3.3. Confine credentials and executable authority in candidate
+  publication.
+  - Requires 6.3.2 and 6.2.3. See
+    [design §3](release-candidates-design.md#3-architecture-and-trust-boundaries)
+    and [design §7](release-candidates-design.md#7-exact-retained-archive-publication).
+  - Success: the publisher accepts only its documented credential input, keeps
+    tokens out of reports and diagnostics, and never loads project hooks,
+    credential providers, or build commands. A process-boundary fixture refuses
+    every attempted Cargo, Git, shell, or candidate-code execution.
+- [ ] 6.3.4. Deliver single-crate candidate publication with strict outcomes.
+  - Requires 6.3.3 and 6.2.4. See
+    [design §7](release-candidates-design.md#7-exact-retained-archive-publication)
+    and [design §8](release-candidates-design.md#8-cli-and-reports).
+  - Success: `lading candidate publish` validates the complete input and report
+    destination before writing, skips an identical eligible version, and
+    uploads an absent version from retained bytes. The report distinguishes
+    accepted upload from independently verified publication and preserves any
+    irreversible success when a later check fails.
+
+### 6.4. Resume an ordered release train after partial failure
+
+This step answers whether the single-crate contract remains trustworthy across
+dependency visibility, expired credentials, and interrupted uploads. Its
+outcome determines whether adopters can recover by rerunning the original
+candidate. See
+[design §§6–7](release-candidates-design.md#6-registry-observation-and-reconciliation)
+and [design §11](release-candidates-design.md#11-verification).
+
+- [ ] 6.4.1. Publish in dependency order with explicit registry readiness gates.
+  - Requires 6.1.4 and 6.3.4. See
+    [design §6](release-candidates-design.md#6-registry-observation-and-reconciliation).
+  - Success: no dependent upload starts until its required sibling versions
+    satisfy the byte, yank, and index checks. A partial train skips only
+    identical eligible versions and stops on conflict or uncertainty without
+    packaging any replacement archives.
+- [ ] 6.4.2. Reconcile ambiguous upload results before resuming a train.
+  - Requires 6.4.1. See
+    [design §7](release-candidates-design.md#7-exact-retained-archive-publication).
+  - Success: loss of a response after registry acceptance converges to an
+    observed identical version or an explicit unresolved outcome. Restarting
+    from the same candidate never infers absence from a stale report and
+    performs no automatic PUT retry while registry evidence remains
+    indeterminate.
+- [ ] 6.4.3. Bound train execution and stop safely at the credential boundary.
+  - Requires 6.4.2. See
+    [design §7](release-candidates-design.md#7-exact-retained-archive-publication)
+    and [design §8](release-candidates-design.md#8-cli-and-reports).
+  - Success: retries, readiness waits, and cleanup share documented operation
+    budgets; expiry or cancellation prevents further uploads. A later
+    invocation with a fresh credential resumes by observing registry state,
+    while reports preserve completed and unattempted crates separately.
+- [ ] 6.4.4. Exercise recovery and refusal across the complete candidate
+  workflow.
+  - Requires 6.4.3 and 6.2.4. See
+    [design §11](release-candidates-design.md#11-verification).
+  - Success: end-to-end and combinatorial suites cover fresh siblings, mixed
+    published states, late conflicts, yanks, delayed index visibility, lost
+    upload responses, token expiry, cancellation, and missing reports. A real
+    consumer resolves the verified fixture release, and no test publishes to
+    production crates.io.
+
+### 6.5. Ship an installable candidate contract alongside the existing command
+
+This step answers whether adopters can depend on a released package and clear
+migration guidance. It turns source-level capabilities into a versioned
+integration surface. See
+[design §1](release-candidates-design.md#1-problem-and-inspected-baseline) and
+[design §10](release-candidates-design.md#10-compatibility-and-adoption).
+
+- [ ] 6.5.1. Document the implemented candidate commands and compatibility
+  boundary.
+  - Requires 6.4.4. See
+    [design §1](release-candidates-design.md#1-problem-and-inspected-baseline)
+    and [design §10](release-candidates-design.md#10-compatibility-and-adoption).
+  - Success: user and migration guides distinguish the existing digest-checked
+    Cargo path from retained-archive publication, describe strict report
+    handling, and provide executable examples for preparation and recovery.
+    Existing command defaults, digest flags, and summary consumers continue to
+    pass their behavioural contracts.
+- [ ] 6.5.2. Publish and smoke-test a beta containing the candidate interface.
+  - Requires 6.5.1. See
+    [design §10](release-candidates-design.md#10-compatibility-and-adoption).
+  - Success: the installed distributions expose the documented commands and
+    schema versions, and a smoke test exercises them without the Lading source
+    checkout. Record package hashes and supported toolchain versions for
+    adopters. Preserve phase 5's existing restriction on a final release while
+    the selected cuprum dependency remains a prerelease.
+
+### 6.6. Adopt the contract through shared GitHub orchestration
+
+This step answers whether the same released interface replaces repository-local
+crate machinery while callers retain release authority. The last three tasks
+are coordinated changes outside Lading; their completion evidence must identify
+the corresponding repository changes and workflow results. See
+[design §9](release-candidates-design.md#9-shared-actions-contracts).
+
+- [ ] 6.6.1. Publish the caller contract and reusable candidate fixtures.
+  - Requires 6.5.2. See
+    [design §9](release-candidates-design.md#9-shared-actions-contracts) and
+    [design §11](release-candidates-design.md#11-verification).
+  - Success: documented inputs and outputs bind the candidate digest to the
+    expected repository, commit, tag, producer run, attempt, and artefact.
+    Consumer fixtures cover wrong producers, replaced artefacts, incomplete
+    reports, and reruns that retain the original producer attempt.
+- [ ] 6.6.2. Implement the shared preparation, publication, and verification
+  wrappers.
+  - Requires 6.6.1. See
+    [design §9](release-candidates-design.md#9-shared-actions-contracts).
+  - Coordinated external task: `leynos/shared-actions` owns the pinned
+    installer, reusable read-only workflows, publisher composite, and GitHub
+    output translation; Lading retains domain decisions.
+  - Success: workflow contracts prove that caller-owned trigger, environment,
+    and permission gates control the privileged job. Candidate build code runs
+    only without publication authority, and finalization requires a valid
+    independent verification report.
+- [ ] 6.6.3. Migrate Wireframe to the shared candidate pipeline.
+  - Requires 6.6.2. See
+    [design §10](release-candidates-design.md#10-compatibility-and-adoption).
+  - Coordinated external task: `leynos/wireframe` replaces its candidate and
+    registry helpers with the released Lading contract and pinned shared
+    actions, retaining its crate selection and consumer smoke policy.
+  - Success: pull-request rehearsals, a fresh two-crate release, and recovery
+    from a partial train produce reviewable candidate and verification
+    evidence. Any live publication requires the adopter's normal release
+    authorization.
+- [ ] 6.6.4. Migrate Netsuke's crates.io lane without coupling binary
+  distribution.
+  - Requires 6.6.3. See
+    [design §10](release-candidates-design.md#10-compatibility-and-adoption).
+  - Coordinated external task: `leynos/netsuke` replaces its local crate upload
+    machinery with the shared contract while keeping its binary admission and
+    distribution responsibilities in the existing workflow.
+  - Success: the retained crate digest survives the handoff unchanged, the
+    crates.io lane satisfies the shared refusal and recovery contracts, and
+    binary-only inputs remain unnecessary for library adopters.
