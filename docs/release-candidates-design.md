@@ -355,11 +355,12 @@ access denials are not absence. Bounded read retries may honour `Retry-After`
 only within the remaining deadline.
 
 `survey` returns a plan for the complete release set: `publish` when at least
-one version is absent and every other version is identical, `skip` when all
-versions are identical, or `refuse` otherwise. A saved survey is diagnostic
-evidence, not a reservation. The publisher repeats it immediately before its
-first write and rechecks each version before attempting that version's upload.
-Races remain possible; crates.io has no transaction spanning the release set.
+one version is absent and every other version is either absent or identical,
+`skip` when all versions are identical, or `refuse` otherwise. A saved survey
+is diagnostic evidence, not a reservation. The publisher repeats it immediately
+before its first write and rechecks each version before attempting that
+version's upload. Races remain possible; crates.io has no transaction spanning
+the release set.
 
 After each accepted upload, Lading waits until the public bytes match and the
 index exposes the expected non-yanked checksum before proceeding to dependent

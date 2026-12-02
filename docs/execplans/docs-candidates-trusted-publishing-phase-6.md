@@ -14,19 +14,25 @@ and provide measurable implementation tasks.
 The working baseline is `a6877a59f9d59afe0560cee92437edc29ac08c55`. This branch
 implements the documentation plan only. It does not implement phase 6, change
 runtime behaviour, publish packages, modify release workflows, or close the
-provenance work in issue #379.
+provenance work in issue #379. It also carries one test-only determinism fix,
+described below, that changes no product behaviour.
 
 ## Constraints and tolerances
 
 - Preserve the scope and completion history of roadmap phases 1–5.
 - Leave existing command contracts and accepted ADRs intact.
 - Keep the candidate design and ADR-017 explicitly proposed.
-- Restrict changes to the new design, proposed ADR, this plan, roadmap,
-  documentation index, and the primary design's navigation link.
+- Restrict the documentation changes to the new design, proposed ADR, this
+  plan, roadmap, documentation index, and the primary design's navigation link.
+  The only non-documentation change is the test-only determinism fix in
+  `tests/unit/test_log_redaction_hooks.py` that keeps the gate run independent
+  of ambient colour settings.
 - Use numbered design sections, numeric footnotes, British Oxford spelling,
   and inline roadmap references compatible with `mapsplice`.
-- Record validation limitations rather than changing unrelated code, pins,
-  repository gates, or accepted scope to obtain a passing result.
+- Record validation limitations rather than weakening repository gates, pins,
+  or accepted scope to obtain a passing result. A test-only determinism fix is
+  permitted when a gate exposes a genuine environment coupling, provided it
+  preserves the test's assertions.
 
 No additional implementation approval is needed for the documentation already
 requested. Future runtime and cross-repository work follows the unchecked
@@ -56,9 +62,10 @@ roadmap tasks and each repository's normal review process.
    roadmap task links to a design section, names an observable result, and has
    satisfiable dotted dependencies; all phase 6 checkboxes remain unchecked.
 3. Integrate and validate documentation. Acceptance: index links and section
-   anchors resolve, the JSON specimen parses, the full diff stays within the
-   six-file documentation scope, and formatting, Markdown, and diagram gates
-   pass. Record any environmental or baseline gate failures explicitly.
+   anchors resolve, the JSON specimen parses, the documentation diff stays
+   within the six-file scope with only the declared test-only determinism fix
+   outside it, and formatting, Markdown, and diagram gates pass. Record any
+   environmental or baseline gate failures explicitly.
 4. Prepare the requested draft PR handoff. Acceptance: the complete branch diff,
    reviewer entrypoints, and validation record distinguish this completed
    documentation plan from future phase 6 implementation. The associated PR
@@ -75,6 +82,9 @@ roadmap tasks and each repository's normal review process.
   check links, dependency order, and the documentation gates.
 - [x] Prepare the documentation changes and validation record for the requested
   draft PR handoff.
+- [x] Pin the Rich traceback test console as non-terminal after the full gate
+  run exposed ambient `FORCE_COLOR` styling; its redaction assertions remain
+  unchanged.
 
 ## Surprises and discoveries
 
@@ -121,6 +131,10 @@ runtime guidance or accepted command behaviour. The review tightened empty-set
 rejection, independently bound verification, pre-authentication metadata
 validation, and the limits of ambiguous-upload recovery.
 
-The PR description records command results and the executor restrictions that
-blocked repository-wide lint and tests. These limitations do not constitute a
-passing full-suite result or an implementation claim for phase 6.
+The PR description records command results. An earlier executor sandbox blocked
+repository-wide lint and tests; a later unrestricted run completed
+`make check-fmt`, `make lint`, `make typecheck`, and `make test` successfully.
+That first unrestricted test run exposed one baseline test whose assertions
+depended on ambient colour settings; it now pins its Rich console as
+non-terminal, with its redaction assertions unchanged. These results cover the
+documentation change only, not phase 6 implementation.
