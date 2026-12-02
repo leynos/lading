@@ -50,6 +50,25 @@ def _dependency_fences(crate_name: str, version: str) -> str:
     ).lstrip()
 
 
+def workspace_file_content(docstring: str) -> str:
+    """Return the exact file text represented by a Gherkin docstring."""
+    return docstring.rstrip("\n") + "\n"
+
+
+@given(
+    parsers.parse('the workspace file "{relative_path}" contains:'),
+)
+def given_workspace_file(
+    workspace_directory: Path,
+    relative_path: str,
+    docstring: str,
+) -> None:
+    """Write ``docstring`` to ``relative_path`` beneath the workspace root."""
+    path = workspace_directory / relative_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(workspace_file_content(docstring), encoding="utf-8", newline="\n")
+
+
 @given(
     parsers.parse(
         "the workspace README contains workspace and target dependency snippets"

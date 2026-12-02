@@ -5,6 +5,12 @@
 string, indentation, block-quote or list prefix, and line endings. The TOML
 version policy that decides what to transform lives in
 :mod:`lading.commands.bump_docs_fences`.
+
+A fence preceded by an ``html_block`` token run containing the
+:data:`NO_BUMP_MARKER` comment is left as its original source. The marker is
+associated only through contiguous comment tokens at the fence's own nesting
+level, so prose, a heading, another fence, or a container boundary ends the
+association.
 """
 
 import collections.abc as cabc
@@ -18,6 +24,8 @@ if typ.TYPE_CHECKING:  # pragma: no cover - typing helpers only
     from markdown_it.token import Token
 
 __all__ = [
+    "NO_BUMP_MARKER",
+    "FenceOptions",
     "extract_fence_indent",
     "render_fence",
     "replace_markdown_fences",
@@ -26,6 +34,13 @@ __all__ = [
 ]
 
 
+NO_BUMP_MARKER: typ.Final[str] = "<!-- lading: no-bump -->"
+_NO_BUMP_MARKER_PATTERN: typ.Final[re.Pattern[str]] = re.compile(
+    r"<!--\s*lading:\s*no-bump\s*-->"
+)
+_HTML_COMMENT_BLOCK: typ.Final[re.Pattern[str]] = re.compile(
+    r"\s*(?:<!--(?:(?!-->).)*-->\s*)*", re.DOTALL
+)
 _SOURCE_LINE: typ.Final[re.Pattern[str]] = re.compile(
     r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$"
 )
@@ -45,12 +60,32 @@ def source_lines(markdown_text: str) -> list[str]:
     return _SOURCE_LINE.findall(markdown_text)
 
 
+@dc.dataclass(frozen=True, slots=True)
+class FenceOptions:
+    """Options for :func:`replace_markdown_fences`.
+
+    Attributes
+    ----------
+    preserve_trailing_blank_lines : bool
+        Whether a rewritten fence keeps the original blank lines before its
+        closer. The TOML pass keeps the established reconstruction, which drops
+        them; the command pass opts in.
+    protect_no_bump : bool
+        Whether the ``<!-- lading: no-bump -->`` marker protects a matching
+        fence. The TOML pass opts in; the command pass leaves it off so a
+        marker does not suppress a Cargo command rewrite.
+    """
+
+    preserve_trailing_blank_lines: bool = False
+    protect_no_bump: bool = False
+
+
 def replace_markdown_fences(
     markdown_text: str,
     language: str,
     transform: cabc.Callable[[str], str],
     *,
-    preserve_trailing_blank_lines: bool = False,
+    options: FenceOptions | None = None,
 ) -> str:
     """Replace fenced code blocks of ``language`` with ``transform``.
 
@@ -62,10 +97,9 @@ def replace_markdown_fences(
         The language identifier for code fences to match (e.g., "toml").
     transform
         A callable that receives fence content and returns transformed content.
-    preserve_trailing_blank_lines
-        Whether a rewritten fence keeps the original blank lines before its
-        closer. The default keeps the TOML pass's established reconstruction,
-        which drops them; the command pass opts in.
+    options
+        Fence handling policy. ``None`` selects the default policy, which
+        reconstructs the fence without marker protection.
 
     Returns
     -------
@@ -73,13 +107,16 @@ def replace_markdown_fences(
         The Markdown text with matching fences replaced by transformed content.
 
     """
+    policy = options or FenceOptions()
     parser = MarkdownIt("commonmark")
     tokens = parser.parse(markdown_text)
     lines = source_lines(markdown_text)
     output: list[str] = []
     last_index = 0
-    for token in tokens:
+    for index, token in enumerate(tokens):
         if not token_matches_language(token, language) or token.map is None:
+            continue
+        if policy.protect_no_bump and _is_fence_protected(tokens, index):
             continue
         start, end = token.map
         output.append("".join(lines[last_index:start]))
@@ -88,12 +125,41 @@ def replace_markdown_fences(
                 token,
                 lines,
                 transform,
-                preserve_trailing_blank_lines=preserve_trailing_blank_lines,
+                preserve_trailing_blank_lines=policy.preserve_trailing_blank_lines,
             )
         )
         last_index = end
     output.append("".join(lines[last_index:]))
     return "".join(output)
+
+
+def _is_fence_protected(tokens: cabc.Sequence[Token], fence_index: int) -> bool:
+    """Return whether the fence at ``fence_index`` carries the opt-out marker.
+
+    The marker is associated through the contiguous run of comment-only
+    ``html_block`` tokens directly before the fence at the fence's own nesting
+    level. The run ends at any other token type or level, at a non-comment HTML
+    block, or at a container boundary, so prose, a heading, other HTML, another
+    fence, and a list or block-quote edge all break the association. A marker
+    written inside a fence body is fence content, not an ``html_block`` token.
+
+    Returns
+    -------
+    bool
+        ``True`` when the marker protects the fence.
+    """
+    level = tokens[fence_index].level
+    index = fence_index - 1
+    while index >= 0:
+        token = tokens[index]
+        if token.type != "html_block" or token.level != level:
+            return False
+        if _HTML_COMMENT_BLOCK.fullmatch(token.content) is None:
+            return False
+        if _NO_BUMP_MARKER_PATTERN.search(token.content):
+            return True
+        index -= 1
+    return False
 
 
 def token_matches_language(token: Token, language: str) -> bool:

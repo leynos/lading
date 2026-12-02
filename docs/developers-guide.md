@@ -1177,6 +1177,20 @@ real-Cargo lane in `tests/integration/test_bump_confinement_cargo.py` uses an
 isolated `CARGO_HOME` and `CARGO_NET_OFFLINE=true`; it is the evidence for the
 read-only `cargo metadata --no-deps` contract.
 
+## Bump documentation test infrastructure
+
+- `tests/helpers/lockfile_stub.py` exports
+  `install_lockfile_stub(monkeypatch)`, which replaces lockfile discovery,
+  planning, and regeneration with no-ops for manifest-focused bump tests.
+  `tests/unit/conftest.py` applies it to the modules named in
+  `_LOCKFILE_STUB_MODULES`; a module outside that list can install it from a
+  local autouse fixture.
+- `tests/bdd/steps/documentation_config_fixtures.py` owns the
+  `bump.documentation.globs` and `bump.documentation.exclude` configuration
+  steps. `tests/conftest.py` registers it in `pytest_plugins`.
+- `tests/unit/test_documentation_config.py` owns the configuration parsing tests
+  for the documentation table, including coercion and diagnostics.
+
 ## Publish test infrastructure (`tests/unit/publish/conftest.py`)
 
 The publish unit-test conftest exports the following shared helpers:
@@ -1397,6 +1411,30 @@ passwd entry and a writable home for that account, or provision the derived
 private account-owned directory. Processes running as another user, editors and
 tools that ignore the lock are outside its guarantee. The lock is re-entrant on
 the thread that holds it.
+
+#### Documentation fence protection and exclusions
+
+`lading.commands.bump_docs_markdown` owns Markdown fence discovery and
+rendering. It exports the public `NO_BUMP_MARKER` constant,
+`<!-- lading: no-bump -->`. A TOML fence is protected when the marker appears
+in the contiguous run of comment-only `html_block` tokens directly before it at
+the fence's own nesting level. A non-comment HTML block, prose, a heading,
+another fence, or a container boundary ends the run; marker text inside a fence
+body is fence content. Protected fences are copied from the source text rather
+than re-rendered, so indentation, closing marker, and final newline survive.
+The documentation pass normalizes line endings to LF before copying, and the
+dry-run diff discloses a CRLF or CR normalization; a file with no other change
+is not written. The snippet callback is not invoked for a protected fence, and
+it cannot set the document-level change flag. Protection is opt-in at the
+shared scanner: the TOML pass requests it, while the command pass leaves it off
+so a marker does not suppress a Cargo command rewrite.
+
+`lading.commands.bump_docs` owns selection. `prepare_documentation_updates`
+expands `bump.documentation.exclude` through the same
+`lading.utils.confinement.expand_confined_glob` policy as `globs`. Exclusions
+run after the inclusion expansion and before any selected file is read, and
+they subtract component sets; an unmatched pattern or a directory-only match
+removes nothing. The returned updates are sorted by display path.
 
 #### Documentation dependency identity
 

@@ -30,7 +30,7 @@ import typing as typ
 from lading.commands.bump_command_arguments import Positional, scan_arguments
 from lading.commands.bump_command_grouping import logical_commands
 from lading.commands.bump_command_tokens import ShellToken, tokenize_shell
-from lading.commands.bump_docs_markdown import replace_markdown_fences
+from lading.commands.bump_docs_markdown import FenceOptions, replace_markdown_fences
 from lading.commands.bump_toml_dependencies import compose_requirement
 
 __all__ = ["rewrite_markdown_command_fences"]
@@ -118,7 +118,7 @@ def rewrite_markdown_command_fences(
             markdown_text,
             language,
             _apply,
-            preserve_trailing_blank_lines=True,
+            options=FenceOptions(preserve_trailing_blank_lines=True),
         )
     return markdown_text, changed
 

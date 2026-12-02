@@ -568,6 +568,34 @@ lading bump <new_version> [--dry-run] [--diff]
   documentation stage ORs that flag with the TOML flag, so a file is proposed,
   written, and reported with `(documentation)` once. Dry runs report the plan
   and write nothing; the existing preparation and commit split is unchanged.
+- File selection is a set subtraction (issue #372).
+  `bump.documentation.globs` expands first; `bump.documentation.exclude` then
+  expands with the same `expand_confined_glob` policy and its component sets
+  are subtracted before any file is read. Both lists share the workspace-root
+  confinement, the non-following expansion, the regular-file expectation, and
+  the unmatched-pattern no-op, so an exclusion cannot select a directory, a
+  symlink, or a special file. A directory-only or unmatched exclusion removes
+  nothing. An unsafe exclusion pattern is rejected by the preflight before any
+  mutation, even when it would have excluded nothing.
+- A TOML fence can opt out individually through
+  `<!-- lading: no-bump -->` (issue #372). The marker lives in `NO_BUMP_MARKER`
+  in `lading.commands.bump_docs_markdown`, matched case-sensitively with
+  whitespace tolerance inside the comment. It is associated through the
+  contiguous run of comment-only `html_block` tokens directly before the fence
+  at the fence's own nesting level. A blank line is tolerated because
+  MarkdownIt emits no token for it. Prose, a heading, other HTML, another
+  fence, or a container boundary ends the run, and marker text inside a fence
+  body is fence content rather than a comment token.
+- A protected fence is copied from its original source lines instead of being
+  re-rendered. The snippet callback is not invoked for it, so it cannot set the
+  document-level change flag; a file is written and reported only when another
+  fence changes. The plan builder normalizes line endings before the
+  documentation pass, and the dry-run diff discloses a CRLF or CR
+  normalization, so a protected fence keeps its source text apart from that
+  normalization. The reconstruction of unprotected fences and the U+2028
+  line-index caveat are unchanged. Protection applies only to the documentation
+  pass: workspace README adoption still copies the README, including any
+  protected fence in its original form.
 - Shapes the documentation traversal cannot reach are skipped silently, in
   keeping with the manifest pass: a `target` value given as an inline table or
   a scalar, a selector whose value is an inline table, a dependency table below

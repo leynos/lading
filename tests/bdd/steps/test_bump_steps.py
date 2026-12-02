@@ -18,6 +18,7 @@ from . import (
 )
 from .cargo_journal import _cargo_update_args
 from .cli_run_types import CliRunResult
+from .test_documentation_steps import workspace_file_content
 
 if typ.TYPE_CHECKING:
     from .test_common_steps import (
@@ -218,6 +219,21 @@ def then_cli_output_lists_manifest_paths(
     ]
     assert manifest_lines == expected_lines, (
         "the output must list the changed manifests as bullet lines in order"
+    )
+
+
+@then(parsers.parse('the workspace file "{relative_path}" contains exactly:'))
+def then_workspace_file_contains_exactly(
+    workspace_directory: Path,
+    relative_path: str,
+    docstring: str,
+) -> None:
+    """Assert the workspace file's complete text matches the docstring."""
+    actual = (workspace_directory / relative_path).read_text(encoding="utf-8")
+    expected = workspace_file_content(docstring)
+    assert actual == expected, (
+        f"{relative_path!r} does not contain the expected text.\n"
+        f"expected:\n{expected}\nactual:\n{actual}"
     )
 
 

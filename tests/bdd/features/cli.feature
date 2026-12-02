@@ -144,6 +144,144 @@ Feature: Lading CLI scaffolding
     And the bump output contains a documentation diff for "README.md"
     And the documentation file "README.md" contains "alpha = \"0.1.0\""
 
+  Scenario: Bumping excludes an immediate migration guide from documentation
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And bump.documentation.globs contains "README.md"
+    And bump.documentation.globs contains "docs/**/*.md"
+    And bump.documentation.exclude contains "docs/*-migration-guide.md"
+    And the workspace file "README.md" contains:
+      """
+      # Usage
+
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+      """
+    And the workspace file "docs/guide.md" contains:
+      """
+      # Guide
+
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+      """
+    And the workspace file "docs/v0-1-0-migration-guide.md" contains:
+      """
+      # Before
+
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+      """
+    When I invoke lading bump 1.2.3 with that workspace
+    Then the workspace file "README.md" contains exactly:
+      """
+      # Usage
+
+      ```toml
+      [dependencies]
+      alpha = "1.2.3"
+      ```
+      """
+    And the workspace file "docs/guide.md" contains exactly:
+      """
+      # Guide
+
+      ```toml
+      [dependencies]
+      alpha = "1.2.3"
+      ```
+      """
+    And the workspace file "docs/v0-1-0-migration-guide.md" contains exactly:
+      """
+      # Before
+
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+      """
+    And the CLI output lists documentation path "- README.md (documentation)"
+    And the CLI output lists documentation path "- docs/guide.md (documentation)"
+    And the stdout does not contain "docs/v0-1-0-migration-guide.md"
+
+  Scenario: Bumping preserves a documentation fence marked no-bump
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And bump.documentation.globs contains "README.md"
+    And the workspace file "README.md" contains:
+      """
+      # Migration
+
+      <!-- lading: no-bump -->
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+      """
+    When I invoke lading bump 1.2.3 with that workspace
+    Then the workspace file "README.md" contains exactly:
+      """
+      # Migration
+
+      <!-- lading: no-bump -->
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+
+      ```toml
+      [dependencies]
+      alpha = "1.2.3"
+      ```
+      """
+    And the CLI output lists documentation path "- README.md (documentation)"
+
+  Scenario: Dry running a bump preserves a documentation fence marked no-bump
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And bump.documentation.globs contains "README.md"
+    And the workspace file "README.md" contains:
+      """
+      # Migration
+
+      <!-- lading: no-bump -->
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+      """
+    When I invoke lading bump 1.2.3 with that workspace using --dry-run
+    Then the workspace file "README.md" contains exactly:
+      """
+      # Migration
+
+      <!-- lading: no-bump -->
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+
+      ```toml
+      [dependencies]
+      alpha = "0.1.0"
+      ```
+      """
+    And the CLI output lists documentation path "- README.md (documentation)"
 
   Scenario: Bumping transposes workspace README to crates
     Given a workspace directory with configuration

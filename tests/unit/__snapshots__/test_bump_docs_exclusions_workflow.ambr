@@ -1,0 +1,21 @@
+# serializer version: 1
+# name: test_bump_applies_exclusions_and_fence_protection[dry-run]
+  '''
+  Dry run; would update version to 1.2.3 in 3 manifest(s) and 2 documentation file(s):
+  - Cargo.toml
+  - crates/alpha/Cargo.toml
+  - crates/beta/Cargo.toml
+  - README.md (documentation)
+  - docs/guide.md (documentation)
+  '''
+# ---
+# name: test_bump_applies_exclusions_and_fence_protection[live]
+  '''
+  Updated version to 1.2.3 in 3 manifest(s) and 2 documentation file(s):
+  - Cargo.toml
+  - crates/alpha/Cargo.toml
+  - crates/beta/Cargo.toml
+  - README.md (documentation)
+  - docs/guide.md (documentation)
+  '''
+# ---

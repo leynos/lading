@@ -21,6 +21,7 @@ __all__ = ["BUMP_DOCUMENTATION_TOML_KEYS", "DocumentationConfig"]
 
 BUMP_DOCUMENTATION_TOML_KEYS: typ.Final[frozenset[str]] = frozenset({
     "command_languages",
+    "exclude",
     "globs",
 })
 
@@ -36,10 +37,14 @@ class DocumentationConfig:
     command_languages : tuple[str, ...]
         Fence languages whose Cargo install commands are rewritten in
         addition to the always-scanned TOML fences.
+    exclude : tuple[str, ...]
+        Glob patterns subtracted from the files selected by ``globs``. An
+        excluded file is never read or rewritten.
     """
 
     globs: tuple[str, ...] = ()
     command_languages: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
 
     @classmethod
     def from_mapping(
@@ -67,13 +72,17 @@ class DocumentationConfig:
         Examples
         --------
         >>> DocumentationConfig.from_mapping({"globs": ["docs/*.md"]})
-        DocumentationConfig(globs=('docs/*.md',), command_languages=())
+        DocumentationConfig(globs=('docs/*.md',), command_languages=(), exclude=())
         >>> DocumentationConfig.from_mapping(
         ...     {"command_languages": ["Console", "sh", "console"]}
         ... )
-        DocumentationConfig(globs=(), command_languages=('console', 'sh'))
+        DocumentationConfig(globs=(), command_languages=('console', 'sh'), exclude=())
+        >>> DocumentationConfig.from_mapping(
+        ...     {"exclude": ["docs/archive/**"]}
+        ... ).exclude
+        ('docs/archive/**',)
         >>> DocumentationConfig.from_mapping(None)
-        DocumentationConfig(globs=(), command_languages=())
+        DocumentationConfig(globs=(), command_languages=(), exclude=())
         """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
         mapping = {} if mapping is None else mapping
         validate_mapping_keys(
@@ -85,4 +94,5 @@ class DocumentationConfig:
                 mapping.get("command_languages"),
                 "bump.documentation.command_languages",
             ),
+            exclude=_string_tuple(mapping.get("exclude"), "bump.documentation.exclude"),
         )

@@ -23,7 +23,7 @@ from lading.commands import bump_toml
 from lading.commands.bump_docs_dependencies import (
     update_toml_snippet_dependencies as update_toml_snippet_dependencies,
 )
-from lading.commands.bump_docs_markdown import replace_markdown_fences
+from lading.commands.bump_docs_markdown import FenceOptions, replace_markdown_fences
 
 if typ.TYPE_CHECKING:  # pragma: no cover - typing helpers only
     from tomlkit.toml_document import TOMLDocument
@@ -70,7 +70,12 @@ def rewrite_markdown_toml_fences(
             changed = True
         return replacement
 
-    updated = replace_markdown_fences(markdown_text, "toml", _apply)
+    updated = replace_markdown_fences(
+        markdown_text,
+        "toml",
+        _apply,
+        options=FenceOptions(protect_no_bump=True),
+    )
     return updated, changed
 
 
