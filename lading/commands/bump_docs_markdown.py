@@ -25,6 +25,7 @@ if typ.TYPE_CHECKING:  # pragma: no cover - typing helpers only
 
 __all__ = [
     "NO_BUMP_MARKER",
+    "FenceOptions",
     "extract_fence_indent",
     "render_fence",
     "replace_markdown_fences",
@@ -59,12 +60,32 @@ def source_lines(markdown_text: str) -> list[str]:
     return _SOURCE_LINE.findall(markdown_text)
 
 
+@dc.dataclass(frozen=True, slots=True)
+class FenceOptions:
+    """Options for :func:`replace_markdown_fences`.
+
+    Attributes
+    ----------
+    preserve_trailing_blank_lines : bool
+        Whether a rewritten fence keeps the original blank lines before its
+        closer. The TOML pass keeps the established reconstruction, which drops
+        them; the command pass opts in.
+    protect_no_bump : bool
+        Whether the ``<!-- lading: no-bump -->`` marker protects a matching
+        fence. The TOML pass opts in; the command pass leaves it off so a
+        marker does not suppress a Cargo command rewrite.
+    """
+
+    preserve_trailing_blank_lines: bool = False
+    protect_no_bump: bool = False
+
+
 def replace_markdown_fences(
     markdown_text: str,
     language: str,
     transform: cabc.Callable[[str], str],
     *,
-    preserve_trailing_blank_lines: bool = False,
+    options: FenceOptions | None = None,
 ) -> str:
     """Replace fenced code blocks of ``language`` with ``transform``.
 
@@ -76,10 +97,9 @@ def replace_markdown_fences(
         The language identifier for code fences to match (e.g., "toml").
     transform
         A callable that receives fence content and returns transformed content.
-    preserve_trailing_blank_lines
-        Whether a rewritten fence keeps the original blank lines before its
-        closer. The default keeps the TOML pass's established reconstruction,
-        which drops them; the command pass opts in.
+    options
+        Fence handling policy. ``None`` selects the default policy, which
+        reconstructs the fence without marker protection.
 
     Returns
     -------
@@ -87,6 +107,7 @@ def replace_markdown_fences(
         The Markdown text with matching fences replaced by transformed content.
 
     """
+    policy = options or FenceOptions()
     parser = MarkdownIt("commonmark")
     tokens = parser.parse(markdown_text)
     lines = source_lines(markdown_text)
@@ -95,7 +116,7 @@ def replace_markdown_fences(
     for index, token in enumerate(tokens):
         if not token_matches_language(token, language) or token.map is None:
             continue
-        if _is_fence_protected(tokens, index):
+        if policy.protect_no_bump and _is_fence_protected(tokens, index):
             continue
         start, end = token.map
         output.append("".join(lines[last_index:start]))
@@ -104,7 +125,7 @@ def replace_markdown_fences(
                 token,
                 lines,
                 transform,
-                preserve_trailing_blank_lines=preserve_trailing_blank_lines,
+                preserve_trailing_blank_lines=policy.preserve_trailing_blank_lines,
             )
         )
         last_index = end

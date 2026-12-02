@@ -114,8 +114,8 @@ required to keep existing behaviour.
 - [ ] Add `exclude` patterns for files that must keep their published examples.
 - [ ] Mark individual before and after fences with
   `<!-- lading: no-bump -->`.
-- [ ] Run `lading bump <version> --dry-run` and review the documentation files
-  it reports.
+- [ ] Run `lading bump <version> --dry-run --diff` and inspect the diff for
+  changes to protected fences or excluded files.
 - [ ] Confirm that excluded migration guides and protected fences are unchanged.
 
 ## Common errors and fixes

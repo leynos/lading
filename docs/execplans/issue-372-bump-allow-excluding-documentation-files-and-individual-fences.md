@@ -269,6 +269,10 @@ order does not change the reported summary.
   source to LF before rewriting, and the dry-run diff discloses a CRLF or CR
   normalization. A protected fence is copied from that normalized source rather
   than re-rendered, so its text, marker, indentation, and closer stay unchanged.
+- Make marker protection opt-in at the shared fence scanner. The TOML pass
+  enables it; the command pass leaves it off, so a marker cannot suppress a
+  Cargo command rewrite in a configured language. The contract is documented in
+  the developers guide and pinned by tests.
 - Move the documentation configuration tests to
   `tests/unit/test_documentation_config.py` and extract the lockfile test
   double to `tests/helpers/lockfile_stub.py`. This meets the assessment's

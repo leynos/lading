@@ -10,7 +10,7 @@ import hypothesis.strategies as st
 import pytest
 from hypothesis import given
 
-from lading.commands import bump_docs_fences, bump_docs_markdown
+from lading.commands import bump_commands, bump_docs_fences, bump_docs_markdown
 from lading.commands.bump_docs_markdown import NO_BUMP_MARKER as MARKER
 
 
@@ -257,6 +257,43 @@ def test_a_document_with_only_protected_fences_reports_no_change() -> None:
     assert updated == text, "the complete document must be byte-identical"
 
 
+def test_the_scanner_protects_only_when_it_is_asked() -> None:
+    """The shared scanner exposes the marker protection as an opt-in."""
+    marked = f"{MARKER}\n{_toml_fence('0.1.0')}"
+
+    def transform(content: str) -> str:
+        """Rewrite the dependency version."""
+        return content.replace("0.1.0", "2.0.0")
+
+    unprotected = bump_docs_markdown.replace_markdown_fences(marked, "toml", transform)
+    protected = bump_docs_markdown.replace_markdown_fences(
+        marked,
+        "toml",
+        transform,
+        options=bump_docs_markdown.FenceOptions(protect_no_bump=True),
+    )
+
+    assert unprotected == f"{MARKER}\n{_toml_fence('2.0.0')}", (
+        "the default must leave the marker inert"
+    )
+    assert protected == marked, "the TOML pass must opt into protection"
+
+
+def test_the_marker_does_not_protect_command_fences() -> None:
+    """A marked console fence is still rewritten by the command pass."""
+    text = f"{MARKER}\n```console\ncargo add alpha@0.1.0\n```\n"
+
+    updated, changed = bump_commands.rewrite_markdown_command_fences(
+        text, {"alpha"}, "2.0.0", ("console",)
+    )
+
+    assert changed is True, "the command pass must not honour the TOML marker"
+    assert "cargo add alpha@2.0.0" in updated, (
+        f"the command version must be rewritten: {updated!r}"
+    )
+    assert MARKER in updated, "the marker itself must remain"
+
+
 def test_the_transform_is_not_called_for_a_protected_fence() -> None:
     """A protected fence never reaches the snippet callback."""
     seen: list[str] = []
@@ -270,7 +307,10 @@ def test_the_transform_is_not_called_for_a_protected_fence() -> None:
     unprotected = _toml_fence("0.1.0")
 
     updated = bump_docs_markdown.replace_markdown_fences(
-        f"{protected}\n{unprotected}", "toml", transform
+        f"{protected}\n{unprotected}",
+        "toml",
+        transform,
+        options=bump_docs_markdown.FenceOptions(protect_no_bump=True),
     )
 
     assert seen == ['[dependencies]\nalpha = "0.1.0"\n'], (

@@ -1420,12 +1420,14 @@ rendering. It exports the public `NO_BUMP_MARKER` constant,
 in the contiguous run of comment-only `html_block` tokens directly before it at
 the fence's own nesting level. A non-comment HTML block, prose, a heading,
 another fence, or a container boundary ends the run; marker text inside a fence
-body is fence content. Protected fences are copied from their original source
-lines rather than re-rendered, so indentation, closing marker, final newline,
-and CRLF or LF line endings survive. The snippet callback is not invoked for a
-protected fence, and it cannot set the document-level change flag.
-`PlanBuilder.read` decodes bytes without universal-newline translation, so the
-copy remains byte-identical through a live run.
+body is fence content. Protected fences are copied from the source text rather
+than re-rendered, so indentation, closing marker, and final newline survive.
+The documentation pass normalizes line endings to LF before copying, and the
+dry-run diff discloses a CRLF or CR normalization; a file with no other change
+is not written. The snippet callback is not invoked for a protected fence, and
+it cannot set the document-level change flag. Protection is opt-in at the
+shared scanner: the TOML pass requests it, while the command pass leaves it off
+so a marker does not suppress a Cargo command rewrite.
 
 `lading.commands.bump_docs` owns selection. `prepare_documentation_updates`
 expands `bump.documentation.exclude` through the same
