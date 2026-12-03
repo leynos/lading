@@ -11,8 +11,8 @@ Two policies live here so the Git adapter only binds them to a runner:
 
 Examples
 --------
->>> git_environment({"GIT_DIR": "/elsewhere", "PATH": "/usr/bin"})
-{'PATH': '/usr/bin'}
+>>> sorted(git_environment({"GIT_DIR": "/elsewhere", "PATH": "/usr/bin"}))
+['GIT_NO_LAZY_FETCH', 'PATH']
 >>> remote_probe_environment({"PATH": "/usr/bin"}, operator_ssh_configured=False)[
 ...     "GIT_TERMINAL_PROMPT"
 ... ]
@@ -47,11 +47,22 @@ REMOTE_ENVIRONMENT: typ.Final[dict[str, str]] = {
     "GIT_ASKPASS": "",
     "GCM_INTERACTIVE": "never",
 }
+# A partial clone fetches a missing object from its promisor remote on demand,
+# so a local lookup could reach the network and wait indefinitely. This switch
+# makes Git answer from the local object store only.
+NO_LAZY_FETCH_VARIABLE: typ.Final[str] = "GIT_NO_LAZY_FETCH"
 NON_INTERACTIVE_SSH_COMMAND: typ.Final[str] = "ssh -o BatchMode=yes"
 
 
 def git_environment(base: cabc.Mapping[str, str] | None = None) -> dict[str, str]:
     """Return ``base`` without inherited repository-location variables.
+
+    Lazy fetching is disabled as well. A partial clone fetches a missing object
+    from its promisor remote on demand, so a local ``rev-parse`` would reach the
+    network and could wait indefinitely — the opposite of what a local probe is
+    for. With the fetch disabled, an object this clone does not have is
+    reported as unresolved, which is the honest answer: provenance cannot be
+    proved from an incomplete clone.
 
     Parameters
     ----------
@@ -67,6 +78,7 @@ def git_environment(base: cabc.Mapping[str, str] | None = None) -> dict[str, str
     env = dict(os.environ if base is None else base)
     for name in REPOSITORY_LOCATION_VARIABLES:
         env.pop(name, None)
+    env[NO_LAZY_FETCH_VARIABLE] = "1"
     return env
 
 
@@ -103,6 +115,7 @@ def remote_probe_environment(
 
 __all__ = [
     "NON_INTERACTIVE_SSH_COMMAND",
+    "NO_LAZY_FETCH_VARIABLE",
     "REMOTE_ENVIRONMENT",
     "REPOSITORY_LOCATION_VARIABLES",
     "git_environment",

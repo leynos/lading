@@ -253,7 +253,7 @@ def _await_timed_group(
 
 
 def _wait_with_deadline(
-    process: subprocess.Popen[bytes], context: SubprocessContext
+    process: subprocess.Popen[bytes], context: SubprocessContext, timeout: float | None
 ) -> _WaitOutcome:
     """Wait for ``process``, terminating its group if the deadline expires.
 
@@ -266,6 +266,17 @@ def _wait_with_deadline(
     reaped, so the group ID stays reserved until the drain has finished and the
     caller decides whether the group still needs a signal.
 
+    Parameters
+    ----------
+    process : subprocess.Popen[bytes]
+        Child to wait for.
+    context : SubprocessContext
+        The invocation's execution context.
+    timeout : float | None
+        Seconds left of the invocation's single deadline, which started before
+        stdin encoding and writer startup. Passing the remainder rather than
+        the configured value keeps the whole invocation inside one budget.
+
     Returns
     -------
     _WaitOutcome
@@ -273,11 +284,10 @@ def _wait_with_deadline(
         and whether the child still needs reaping.
     """
     isolates = _isolates_process_group(context)
-    timeout = context.timeout
     try:
         if isolates and timeout is not None:
             return _await_timed_group(process, context, timeout)
-        return _WaitOutcome(process.wait(timeout=context.timeout), expired=False)
+        return _WaitOutcome(process.wait(timeout=timeout), expired=False)
     except subprocess.TimeoutExpired:
         return _terminate_then_report(process, context, isolates=isolates)
     except BaseException:
@@ -365,7 +375,7 @@ def _drain_stdin_and_wait(
     outcome = _WaitOutcome(exit_code=-1, expired=False)
     drain_started = 0.0
     try:
-        outcome = _wait_with_deadline(process, context)
+        outcome = _wait_with_deadline(process, context, remaining(deadline))
         drain_started = time.monotonic()
     finally:
         # Everything below spends only what is left of the deadline, so a

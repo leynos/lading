@@ -8,6 +8,7 @@ mirrored before it can be sanitized.
 import importlib
 import shlex
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -168,6 +169,38 @@ def test_timeout_reports_the_cleanup_that_followed_the_deadline() -> None:
     )
     assert "0.12s of cleanup" in str(excinfo.value), (
         "the message must account for the time spent terminating the child"
+    )
+
+
+def test_the_wait_honours_the_budget_it_is_given() -> None:
+    """One absolute deadline covers writer startup, the wait, and the drain.
+
+    The wait is handed what is left of the invocation's deadline. Given a
+    generous ``context.timeout`` but a tiny remaining budget, it must expire on
+    the budget, proving it does not start a fresh timeout of its own.
+    """
+    from lading.runtime import subprocess_wait
+
+    # The command is a literal defined here, so there is no untrusted input.
+    # The command is a literal defined here, so there is no untrusted input.
+    # The handle is closed by the finally block rather than a `with` statement,
+    # because the point of the test is what the wait does to a live process.
+    process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true]  # pylint: disable=consider-using-with
+        [_SHELL, "-c", "sleep 30"], start_new_session=True
+    )
+    context = SubprocessContext(timeout=30.0)
+    started = time.monotonic()
+    try:
+        outcome = subprocess_wait._wait_with_deadline(process, context, 0.2)
+        elapsed = time.monotonic() - started
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+    assert outcome.expired is True, "the passed budget must decide the deadline"
+    assert elapsed < 5.0, (
+        "a 0.2s budget must expire quickly even when the context allows 30s"
     )
 
 

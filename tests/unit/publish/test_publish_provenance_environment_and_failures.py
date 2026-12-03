@@ -11,7 +11,7 @@ from lading.commands.publish_provenance_repository import (
 )
 from lading.runtime import CommandSpawnError
 
-from .provenance_adapter_support import TAG, _adapter, _ScriptedRunner
+from .provenance_adapter_support import OID, TAG, _adapter, _ScriptedRunner
 
 
 def test_adapter_defaults_to_the_process_environment(
@@ -30,6 +30,42 @@ def test_adapter_defaults_to_the_process_environment(
         "the process environment must reach the invocation"
     )
     assert env is not os.environ, "the adapter must pass a snapshot, not the mapping"
+
+
+def test_local_probes_never_fetch_from_a_promisor_remote() -> None:
+    """A partial clone must answer a local lookup from its own objects.
+
+    Git fetches a missing object on demand in a partial clone, so an unbounded
+    ``rev-parse`` could wait on the network. The environment disables that, and
+    an object the clone lacks is reported as unresolved instead.
+    """
+    from lading.commands.publish_provenance_environment import (
+        NO_LAZY_FETCH_VARIABLE,
+        git_environment,
+    )
+
+    env = git_environment({"PATH": "/usr/bin"})
+
+    assert env[NO_LAZY_FETCH_VARIABLE] == "1", (
+        "local provenance probes must not lazily fetch from a promisor remote"
+    )
+    assert env["PATH"] == "/usr/bin", "the caller's environment must be preserved"
+
+
+def test_a_peeled_commit_probe_carries_the_no_lazy_fetch_switch(
+    tmp_path: Path,
+) -> None:
+    """The adapter's local lookup runs with lazy fetching disabled."""
+    command = ("git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    runner = _ScriptedRunner({command: (0, OID, "")})
+
+    _adapter(runner, tmp_path, env={"PATH": "/usr/bin"}).head_commit()
+
+    call = next(call for call in runner.calls if "rev-parse" in call.command)
+    assert call.env is not None, "the probe must bind an environment"
+    assert call.env["GIT_NO_LAZY_FETCH"] == "1", (
+        "the local lookup must not fetch a missing object"
+    )
 
 
 @pytest.mark.parametrize(
