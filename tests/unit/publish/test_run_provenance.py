@@ -384,16 +384,10 @@ def test_moved_head_is_refused_after_the_preflight(
             options=publish.PublishOptions(live=True),
         )
 
-    assert context.events == [
-        "load-workspace",
-        "credentials",
-        "provenance",
-        "preflight",
-        "load-workspace",
-        "crate-versions",
-        "plan",
-        "head-stable",
-    ], "a moved HEAD must stop the publish before staging"
+    stops_at_head_guard = _LIVE_ORDER[: _LIVE_ORDER.index("head-stable") + 1]
+    assert tuple(context.events) == stops_at_head_guard, (
+        "a moved HEAD must stop the publish before staging"
+    )
 
 
 def test_dry_run_reports_an_enabled_check_as_not_run(

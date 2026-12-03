@@ -141,7 +141,7 @@ def test_redacting_runner_honours_the_capture_controls(
     assert code == 0, "the child must run to completion"
     assert stdout == "abc", "the capture cap must bound the returned stdout"
     assert stderr == "err", "the capture cap must bound the returned stderr"
-    assert shown.out == "", "a silenced stdout must not be mirrored"
+    assert not shown.out, "a silenced stdout must not be mirrored"
     assert REDACTED in shown.err, "the mirrored stderr must still be redacted"
     assert _LEAK not in shown.err, "the mirror must not show the secret"
 
