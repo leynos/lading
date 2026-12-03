@@ -30,7 +30,7 @@ lading = "lading.cli:main"
 dev = [
     "build",
     "pytest",
-    "pytest-bdd",
+    "pytest-bdd>=9.0.1",
     "pytest-cov",
     # Pin ruff so the lockfile-installed linter matches the version CI installs
     # as a uv tool (.github/workflows/ci.yml) and the one developers run from
