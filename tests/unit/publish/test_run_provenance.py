@@ -321,6 +321,55 @@ def test_provenance_discovers_a_graph_despite_a_supplied_one(
     )
 
 
+@pytest.mark.parametrize(
+    ("require_tag", "is_injected_runner_expected"),
+    [(True, True), (False, False)],
+    ids=["provenance-ran", "provenance-off"],
+)
+def test_post_preflight_discovery_uses_the_injected_runner_only_for_provenance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    require_tag: bool,
+    is_injected_runner_expected: bool,
+) -> None:
+    """Provenance routes ``cargo metadata`` through the injected runner.
+
+    Without provenance the discovery runner is whatever the run already had,
+    so a publish that does not ask for the check behaves as it did before.
+    """
+    context = _StageContext(root=tmp_path)
+    _install_stages(monkeypatch, context)
+    runners: list[object] = []
+
+    def _discover(planning: publish_planning.PublicationPlanning) -> object:
+        """Record the runner each discovery was bound to."""
+        runners.append(planning.runner)
+        return context.discover_workspace()
+
+    monkeypatch.setattr(
+        publish_planning.PublicationPlanning, "discover_workspace", _discover
+    )
+
+    def _injected(*_args: object, **_kwargs: object) -> tuple[int, str, str]:
+        """Stand in for a caller-supplied command runner."""
+        return 0, "", ""
+
+    publish.run(
+        tmp_path,
+        _provenance_config(require_tag=require_tag),
+        options=publish.PublishOptions(
+            live=True, command_runner=typ.cast("CommandRunner", _injected)
+        ),
+    )
+
+    assert len(runners) == 2, "a live run discovers for the gate and after pre-flight"
+    assert runners[0] is None, "the credential gate keeps the ambient runner"
+    assert (runners[1] is _injected) is is_injected_runner_expected, (
+        "only a provenance run may bind the injected runner to discovery"
+    )
+
+
 def test_moved_head_is_refused_after_the_preflight(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

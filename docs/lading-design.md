@@ -1758,12 +1758,15 @@ rather than smoothed over. The API facts here were measured against the pinned
 
 #### 7.6.1. Result and failure boundary (R1)
 
-`CommandRunner(command, *, cwd=None, env=None, echo_stdout=True)` keeps its
-signature and returns `tuple[int, str, str]`. The adapter always requests
-capture, so both streams are decoded text; a non-zero exit is data and never an
-exception. `SafeCmd.run_sync()` returns a `CommandResult` whose `stdout` and
-`stderr` are `None` only when capture is off, which the adapter never selects.
-Callers never see a cuprum type.
+`CommandRunner(command, *, cwd=None, env=None, controls=None)` keeps its
+signature and returns `tuple[int, str, str]`. ADR-015 was recorded against the
+earlier bare `echo_stdout` keyword; `CaptureControls` now carries that setting
+together with `echo_stderr`, a deadline and a capture cap, which any adapter of
+the port has to honour as well. The adapter always requests capture, so both
+streams are decoded text; a non-zero exit is data and never an exception.
+`SafeCmd.run_sync()` returns a `CommandResult` whose `stdout` and `stderr` are
+`None` only when capture is off, which the adapter never selects. Callers never
+see a cuprum type.
 
 Every failure is classified before it reaches a caller. The mapping is fixed:
 

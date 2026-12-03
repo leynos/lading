@@ -674,6 +674,21 @@ reason = "The reported ranges contain type-only import blocks. Each module lists
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/publish_archive_check.py", "lading/commands/publish_digest_run.py", "lading/commands/publish_result.py"]
 reason = "These ranges contain typing imports for archive verification, digest orchestration and Cargo result classification. Sharing imports would couple the modules without sharing behaviour."
+[[tool.duplication_gate.allow]]
+members = ["lading/cli_helpers.py", "lading/runtime/process_env.py", "lading/toml_coerce/_mappings.py"]
+reason = "Two-line absence guards only: each validator returns its documented absence value when the input is None. The modules validate unrelated inputs (a CLI environment spelling, a subprocess environment mapping, a TOML table), so a shared guard would couple independent coercion contracts for two lines."
+[[tool.duplication_gate.allow]]
+members = ["lading/runtime/process_env.py", "lading/testing/cmd_mox_runner.py"]
+reason = "Two-line empty-input guards only: each helper returns early when it has nothing to log or echo. The helpers have unrelated side effects (debug logging of an environment versus writing relayed output), so extraction would couple the test adapter to the runner environment module for no behavioural gain."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/publish_execution.py", "lading/commands/publish_provenance_repository.py"]
+reason = "Import preamble only: both modules import the same runner controls and command errors from lading.runtime, so the multi-line from-import coincides. Their responsibilities differ (cargo publication execution versus Git provenance evidence), and sharing the preamble would add a common imports module without behavioural value."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/publish.py", "lading/config_validation.py"]
+reason = "Two-line absence guards only: each helper returns early when the input it needs is absent, and the two publish helpers guard unrelated stages (the advisory crate-version check and the last-moment HEAD guard) that run at different points in the workflow. The two guards sit in one module but prove different things at different times, and the other module validates unrelated input (TOML mapping keys). Extracting a shared guard would couple independent publish stages and an unrelated module for two lines."
+[[tool.duplication_gate.allow]]
+members = ["lading/runtime/subprocess_wait.py", "lading/runtime/deadline.py"]
+reason = "Import preamble only: both modules are subprocess-lifetime machinery and open with the same stdlib block (dataclasses, os, signal, subprocess, threading, time, typing). Their responsibilities differ — deadline.py owns the timeout, drain-budget and terminate-and-reap primitives, while subprocess_wait.py orchestrates one invocation's wait, group ownership and drain — and their functions and imports from lading.runtime differ. Sharing the preamble would need a common imports module for no behavioural gain."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"
@@ -809,6 +824,15 @@ full_name = [
     "lading.utils.log_redaction._Switchable.is_disabled",
 ]
 reason = "_unwrapped reaches both through the _Hook protocol when it skips switched-off wrappers at removal."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "function"
+full_name = [
+    "lading.runtime.runner._control_error",
+    "lading.runtime.runner._is_usable_timeout",
+    "lading.runtime.runner._is_usable_capture_cap",
+]
+reason = "CaptureControls.__post_init__ calls this validator when a caller builds the controls bundle, and the validator asks its two field predicates. Skylos does not follow the dataclass-generated initializer into that chain."
 
 [tool.setuptools.packages.find]
 include = [

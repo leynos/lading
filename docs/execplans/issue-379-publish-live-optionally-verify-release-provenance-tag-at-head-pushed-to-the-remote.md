@@ -760,3 +760,61 @@ code or tests, and two were stale statements in this plan.
 5. This plan's own boundary description placed the HEAD guard straight after
    the pre-flight, and its task text described the shared CLI version pattern
    and an unconditional `GIT_SSH_COMMAND` policy. All three are corrected above.
+
+## Rebase onto #420 (expected archive digests)
+
+Main's #420 added `publish --expect-digests`, and with it a second rewrite of
+the publish coordinator, a redacting command runner, and a shared stream relay.
+All twelve commits were replayed, with Git's built-in text merge instead of the
+semantic merge driver; the first commit carried nearly all of the
+reconciliation.
+
+1. The provenance stage now sits in main's coordinator. `_prepare_publication`
+   runs the tag-side checks after the live credential gate and before
+   `_preflight_and_refresh_plan`, which takes the evidence, runs the advisory
+   crate-version check on the graph discovered after the pre-flight, and
+   confirms `HEAD` after the dirty-tree re-check. `_PlanRequest`, `_PlannedRun`,
+   `_ensure_workspace` and `_discover_workspace` no longer exist;
+   `_refreshed_workspace` chooses the post-pre-flight graph instead.
+2. Main keeps `PublishOptions` in `publish_options.py`, so `require_tag` lives
+   there, and `cli_publish_options.publish_options` forwards the flag. This
+   reverses decision 1 of the #430 rebase, which followed main's layout at the
+   time.
+3. A live run without a supplied graph discovers the workspace for the
+   credential gate, as it did when the gate loaded it privately. The run-level
+   provenance tests therefore expect a `load-workspace` event before
+   `credentials`, and assert that exactly one discovery follows the pre-flight.
+4. Only a provenance run binds an injected runner to the post-pre-flight
+   discovery. Main states that a run without digests keeps its ambient
+   discovery runner, and a run without provenance still does.
+5. The runner port keeps this branch's `controls=CaptureControls(...)` shape.
+   Main's new callers and doubles (`redacting_runner`, the sccache statistics
+   queries, `publish_execution._map_errors`, and seven test modules) passed
+   `echo_stdout=` and were migrated. `redacting_runner` now forwards every
+   control, so a checked run honours deadlines and the capture cap too.
+6. One relay implementation remains: main's `stream_relay.relay_decoded`. It
+   gained the capture cap as `RelayCapture.max_chars`, and this branch's
+   `_Relay`, `make_relay`, `relay_stream` and their plan object were removed in
+   its favour, so mirrored output is redacted and captured output is capped by
+   the same loop.
+7. Environment overrides are logged by name only (`process_env`). Main's
+   `env_redaction` module masked values by key name and known secret, which
+   names-only logging makes unnecessary; the module and its two value-masking
+   tests were removed, and the token-in-another-variable test now asserts the
+   property against `process_env`.
+8. `SubprocessContext` carries main's `secrets` beside this branch's deadline
+   and capture fields, and `run_logged` remains the single place the command
+   line is logged.
+9. Two dirty-tree tests in `test_run_preflight.py` duplicated the canonical
+   ones in `test_run_dirty_policy.py` and patched `publish_pipeline._invoke`,
+   which main removed; the duplicates were dropped, and the guard-survives-skip
+   test injects its runner through `PublishOptions.command_runner`.
+10. Design §7.6.1 named the port's old signature. It now states the
+    `controls` signature; ADR-015 itself is unchanged.
+11. The duplication gate reported six families once main's code was in the
+    scan. Five are the import-preamble and two-line-guard exceptions this
+    branch already recorded, restated against the merged modules; the
+    `publish.py` guard exception no longer names `subprocess_runner.py`,
+    whose relay guard left with the branch's relay. The sixth was real:
+    `deadline.await_group_exit` repeated its non-blocking `waitid` probe
+    for the final look, so `_probe_unreaped_exit` now holds it once.

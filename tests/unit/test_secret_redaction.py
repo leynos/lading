@@ -121,6 +121,31 @@ def test_captured_metadata_parses_even_when_it_contains_a_secret_value(
     assert _LEAK not in capsys.readouterr().out, "yet the relay must still hide it"
 
 
+def test_redacting_runner_honours_the_capture_controls(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The redacting runner applies the same controls as the plain runner.
+
+    The capture cap bounds what is returned, a silenced stream is not mirrored,
+    and redaction still covers the stream that is.
+    """
+    script = f"import sys; print('abcdef'); print('err {_LEAK}', file=sys.stderr)"
+    runner = redacting_runner(SecretScope((_LEAK,)))
+
+    code, stdout, stderr = runner(
+        [sys.executable, "-c", script],
+        controls=CaptureControls(echo_stdout=False, max_capture_chars=3),
+    )
+
+    shown = capsys.readouterr()
+    assert code == 0, "the child must run to completion"
+    assert stdout == "abc", "the capture cap must bound the returned stdout"
+    assert stderr == "err", "the capture cap must bound the returned stderr"
+    assert shown.out == "", "a silenced stdout must not be mirrored"
+    assert REDACTED in shown.err, "the mirrored stderr must still be redacted"
+    assert _LEAK not in shown.err, "the mirror must not show the secret"
+
+
 def test_debug_environment_log_hides_a_token_copied_into_another_variable(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
