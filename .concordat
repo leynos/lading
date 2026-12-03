@@ -1,0 +1,6 @@
+# lading is a Python project. Its root Cargo.toml is a synthetic fixture for the
+# workspace-release scenarios (docs/repository-layout.md), not a build input, so
+# no Rust surface is governed.
+language:
+  rust:
+    surfaces: []
