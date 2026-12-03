@@ -50,6 +50,26 @@ def _signal_group(process: subprocess.Popen[bytes], sig: int) -> None:
         os.killpg(process.pid, sig)
 
 
+def _probe_unreaped_exit(process: subprocess.Popen[bytes]) -> bool | None:
+    """Look once for the child's exit, without blocking and without reaping it.
+
+    Returns
+    -------
+    bool | None
+        Whether the child has exited, or :data:`None` when something else has
+        already reaped it and it can no longer be observed.
+    """
+    try:
+        info = os.waitid(
+            os.P_PID,
+            process.pid,
+            os.WEXITED | os.WNOWAIT | os.WNOHANG,
+        )
+    except ChildProcessError:
+        return None
+    return info is not None
+
+
 def await_group_exit(process: subprocess.Popen[bytes], deadline: float) -> bool | None:
     """Observe ``process`` until it exits or ``deadline`` passes, unreaped.
 
@@ -72,30 +92,15 @@ def await_group_exit(process: subprocess.Popen[bytes], deadline: float) -> bool 
         else had already reaped it, so no reservation may be assumed.
     """
     while time.monotonic() < deadline:
-        try:
-            info = os.waitid(
-                os.P_PID,
-                process.pid,
-                os.WEXITED | os.WNOWAIT | os.WNOHANG,
-            )
-        except ChildProcessError:
-            return None
-        if info is not None:
-            return True
+        observed = _probe_unreaped_exit(process)
+        if observed is not False:
+            return observed
         # Never sleep past the deadline: a later poll is wasted, and an exit
         # that lands during the overshoot would be reported as a timeout.
         time.sleep(min(_GROUP_POLL_SECONDS, max(0.0, deadline - time.monotonic())))
     # One last look: the child may have exited between the final poll and now,
     # and reporting a timeout for a child that met its budget would be wrong.
-    try:
-        info = os.waitid(
-            os.P_PID,
-            process.pid,
-            os.WEXITED | os.WNOWAIT | os.WNOHANG,
-        )
-    except ChildProcessError:
-        return None
-    return info is not None
+    return _probe_unreaped_exit(process)
 
 
 def _observe_exit(process: subprocess.Popen[bytes], timeout: float) -> float:
