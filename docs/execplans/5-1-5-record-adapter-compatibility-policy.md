@@ -281,9 +281,9 @@ All of it is recorded in assessment §9.
   ADR-014, and a further advance of `main` to `8c744513` took ADR-0014 as well,
   for "Show documentation rewrite diffs during bump dry runs", so it moved once
   more to **ADR-015**. Its file is now
-  `adr-0015-record-command-runner-adapter-compatibility-policy.md`. Each time,
-  every reference was updated — design §7.6, `docs/contents.md`, the roadmap,
-  the developer guide, the assessment addendum and this plan — and each rebase
+  `docs/adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md`.
+  Each time, every reference was updated — design §7.6, `docs/contents.md`, the
+  developer guide, the assessment addendum and this plan — and each rebase
   conflicted in `docs/contents.md` (both branches added an ADR list entry and a
   link definition) and, the first time, in the assessment addendum. All were
   resolved by keeping `main`'s lower-numbered ADR and carrying this decision on
@@ -352,12 +352,13 @@ All of it is recorded in assessment §9.
   reference the mechanical sweep cannot reach: it was added by a later commit
   than each renumbering, so it replays cleanly and keeps the number it was
   written with. It has needed the manual fix at every renumbering,
-  `adr-0013-record-…` then `adr-0014-record-…`, and is corrected with the rest
-  each time. The conflict surface was the same each time too —
-  `docs/contents.md`, where both branches add an ADR list entry and a link
-  definition, and this plan's own decision log — plus `docs/lading-design.md`
-  §7.6, where the previous scoping rewrite and the renumber touched adjacent
-  lines.
+  `adr-0013-record-…` then `adr-0014-record-…`, both since renamed to
+  `docs/adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md`,
+  and is corrected with the rest each time. The conflict surface was the same
+  each time too — `docs/contents.md`, where both branches add an ADR list entry
+  and a link definition, and this plan's own decision log — plus
+  `docs/lading-design.md` §7.6, where the previous scoping rewrite and the
+  renumber touched adjacent lines.
 - (2026-11-30) The formal review of the rebased head found one tense error worth
   keeping: `docs/contents.md` said the beta2 follow-up "leaves lading's text
   facade in place", which reads as though the facade exists. It does not —
@@ -435,11 +436,11 @@ adapter integration evidence.
 
 Implementation on 2026-11-24 rebased onto `origin/main` at `0c1ad3f`, which had
 already merged the beta2 adoption (PR #364), moved the pin to
-`cuprum==0.2.0b2`, and renamed `docs/adr/` to `docs/adrs/` with ADR-0010 and
-ADR-0011 allocated, so the decision was recorded as ADR-012 rather than 010. It
-was renumbered three times as `main` kept allocating the number this branch
-held -- first to ADR-013, then ADR-014, then ADR-015 -- because two ADRs may
-not share a number. The rebase changed which facts were available, not the
+`cuprum==0.2.0b2`, and renamed the ADR directory to `docs/adrs/` with ADR-0010
+and ADR-0011 allocated, so the decision was recorded as ADR-012 rather than
+010. It was renumbered three times as `main` kept allocating the number this
+branch held -- first to ADR-013, then ADR-014, then ADR-015 -- because two ADRs
+may not share a number. The rebase changed which facts were available, not the
 plan's scope: the design gains §7.6 with R1–R5, ADR-015 records the decision
 and its rejected alternatives, assessment §9 reconciles measured beta2
 behaviour with the beta1 findings without rewriting them, the developer guide
@@ -627,8 +628,11 @@ existing helpers before describing any new abstraction. Reconcile the beta1
 assessment with tagged beta2 behaviour in a dated addendum without rewriting
 historical probe results. Record R1–R5 in design §7, preferably a new §7.6, and
 correct adjacent examples or diagrams that imply incompatible contracts. Create
-`docs/adr/010-command-runner-adapter-compatibility.md` if 010 is still free;
-otherwise use the next available number and update all links.
+the ADR under `docs/adrs/` with the current `adr-nnnn-title-slug.md` convention
+if the next number is free; otherwise use the next available number and update
+all links. (Historical: it shipped as
+`docs/adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md`; see
+the Decision log for the renumbers.)
 
 Follow the existing ADR structure: context and problem statement, decision
 drivers, decision, and consequences. Explain alternatives: direct overlay fails

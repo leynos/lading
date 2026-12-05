@@ -283,11 +283,11 @@ Main has since advanced again, to `2b6b8de`. The second rebase — onto that hea
 recorded here because the first account above stops short of it. Main landed
 `efbafb1` ("Add relay observability events",
 [#264](https://github.com/leynos/lading/pull/264)) on 2026-10-10, taking
-ADR-007 for `adr-0007-relay-observability-events.md`. This branch's record had
-held ADR-007 since the first renumber, so it moved to ADR-008 and every local
-reference followed. The two-number history is the reason the pointers at that
-rebase were 008 while the first collision is described as 006→007: both
-statements are true of their own rebase.
+ADR-007 for `docs/adrs/adr-0007-relay-observability-events.md`. This branch's
+record had held ADR-007 since the first renumber, so it moved to ADR-008 and
+every local reference followed. The two-number history is the reason the
+pointers at that rebase were 008 while the first collision is described as
+006→007: both statements are true of their own rebase.
 
 Main later landed ADR-008 for the shared CV-005 contract library and ADR-009
 for PyPI-first publication. The rebase onto `origin/main` at
@@ -336,8 +336,8 @@ a grep across the tree rather than by any gate. Markdownlint and the spelling
 gate do not resolve relative links, so a renumbering rename has no automated
 backstop in this repository. The second renumber (007→008) was swept the same
 way, and this plan and the pull-request description had both gone stale in it:
-they still named `docs/adr/007-adopt-nose-duplication-gate.md`, a path the
-rename deleted, and the pull request also linked that dead path twice.
+they still named the former `docs/adr/007-adopt-nose-duplication-gate.md`, a
+path the rename deleted, and the pull request also linked that dead path twice.
 
 ### What shipped
 
@@ -472,7 +472,8 @@ The governing artefacts are:
 Trace: reference ADR-021 -> `EP-M1` (provisioning) -> `make install-nose` prints
 `nose 0.20.0`; -> `EP-M2` (gate core) -> `scripts/tests/*` green; -> `EP-M3`
 (integration) -> `make lint` fails on a planted clone; -> `EP-M4`
-(documentation) -> `docs/adr/010-*.md` indexed from `docs/contents.md`.
+(documentation) -> `docs/adrs/adr-0010-adopt-nose-duplication-gate.md` indexed
+from `docs/contents.md`.
 
 ## Verification plan
 
@@ -635,7 +636,8 @@ and an atomic replacement.
 The reference revision, the deliberate omissions, the scan scope and ranking
 policy, the adjudication record and the exact validation outcomes are recorded
 in the pull request description. Per-family adjudication reasons live beside
-the exceptions in `[tool.duplication_gate]` and in `docs/adr/010-*.md`.
+the exceptions in `[tool.duplication_gate]` and in
+`docs/adrs/adr-0010-adopt-nose-duplication-gate.md`.
 
 ## Interfaces and dependencies
 

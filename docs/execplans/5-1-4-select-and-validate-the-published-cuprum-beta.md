@@ -359,7 +359,8 @@ in `Decision log`, and escalate.
     claim in it was verified by inspection -- the pins, the two lockfiles, the
     cyclopts divergence (3.24.0 repository vs 5.0.0 standalone), and the
     contract test's path. The style guide's ADR naming rule is corrected to
-    `NNN-short-description.md` under `docs/adrs/`.
+    the then-current `NNN-short-description.md` form under `docs/adr/`. It now
+    uses `docs/adrs/adr-nnnn-title-slug.md` (#401).
   - [x] (2026-09-25) EP-M2 closed and committed as `1a5de20`, after re-running
     all seven gates against the staged index: `check-fmt`, `typecheck`, `lint`
     (7/7 stages, 10.00/10 twice), `test` (1200 passed, 30 skipped, no xfail,
@@ -1160,9 +1161,10 @@ in `Decision log`, and escalate.
   The ADR takes its title from the lasting alignment policy, not from the
   temporary pin. It amends ADR-005's standalone-script contract, which the ADR
   must say.
-  - The repository keeps ADRs under `docs/adr/NNN-*.md`, but the style guide
-    says `docs/adr-NNN-*.md`. Follow the repository, and correct the style guide
-    in the same commit.
+  - At the time, the repository kept ADRs under `docs/adr/NNN-*.md`, but the
+    style guide said `docs/adr-NNN-*.md`. The instruction was to follow the
+    repository and correct the style guide in the same commit. The convention
+    is now `docs/adrs/adr-nnnn-title-slug.md`.
   - Date/Author: 2026-09-25; retitled after review.
 - **D7: before migrating, extract the uploader's cuprum boundary into
   `scripts/release_gh.py` (EP-M0).** The new module holds `GH`,
@@ -3096,8 +3098,8 @@ These steps form one commit.
    and the pure-Python wheel. Paste the transcripts into `Artefacts and notes`.
 2. Write `docs/adrs/adr-0006-align-cuprum-selection-across-dependency-paths.md`,
    recording D1, D2, D4, D8, and D9, and link it from `docs/contents.md` and
-   design §7. In `docs/documentation-style-guide.md`, correct the ADR path rule
-   to `docs/adr/NNN-short-description.md`.
+   design §7. In `docs/documentation-style-guide.md`, ensure the ADR path rule
+   matches the current convention, `docs/adrs/adr-nnnn-title-slug.md`.
 3. `docs/lading-design.md` §7:
    - in §7.2 item 6, record that the uploader now uses the beta forms through
      `scripts/release_gh.py`;
