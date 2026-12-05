@@ -82,16 +82,26 @@ jobs:
         uses: ./.github/actions/collect-release-artefacts
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - name: Create draft release if absent
+      - name: Create or refresh GitHub release
         run: |
           set -euo pipefail
+          notes_file=".github/release-notes/${TAG}.md"
           status=0
           gh_error=$(gh release view "$TAG" 2>&1) || status=$?
           if (( status == 0 )); then
-            echo "::notice::Release ${TAG} already exists; reusing it."
+            if [[ -f "${notes_file}" ]]; then
+              gh release edit "$TAG" --notes-file "${notes_file}"
+              echo "::notice::Release ${TAG} already exists; refreshed its notes from ${notes_file}."
+            else
+              echo "::notice::Release ${TAG} already exists; reusing it."
+            fi
           else
             if [[ "${gh_error}" == *"release not found"* ]]; then
-              gh release create "$TAG" --draft --generate-notes
+              if [[ -f "${notes_file}" ]]; then
+                gh release create "$TAG" --draft --notes-file "${notes_file}"
+              else
+                gh release create "$TAG" --draft --generate-notes
+              fi
             else
               echo "::error::Could not inspect release ${TAG}: ${gh_error}" >&2
               exit "${status}"

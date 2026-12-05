@@ -684,10 +684,20 @@ A tag run follows three jobs:
    retried; other HTTP errors fail the job. `uv publish --check-url` checks the
    index again while publishing, and Trusted Publishing supplies credentials.
    If no files remain, the step succeeds without invoking `uv`.
-3. `release` runs only after PyPI succeeds. It reuses or creates a draft
+3. `release` runs only after PyPI succeeds. It creates or refreshes the GitHub
    release, uploads local filenames not already attached, then clears the draft
    flag. The uploader runs with `uv run --locked --script`, using the
    checked-in cuprum lockfile.
+
+Release notes are checked in at `.github/release-notes/<tag>.md`. When the file
+exists, the workflow creates a new draft with `--notes-file`, or refreshes an
+existing release's notes with `gh release edit --notes-file`, so a rerun or a
+draft created earlier still receives the reviewed text. A tag without a notes
+file keeps the previous behaviour: generated notes for a new release and no
+note change for an existing one. The v0.4.0 file carries the upgrade warning
+for the staging copies earlier releases left behind and the
+`lading clean --remove` remedy. It is not used until v0.4.0 is tagged, which
+remains gated on cuprum 0.2.0 final.
 
 Filename checks make a repeated tag safe. PyPI and GitHub each skip names they
 already hold, and neither target overwrites an existing file. A rebuilt sdist
@@ -711,8 +721,9 @@ original GitHub-only wheel uploader. The workflow contracts are in
 `tests/workflow_contracts/test_release_workflow.py`; checked-in collection,
 staging, and publication steps run against scratch directories and stand-in
 tools from `tests/workflow_contracts/test_release_steps.py`, and the
-draft-creation step from `tests/workflow_contracts/test_release_gh_steps.py`.
-`make test` runs all three sets.
+release-creation and note-refresh step from
+`tests/workflow_contracts/test_release_gh_steps.py`. `make test` runs all three
+sets.
 
 The GitHub uploader keeps its process boundary separate from publication policy.
 `scripts/upload_release_wheels.py` is the PEP 723 command-line edge and
