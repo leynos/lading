@@ -5,6 +5,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from tests.workflow_contracts.step_harness import (
     REPOSITORY_ROOT,
     WorkflowStep,
@@ -93,51 +95,37 @@ def test_release_creation_is_skipped_when_the_tag_exists(tmp_path: Path) -> None
     )
 
 
-def test_new_release_without_notes_uses_generated_notes(tmp_path: Path) -> None:
-    """A new release without checked-in notes keeps the generated draft."""
+@pytest.mark.parametrize(
+    ("tag", "notes_tag"),
+    [("v1.0.0", None), ("v0.4.0", "v0.4.0")],
+    ids=["generated-notes", "checked-in-notes"],
+)
+def test_new_release_uses_the_expected_notes(
+    tmp_path: Path, tag: str, notes_tag: str | None
+) -> None:
+    """A new release uses checked-in notes when present, otherwise generated ones."""
+    if notes_tag is not None:
+        _write_notes(tmp_path, notes_tag)
+
     completed, calls = _run_create_step(
         tmp_path,
-        tag="v1.0.0",
+        tag=tag,
         GH_VIEW_STATUS="1",
         GH_VIEW_ERROR="release not found",
+    )
+    expected_notes = (
+        ["--draft", "--generate-notes"]
+        if notes_tag is None
+        else ["--draft", "--notes-file", f"{NOTES_DIRECTORY}/{notes_tag}.md"]
     )
 
     assert completed.returncode == 0, completed.stderr
     assert len(calls) == 2, "a missing release should be inspected, then created"
-    assert calls[0] == ["release", "view", "v1.0.0"], (
-        "the release should be inspected first"
-    )
-    assert calls[1][:3] == ["release", "create", "v1.0.0"], (
+    assert calls[0] == ["release", "view", tag], "the release should be inspected first"
+    assert calls[1][:3] == ["release", "create", tag], (
         "the missing release should be created"
     )
-    assert calls[1][3:] == ["--draft", "--generate-notes"], (
-        "a new release without notes should be created from generated notes"
-    )
-
-
-def test_new_release_uses_checked_in_notes(tmp_path: Path) -> None:
-    """A new release with checked-in notes uses that file instead."""
-    _write_notes(tmp_path, "v0.4.0")
-    completed, calls = _run_create_step(
-        tmp_path,
-        tag="v0.4.0",
-        GH_VIEW_STATUS="1",
-        GH_VIEW_ERROR="release not found",
-    )
-
-    assert completed.returncode == 0, completed.stderr
-    assert len(calls) == 2, "a missing release should be inspected, then created"
-    assert calls[0] == ["release", "view", "v0.4.0"], (
-        "the release should be inspected first"
-    )
-    assert calls[1][:3] == ["release", "create", "v0.4.0"], (
-        "the missing release should be created"
-    )
-    assert calls[1][3:] == [
-        "--draft",
-        "--notes-file",
-        f"{NOTES_DIRECTORY}/v0.4.0.md",
-    ], "a new release with checked-in notes should use them"
+    assert calls[1][3:] == expected_notes, "the release should use the expected notes"
 
 
 def test_existing_release_notes_are_refreshed(tmp_path: Path) -> None:
