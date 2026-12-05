@@ -73,6 +73,21 @@ standard-library staging script.
 - The workflow remains a release procedure rather than a version gate. No
   final lading 0.x release is made until cuprum 0.2.0 final ships.
 
+## Addendum, 2026-12-05: Checked-in release notes
+
+Adopted 2026-12-05. The release job applies a checked-in notes file when one
+exists at `.github/release-notes/<tag>.md`. A new release is created as a draft
+with those notes, and an existing release has its notes refreshed from the same
+file. A tag without a notes file keeps the previous behaviour: generated notes
+for a new release and no note change for an existing one.
+
+The v0.4.0 notes are retained in that directory so the upgrade warning about
+the staging copies earlier releases left behind, and the
+`lading clean --remove` remedy, ship with the release instead of depending on a
+maintainer remembering to paste them into a generated draft. The addendum does
+not change the final-release gate stated above: the notes are prepared, but no
+final v0.4.0 tag is created while the cuprum pin remains a pre-release.
+
 ## References
 
 - [ADR-005: Draft-then-publish releases with a standalone wheel uploader](adr-0005-release-wheel-publication.md)

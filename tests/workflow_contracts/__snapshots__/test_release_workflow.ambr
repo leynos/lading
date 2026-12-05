@@ -1,0 +1,39 @@
+# serializer version: 1
+# name: test_v040_release_notes_record_the_staging_cleanup
+  '''
+  # lading 0.4.0
+  
+  ## Upgrade notice: reclaim space from earlier publishes
+  
+  Versions earlier than 0.4.0b1 left a full copy of the workspace in the system
+  temporary directory after every publish. The copy includes the workspace's
+  build output ([#262](https://example.com/lading/issues/262)), so each
+  publish could leave several gigabytes behind. The 0.4.0 series removes the
+  staged copy when a publish ends: on success, on failure, on `Ctrl-C`, and on
+  `SIGTERM`.
+  
+  A `SIGKILL` cannot be handled, so an out-of-memory kill or a tool timeout can
+  still leave a copy behind. `lading clean` finds the copies that remain, and
+  `lading clean --remove` deletes them. The sweep includes copies left by
+  versions that predate this release, so it reclaims the space those publishes
+  already used.
+  
+  After upgrading, run:
+  
+  ```bash
+  lading clean --remove
+  ```
+  
+  The report is the default, so `lading clean` alone lists what a removal would
+  reclaim. Use `--location` when past publishes used a different `TMPDIR`.
+  
+  ## Changes
+  
+  - `lading publish` removes its staged workspace when a publish ends
+    ([#269](https://example.com/lading/issues/269), [#272](https://example.com/lading/pull/272)).
+  - `lading clean` reports the staging copies left by earlier publishes, and
+    `lading clean --remove` deletes them
+    ([#273](https://example.com/lading/pull/273)).
+  
+  '''
+# ---

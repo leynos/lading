@@ -20,7 +20,12 @@ from tests.workflow_contracts.step_harness import (
     _steps,
 )
 
+if typ.TYPE_CHECKING:
+    from syrupy.assertion import SnapshotAssertion
+
 RELEASE_WORKFLOW = REPOSITORY_ROOT / ".github/workflows/release.yml"
+RELEASE_NOTES = REPOSITORY_ROOT / ".github/release-notes/v0.4.0.md"
+LADING_LINK = re.compile(r"https://github\.com/leynos/lading/[^\s)]+")
 COLLECT_ACTION = (
     REPOSITORY_ROOT / ".github/actions/collect-release-artefacts/action.yml"
 )
@@ -30,7 +35,7 @@ COLLECT_ACTION_REFERENCE = "./.github/actions/collect-release-artefacts"
 COLLECT_VALIDATION_STEP = "Collect and validate release distributions"
 UPLOAD_SCRIPT = "scripts/upload_release_wheels.py"
 PURE_ARTIFACT_NAME = "wheels-pure"
-CREATE_RELEASE_STEP = "Create draft release if absent"
+CREATE_RELEASE_STEP = "Create or refresh GitHub release"
 COLLECT_RELEASE_STEP = "Collect release artefacts"
 UPLOAD_STEP = "Upload distributions to GitHub release"
 PUBLISH_STEP = "Publish GitHub release"
@@ -347,6 +352,54 @@ def test_github_release_is_uploaded_and_published_in_order() -> None:
         and step["env"]["TAG"] == "${{ github.ref_name }}"
         for step in (create, upload, publish)
     ), "GitHub CLI operations should use the tag, workflow token and repository context"
+
+
+def _normalize_lading_links(notes: str) -> str:
+    """Point lading links at example.com so snapshots hold no external URLs."""
+    return LADING_LINK.sub(
+        lambda match: match.group(0).replace(
+            "https://github.com/leynos/lading",
+            "https://example.com/lading",
+        ),
+        notes,
+    )
+
+
+def test_v040_release_notes_record_the_staging_cleanup(
+    snapshot: SnapshotAssertion,
+) -> None:
+    """The v0.4.0 notes carry the leak and clean-up guidance the issue requires."""
+    notes = RELEASE_NOTES.read_text(encoding="utf-8")
+    assert _normalize_lading_links(notes) == snapshot, (
+        "the v0.4.0 release notes drifted from their contract"
+    )
+
+
+def test_v040_release_notes_link_the_cleanup_evidence() -> None:
+    """The notes link the leak, the cleanup fix, and the clean command."""
+    links = LADING_LINK.findall(RELEASE_NOTES.read_text(encoding="utf-8"))
+
+    assert len(links) == 4, "the notes should link four lading issues or pull requests"
+    assert links[0] == "https://github.com/leynos/lading/issues/262", (
+        "the leak issue should be linked"
+    )
+    assert links[1] == "https://github.com/leynos/lading/issues/269", (
+        "the staging-cleanup issue should be linked"
+    )
+    assert links[2] == "https://github.com/leynos/lading/pull/272", (
+        "the staging-cleanup pull request should be linked"
+    )
+    assert links[3] == "https://github.com/leynos/lading/pull/273", (
+        "the clean-command pull request should be linked"
+    )
+
+
+def test_release_notes_are_selected_by_the_pushed_tag() -> None:
+    """The release step looks for notes named after the pushed tag."""
+    create = _find_named_step(RELEASE_WORKFLOW, CREATE_RELEASE_STEP, job="release")
+    assert ".github/release-notes/${TAG}.md" in create["run"], (
+        "the release step must resolve notes from the pushed tag"
+    )
 
 
 def test_release_publication_steps_fail_closed() -> None:
