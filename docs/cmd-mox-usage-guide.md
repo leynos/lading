@@ -98,9 +98,9 @@ behaviour.
 Combine methods to describe how a command should be invoked:
 
 ```python
-cmd_mox.mock("git") \
-    .with_args("clone", "https://example.com/repo.git") \
-    .returns(exit_code=0)
+cmd_mox.mock("git").with_args("clone", "https://example.com/repo.git").returns(
+    exit_code=0
+)
 ```
 
 You can match arguments more flexibly using comparators:
@@ -108,8 +108,9 @@ You can match arguments more flexibly using comparators:
 ```python
 from cmd_mox import Regex, Contains
 
-cmd_mox.mock("curl") \
-    .with_matching_args(Regex(r"--header=User-Agent:.*"), Contains("example"))
+cmd_mox.mock("curl").with_matching_args(
+    Regex(r"--header=User-Agent:.*"), Contains("example")
+)
 ```
 
 The design document lists the available comparators:
@@ -258,6 +259,7 @@ few common ones are:
       if "--fail" in inv.argv:
           return ("", "boom", 2)  # non-zero exit
       return ("ok", "", 0)
+
 
   cmd_mox.mock("tool").with_args("run").runs(handler)
   ```

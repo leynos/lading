@@ -25,6 +25,7 @@ import typing as typ
 
 from lading.exceptions import LadingError
 from lading.runtime import (
+    CaptureControls,
     CommandRunner,
     CommandSpawnError,
     coerce_text,
@@ -161,7 +162,9 @@ def _invoke_cargo_metadata(
     """Run ``cargo metadata`` and return (exit_code, stdout, stderr) as text."""
     try:
         exit_code, stdout, stderr = command_runner(
-            query.command(), cwd=root_path, echo_stdout=False
+            query.command(),
+            cwd=root_path,
+            controls=CaptureControls(echo_stdout=False),
         )
     except CommandSpawnError as exc:
         if exc.program == _CARGO_PROGRAM:

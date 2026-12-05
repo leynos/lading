@@ -13,8 +13,8 @@ from hypothesis import strategies as st
 
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import PublishPreflightError
-from lading.runtime import CommandSpawnError
-from lading.runtime.env_redaction import log_subprocess_environment
+from lading.runtime import CaptureControls, CommandSpawnError
+from lading.runtime.process_env import log_subprocess_environment
 from lading.runtime.redacting_runner import redacting_runner
 from lading.utils.process import append_detail, command_detail, with_detail
 from lading.utils.redaction import (
@@ -121,15 +121,39 @@ def test_captured_metadata_parses_even_when_it_contains_a_secret_value(
     assert _LEAK not in capsys.readouterr().out, "yet the relay must still hide it"
 
 
+def test_redacting_runner_honours_the_capture_controls(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The redacting runner applies the same controls as the plain runner.
+
+    The capture cap bounds what is returned, a silenced stream is not mirrored,
+    and redaction still covers the stream that is.
+    """
+    script = f"import sys; print('abcdef'); print('err {_LEAK}', file=sys.stderr)"
+    runner = redacting_runner(SecretScope((_LEAK,)))
+
+    code, stdout, stderr = runner(
+        [sys.executable, "-c", script],
+        controls=CaptureControls(echo_stdout=False, max_capture_chars=3),
+    )
+
+    shown = capsys.readouterr()
+    assert code == 0, "the child must run to completion"
+    assert stdout == "abc", "the capture cap must bound the returned stdout"
+    assert stderr == "err", "the capture cap must bound the returned stderr"
+    assert not shown.out, "a silenced stdout must not be mirrored"
+    assert REDACTED in shown.err, "the mirrored stderr must still be redacted"
+    assert _LEAK not in shown.err, "the mirror must not show the secret"
+
+
 def test_debug_environment_log_hides_a_token_copied_into_another_variable(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Masking by value catches a token in an innocuously named variable."""
+    """Logging names only keeps a token out, whatever its variable is called."""
     caplog.set_level(logging.DEBUG)
 
     log_subprocess_environment(
         {"CARGO_REGISTRY_TOKEN": _LEAK, "MIRROR_URL": f"https://mirror/{_LEAK}/x"},
-        (_LEAK,),
     )
 
     assert "MIRROR_URL" in caplog.text, "the variable itself must still be logged"
@@ -141,7 +165,10 @@ def test_spawn_failure_hides_a_token_in_the_program_and_its_cause() -> None:
     runner = redacting_runner(SecretScope((_LEAK,)))
 
     with pytest.raises(CommandSpawnError) as excinfo:
-        runner([f"/definitely/missing/{_LEAK}/tool"], echo_stdout=False)
+        runner(
+            [f"/definitely/missing/{_LEAK}/tool"],
+            controls=CaptureControls(echo_stdout=False),
+        )
 
     rendered = "".join(traceback.format_exception(excinfo.value))
     assert _LEAK not in str(excinfo.value), "the message must be clean"
@@ -155,7 +182,9 @@ def test_spawn_failure_without_a_secret_keeps_the_original_cause() -> None:
     runner = redacting_runner(SecretScope((_LEAK,)))
 
     with pytest.raises(CommandSpawnError) as excinfo:
-        runner(["/definitely/missing/tool"], echo_stdout=False)
+        runner(
+            ["/definitely/missing/tool"], controls=CaptureControls(echo_stdout=False)
+        )
 
     assert isinstance(excinfo.value.__cause__, FileNotFoundError), (
         "the original operating system error must stay chained"
@@ -180,11 +209,11 @@ def test_failure_message_and_logs_never_contain_the_token(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Stand in for cargo with a child that prints the token and fails."""
         ran.append(command[1])
-        return real(_printing_command(1), cwd=cwd, env=env, echo_stdout=echo_stdout)
+        return real(_printing_command(1), cwd=cwd, env=env, controls=controls)
 
     with pytest.raises(PublishPreflightError) as excinfo:
         rig.run(

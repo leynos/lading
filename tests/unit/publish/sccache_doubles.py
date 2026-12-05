@@ -8,7 +8,11 @@ test can assert the exact query sequence around the pipeline.
 import collections.abc as cabc
 import dataclasses as dc
 import json
+import typing as typ
 from pathlib import Path
+
+if typ.TYPE_CHECKING:
+    from lading.runtime import CaptureControls
 
 WRAPPER = Path("/opt/ci-tools/sccache")
 JSON_QUERY = (str(WRAPPER), "--show-stats", "--stats-format=json")
@@ -51,9 +55,10 @@ class ScriptedRunner:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record ``command`` and answer it from the script."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
         command_tuple = tuple(command)
         self.calls.append(command_tuple)

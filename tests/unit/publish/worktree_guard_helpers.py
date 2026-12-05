@@ -4,7 +4,12 @@ import collections.abc as cabc
 import os
 import shutil
 import subprocess
+import typing as typ
 from pathlib import Path
+
+if typ.TYPE_CHECKING:
+    from lading.runtime import CaptureControls
+
 
 CallRecord = tuple[tuple[str, ...], Path | None, cabc.Mapping[str, str] | None, bool]
 
@@ -33,9 +38,10 @@ def _dispatch_runner(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Return the scripted response, defaulting to success."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         if calls is not None:
             calls.append((tuple(command), cwd, env, echo_stdout))
         return responses.get(tuple(command), (0, "", ""))

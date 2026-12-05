@@ -32,7 +32,7 @@ from lading.commands.lockfile import (
 
 if typ.TYPE_CHECKING:
     from lading.commands.lockfile import LockfileFreshness, _ManifestExists
-    from lading.runtime import CommandRunner
+    from lading.runtime import CaptureControls, CommandRunner
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -118,11 +118,16 @@ class CargoLockfileInspectionRepository:
             *,
             cwd: Path | None = None,
             env: cabc.Mapping[str, str] | None = None,
-            **runner_kwargs: bool,
+            controls: CaptureControls | None = None,
         ) -> tuple[int, str, str]:
             """Invoke ``base_runner`` with ``base_env`` as the default env."""
             effective_env = base_env if env is None else env
-            return base_runner(command, cwd=cwd, env=effective_env, **runner_kwargs)
+            return base_runner(
+                command,
+                cwd=cwd,
+                env=effective_env,
+                controls=controls,
+            )
 
         return runner_with_env
 

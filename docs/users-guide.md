@@ -1234,6 +1234,103 @@ Unicode, the exact UTF-8 bytes are written through its binary buffer when one
 is available. For a text-only narrow stream, mirroring is disabled for that
 stream while capture continues.
 
+#### Verifying release provenance before a live publish
+
+`lading publish --live` uploads crates that cannot be amended afterwards, so
+the commit it publishes should be identifiable publicly. The optional
+release-provenance check proves that before any pre-flight work runs:
+
+- the workspace root `Cargo.toml` declares a semantic version;
+- the tag rendered from `publish.provenance.tag_pattern` exists locally and
+  points at `HEAD`;
+- the same tag exists on the configured remote and names the same commit;
+- `HEAD` still names that commit after the pre-flight has run.
+
+The check also compares every publishable crate's version with the release
+version, but only as advice: a mismatch is a warning, not a refusal.
+
+Enable the check for one run with `--require-tag`:
+
+<!-- tested-example: users-guide-provenance-flag -->
+
+```bash
+lading publish --live --require-tag
+```
+
+or for every run by setting `require_tag = true` in `[publish.provenance]`.
+`--no-require-tag` disables a configured check for one invocation. No
+environment variable backs the flag.
+
+The check is live-only. A dry run publishes nothing, so an enabled check is
+reported as not run at `INFO` and records no metric. It runs independently of
+`--skip-preflight`, because skipping the compilation-heavy pre-flight must not
+disable a publication-correctness guard.
+
+A live publish refuses to continue, before the pre-flight, when:
+
+- the root manifest declares no semantic version;
+- the rendered tag name is not a valid Git tag;
+- the tag does not exist locally, does not resolve to a commit, or does not
+  point at `HEAD`;
+- the tag is absent from the remote, or names a different commit there.
+
+Each refusal names the tag, the commit when one was resolved, and the remote:
+
+<!-- tested-example: users-guide-provenance-failure -->
+
+```plaintext
+Release provenance check failed: the release tag 'v0.10.0' points at <tag
+commit>, but HEAD is <head commit>. Check out the tagged commit, or move the
+tag to the commit being published.
+```
+
+A successful check states what it verified at `INFO`:
+
+<!-- tested-example: users-guide-provenance-success -->
+
+```plaintext
+INFO: Release provenance: release tag 'v0.10.0' points at HEAD (<commit>) in <workspace>
+INFO: Release provenance: remote 'origin' has release tag 'v0.10.0' at <commit>
+INFO: Release provenance: all 3 publishable crate(s) carry version 0.10.0
+INFO: Release provenance verified: version 0.10.0, tag 'v0.10.0' at <commit>, remote 'origin'
+```
+
+`publish.exclude` and `publish = false` remove crates from the version
+comparison. A publishable crate whose version differs from the release version
+is reported as a `WARNING` naming the crate and its version; the publish
+continues, because a workspace may version crates independently.
+
+The tag checks run before the pre-flight, and a pre-flight auxiliary build
+command could check out a different commit. `lading` therefore resolves `HEAD`
+again after the pre-flight and planning, immediately before it stages the
+workspace, and refuses the publish if it moved. This is a precondition check on
+`HEAD` at that moment: it proves which commit is checked out when staging
+begins, not which tree is copied. The workspace graph is discovered only after
+the pre-flight, because a `cargo metadata` call before it could rewrite a stale
+`Cargo.lock` before its freshness was checked; the advisory crate-version
+comparison uses that graph.
+
+What the check proves is narrow: the tag names the commit at `HEAD`, and the
+remote carries that tag. It cannot prove that the tree being packaged equals
+the tagged tree, because packaging copies the working tree. Combine it with
+`--forbid-dirty` when the publication must correspond to the tagged tree;
+`--forbid-dirty` inspects the working tree before the pre-flight and again
+immediately before staging, so a change an auxiliary build makes is caught by
+the second inspection.
+
+The remote is only addressed by name. `publish.provenance.remote` is validated
+as a Git remote name, so a URL or a filesystem path cannot be configured, and
+the name must match a remote configured in the repository: `git ls-remote`
+would otherwise accept a path that happens to carry the tag. The probe never
+sets `GIT_SSH_COMMAND`, so an operator's `core.sshCommand` or `GIT_SSH` still
+selects the identity a private remote needs. It disables credential prompting
+with `GIT_TERMINAL_PROMPT=0`, bounds a stalled HTTP transfer through
+`http.lowSpeedLimit` and `http.lowSpeedTime`, and has a whole-invocation
+deadline that terminates and reaps the child, so a stalled or prompting
+transport cannot hold the release open. The probe's stderr is captured rather
+than echoed, because it could carry credentials that are sanitized only before
+the error message is built.
+
 #### Measuring compiler-cache use during the packaged builds
 
 `cargo package --verify` and `cargo publish --dry-run` compile each crate from
@@ -1697,6 +1794,11 @@ order = ["core", "utils", "app"]
 stage_exclude = [".git", "target", "venv"]
 strip_patches = "per-crate" # "all" | "per-crate" | false
 
+[publish.provenance]
+require_tag = false
+tag_pattern = "v{version}"
+remote = "origin"
+
 [preflight]
 skip = false
 test_exclude = ["slow-integration-suite"]
@@ -1959,6 +2061,25 @@ manifest.
 - `strip_patches`: one of `"all"`, `"per-crate"`, or `false`; default
   `"per-crate"`. Controls how `[patch.crates-io]` is edited in the staged
   workspace before packaging.
+- `provenance`: table of release-provenance settings; see
+  [`[publish.provenance]`](#publishprovenance).
+
+### `[publish.provenance]`
+
+These settings control the optional release-provenance check that a live
+publish runs before its pre-flight. The check is live-only and disabled by
+default.
+
+- `require_tag`: boolean, default `false`. Require a live publish to prove its
+  release provenance. `--require-tag` and `--no-require-tag` override the
+  setting for one invocation.
+- `tag_pattern`: string, default `"v{version}"`. Template for the release tag.
+  It must contain exactly one `{version}` placeholder and no other braces, so
+  `"release-{version}"` is valid and `"release"` or `"{version}-{arch}"` are
+  rejected.
+- `remote`: string, default `"origin"`. Name of the Git remote the release tag
+  must exist on. It must be a remote name, not a URL or a path: the value may
+  not be empty, start with `-`, or contain whitespace, `:`, or `..`.
 
 ### Observability
 
@@ -2055,6 +2176,18 @@ pre-flight, recorded whether or not it succeeded. Labels:
   directly comparable.
 - `source` — the same values as `publish.preflight`, so a skip requested by
   the environment is distinguishable from one the configuration asked for.
+
+#### `publish.provenance.check`
+
+Incremented once per started release-provenance check on a live publish. A
+disabled check, or one enabled for a dry run, records nothing. Labels:
+
+- `check` — `release_version`, `local_tag`, `remote_tag`, `crate_versions`, or
+  `head_stable`; the last is the post-pre-flight check that `HEAD` still names
+  the verified commit.
+- `outcome` — `passed`, `failed`, `warning`, or `error`. `failed` is a refused
+  release; `warning` is a crate-version mismatch that did not stop the publish;
+  `error` is an operational failure such as an unreachable remote.
 
 #### `publish.sccache.query`
 
@@ -2173,6 +2306,15 @@ detected only after the upload. It passes `--locked` to `cargo package` and
 silently skipping it, and supports crates.io only. A relative `PATH` resolves
 against the workspace root. See
 [Checking archives against recorded digests](#checking-archives-against-recorded-digests).
+
+### `--require-tag`
+
+`lading publish --live --require-tag` proves release provenance before the
+pre-flight: the release tag must exist locally at `HEAD` and on the configured
+remote at the same commit. `--no-require-tag` disables a check enabled by
+`publish.provenance.require_tag`. A dry run ignores the check because it
+publishes nothing. See
+[Verifying release provenance before a live publish](#verifying-release-provenance-before-a-live-publish).
 
 ### `--sccache-stats` and `--sccache-stats-json`
 

@@ -8,6 +8,7 @@ These tests pin the single-log contract.
 import logging
 import typing as typ
 
+from lading.runtime import CaptureControls
 from lading.runtime.subprocess_runner import subprocess_runner
 
 if typ.TYPE_CHECKING:
@@ -37,6 +38,24 @@ def _assert_no_spawn_record(caplog: pytest.LogCaptureFixture) -> None:
     ), "Unexpected 'Spawning subprocess:' log emitted"
 
 
+def test_inherited_environment_values_are_not_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A copied ``os.environ`` must not leak inherited values into the log."""
+    import os
+
+    from lading.runtime import process_env
+
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:secret@host/db")
+    caplog.set_level("DEBUG", logger="lading.runtime.process_env")
+
+    process_env.log_subprocess_environment(dict(os.environ))
+
+    assert "secret" not in caplog.text, (
+        "an inherited value must not be logged, whatever its key is called"
+    )
+
+
 def test_command_logged_exactly_once(
     caplog: pytest.LogCaptureFixture,
     snapshot: SnapshotAssertion,
@@ -44,7 +63,9 @@ def test_command_logged_exactly_once(
     """A command produces a single invocation log record at INFO."""
     caplog.set_level(logging.DEBUG, logger=_RUNNER_LOGGER)
 
-    exit_code, stdout, stderr = subprocess_runner(("echo", "hello"), echo_stdout=False)
+    exit_code, stdout, stderr = subprocess_runner(
+        ("echo", "hello"), controls=CaptureControls(echo_stdout=False)
+    )
 
     assert exit_code == 0, "expected exit code 0"
     assert stdout.strip() == "hello", 'expected stdout to contain "hello"'
@@ -65,7 +86,9 @@ def test_command_logged_exactly_once_with_cwd(
     caplog.set_level(logging.DEBUG, logger=_RUNNER_LOGGER)
 
     exit_code, _, _ = subprocess_runner(
-        ("echo", "hello"), cwd=tmp_path, echo_stdout=False
+        ("echo", "hello"),
+        cwd=tmp_path,
+        controls=CaptureControls(echo_stdout=False),
     )
 
     assert exit_code == 0, "expected exit code 0"

@@ -3,6 +3,7 @@
 import collections.abc as cabc
 import dataclasses as dc
 import functools
+import re
 import typing as typ
 
 from lading import toml_coerce
@@ -26,9 +27,25 @@ DEFAULT_STAGE_EXCLUDE: typ.Final[tuple[str, ...]] = (".git",)
 PUBLISH_TOML_KEYS: typ.Final[frozenset[str]] = frozenset({
     "exclude",
     "order",
+    "provenance",
     "stage_exclude",
     "strip_patches",
 })
+PROVENANCE_TOML_KEYS: typ.Final[frozenset[str]] = frozenset({
+    "require_tag",
+    "tag_pattern",
+    "remote",
+})
+
+DEFAULT_TAG_PATTERN = "v{version}"
+DEFAULT_PROVENANCE_REMOTE = "origin"
+_VERSION_PLACEHOLDER = "{version}"
+# A remote *name*, not a URL or an scp-like path: the leading character cannot
+# be '-' (which git would read as an option), and ':' and whitespace are absent
+# so no URL scheme or userinfo can be expressed here.
+_REMOTE_NAME_PATTERN: typ.Final[re.Pattern[str]] = re.compile(
+    r"^[A-Za-z0-9_][A-Za-z0-9._+/-]*$"
+)
 PREFLIGHT_TOML_KEYS: typ.Final[frozenset[str]] = frozenset({
     "skip",
     "test_exclude",
@@ -54,12 +71,15 @@ class PublishConfig:
         Workspace-relative entries staging omits from the copy.
     strip_patches : StripPatchesSetting
         Strategy for removing workspace-only patch entries.
+    provenance : ProvenanceConfig
+        Release-provenance settings for a live publish.
     """
 
     exclude: tuple[str, ...] = ()
     order: tuple[str, ...] = ()
     stage_exclude: tuple[str, ...] = DEFAULT_STAGE_EXCLUDE
     strip_patches: StripPatchesSetting = "per-crate"
+    provenance: ProvenanceConfig = dc.field(default_factory=lambda: ProvenanceConfig())
 
     @classmethod
     def from_mapping(cls, mapping: cabc.Mapping[str, typ.Any] | None) -> PublishConfig:
@@ -107,6 +127,76 @@ class PublishConfig:
             order=_string_tuple(mapping.get("order"), "publish.order"),
             stage_exclude=stage_exclude,
             strip_patches=_strip_patches(mapping.get("strip_patches")),
+            provenance=ProvenanceConfig.from_mapping(mapping.get("provenance")),
+        )
+
+
+@dc.dataclass(frozen=True, slots=True)
+class ProvenanceConfig:
+    """Settings for the live-publish release-provenance check.
+
+    The check is opt-in and live-only: a dry run never contacts a remote, so an
+    enabled check is reported as not applicable instead of running.
+
+    Attributes
+    ----------
+    require_tag : bool
+        Whether a live publish must prove its release provenance. Defaults to
+        :data:`False`, which leaves the check disabled.
+    tag_pattern : str
+        Template for the release tag. Must contain exactly one ``{version}``
+        placeholder and no other braces; defaults to ``"v{version}"``.
+    remote : str
+        Git remote name the release tag must exist on; defaults to
+        ``"origin"``. A URL is rejected so the probe only ever addresses a
+        configured remote.
+    """
+
+    require_tag: bool = False
+    tag_pattern: str = DEFAULT_TAG_PATTERN
+    remote: str = DEFAULT_PROVENANCE_REMOTE
+
+    @classmethod
+    def from_mapping(
+        cls, mapping: cabc.Mapping[str, typ.Any] | None
+    ) -> ProvenanceConfig:
+        """Create a :class:`ProvenanceConfig` from a TOML table mapping.
+
+        Parameters
+        ----------
+        mapping : cabc.Mapping[str, typ.Any] | None
+            The parsed ``publish.provenance`` table, or ``None`` for defaults.
+
+        Returns
+        -------
+        ProvenanceConfig
+            Provenance settings parsed from ``mapping``, or defaults when
+            ``mapping`` is ``None``.
+
+        Raises
+        ------
+        ConfigurationError
+            If ``mapping`` is not a table, contains an unknown key, or holds an
+            invalid setting value.
+
+        Examples
+        --------
+        >>> ProvenanceConfig.from_mapping({"require_tag": True}).require_tag
+        True
+        >>> ProvenanceConfig.from_mapping(None).tag_pattern
+        'v{version}'
+        >>> ProvenanceConfig.from_mapping({"remote": "upstream"}).remote
+        'upstream'
+        """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
+        table = _optional_mapping(mapping, "publish.provenance")
+        table = {} if table is None else table
+        validate_mapping_keys(table, set(PROVENANCE_TOML_KEYS), "publish.provenance")
+        return cls(
+            require_tag=_boolean(
+                table.get("require_tag"), "publish.provenance.require_tag"
+            ),
+            tag_pattern=_tag_pattern(table.get("tag_pattern")),
+            remote=_remote_name(table.get("remote")),
         )
 
 
@@ -267,12 +357,52 @@ def _strip_patches(value: object) -> StripPatchesSetting:
             raise ConfigurationError(message)
 
 
+def _tag_pattern(value: object) -> str:
+    """Return the validated ``publish.provenance.tag_pattern`` template."""
+    if value is None:
+        return DEFAULT_TAG_PATTERN
+    pattern = _string(value, "publish.provenance.tag_pattern")
+    if pattern.count(_VERSION_PLACEHOLDER) != 1:
+        message = (
+            "publish.provenance.tag_pattern must contain exactly one "
+            f"{_VERSION_PLACEHOLDER} placeholder."
+        )
+        raise ConfigurationError(message)
+    remainder = pattern.replace(_VERSION_PLACEHOLDER, "")
+    if "{" in remainder or "}" in remainder:
+        message = (
+            "publish.provenance.tag_pattern must not contain braces other than "
+            f"the single {_VERSION_PLACEHOLDER} placeholder."
+        )
+        raise ConfigurationError(message)
+    return pattern
+
+
+def _remote_name(value: object) -> str:
+    """Return the validated ``publish.provenance.remote`` remote name."""
+    if value is None:
+        return DEFAULT_PROVENANCE_REMOTE
+    remote = _string(value, "publish.provenance.remote")
+    if not _REMOTE_NAME_PATTERN.fullmatch(remote) or ".." in remote:
+        message = (
+            "publish.provenance.remote must be a git remote name: it must not "
+            "be empty, start with '-', or contain whitespace, ':', or '..'; "
+            "configure a remote name rather than a URL or path."
+        )
+        raise ConfigurationError(message)
+    return remote
+
+
 # Coercion helpers local to publish pre-flight configuration; the shared
 # implementations live in lading.toml_coerce (issue #108).
+_string = functools.partial(toml_coerce.expect_string, error=ConfigurationError)
 _string_matrix = functools.partial(toml_coerce.string_matrix, error=ConfigurationError)
 _string_mapping = functools.partial(
     toml_coerce.string_mapping, error=ConfigurationError
 )
 _non_negative_int = functools.partial(
     toml_coerce.non_negative_int, error=ConfigurationError
+)
+_optional_mapping = functools.partial(
+    toml_coerce.optional_mapping, error=ConfigurationError
 )

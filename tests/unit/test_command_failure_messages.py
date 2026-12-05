@@ -30,6 +30,8 @@ if typ.TYPE_CHECKING:
 
     from syrupy.assertion import SnapshotAssertion
 
+    from lading.runtime import CaptureControls
+
 
 def _failing_runner(
     stdout: str, stderr: str, exit_code: int = 101
@@ -41,9 +43,10 @@ def _failing_runner(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Ignore the call arguments and return the stubbed failure output."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, env, echo_stdout
         return exit_code, stdout, stderr
 

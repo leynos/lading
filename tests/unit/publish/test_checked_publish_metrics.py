@@ -10,6 +10,7 @@ from lading.commands.publish_metrics import (
     CARGO_DURATION_METRIC,
     INDEX_LOOKUP_DOWNGRADE_METRIC,
 )
+from lading.runtime import CaptureControls
 from lading.runtime.redacting_runner import redacting_runner
 from lading.utils import metrics
 from lading.utils.redaction import REDACTED
@@ -51,7 +52,7 @@ def test_later_cargo_home_protects_earlier_publish_metrics(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Simulate Cargo and discover a credential at a later command boundary."""
         if cwd is not None and tuple(command[:2]) == ("cargo", "package"):
@@ -64,10 +65,10 @@ def test_later_cargo_home_protects_earlier_publish_metrics(
                     [sys.executable, "-c", "pass"],
                     cwd=cwd,
                     env={"CARGO_HOME": str(home)},
-                    echo_stdout=False,
+                    controls=CaptureControls(echo_stdout=False),
                 )
                 assert status == 0, "the command with its own Cargo home must run"
-        return digest_rig.cargo(command, cwd=cwd, env=env, echo_stdout=echo_stdout)
+        return digest_rig.cargo(command, cwd=cwd, env=env, controls=controls)
 
     summary = digest_rig.run(
         monkeypatch,

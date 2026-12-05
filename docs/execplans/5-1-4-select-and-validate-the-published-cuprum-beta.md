@@ -3745,7 +3745,7 @@ class GhCall:
 @dc.dataclass(frozen=True, slots=True)
 class GhStub:
     bin_directory: Path
-    record: Path          # JSON lines, appended once per call
+    record: Path  # JSON lines, appended once per call
 
     def calls(self) -> tuple[GhCall, ...]: ...
 

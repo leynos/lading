@@ -8,20 +8,20 @@ import pytest
 
 from lading import cli
 from lading.runtime import subprocess_runner
-from lading.runtime.env_redaction import redact_environment
 from lading.runtime.stream_relay import RelayCapture, relay_decoded
 from lading.testing import cmd_mox_runner
 from lading.testing.cmd_mox_runner import normalize_cmd_mox_command
 
 execution = importlib.import_module("lading.runtime.subprocess_runner")
+process_env = importlib.import_module("lading.runtime.process_env")
 
 
 def test_normalize_environment_handles_none_and_values() -> None:
     """Environment normalization should coerce values to strings."""
-    assert execution.normalize_environment(None) is None, (
+    assert process_env.normalize_environment(None) is None, (
         "a missing environment must normalize to None"
     )
-    assert execution.normalize_environment({"ALPHA": 1}) == {"ALPHA": "1"}, (
+    assert process_env.normalize_environment({"ALPHA": 1}) == {"ALPHA": "1"}, (
         "numeric environment values must be coerced to strings"
     )
 
@@ -31,22 +31,6 @@ def test_format_thread_name_sanitises_paths() -> None:
     name = execution._format_thread_name(str(Path("foo") / "tools" / "cargo"), "stdout")
     assert "stdout" in name, "the thread name must identify the captured stream"
     assert "/" not in name, "path separators must be stripped from thread names"
-
-
-def test_redact_environment_masks_sensitive_keys() -> None:
-    """Environment redaction should hide sensitive token-like variables."""
-    sensitive_key = "_".join(("ACCESS", "TOKEN"))
-    payload = {
-        sensitive_key: "example-token",
-        "harmless": "value",
-    }
-    redacted = redact_environment(payload)
-    assert redacted[sensitive_key] == "<redacted>", (
-        "token-like environment values must be redacted"
-    )
-    assert redacted["harmless"] == "value", (
-        "non-sensitive environment values must pass through unchanged"
-    )
 
 
 def test_relay_decoded_forwards_and_decodes_bytes() -> None:

@@ -7,7 +7,7 @@ import typing as typ
 
 import pytest
 
-from lading.runtime import CommandSpawnError, coerce_text
+from lading.runtime import CaptureControls, CommandSpawnError, coerce_text
 from lading.workspace import (
     CargoExecutableNotFoundError,
     CargoMetadataError,
@@ -79,9 +79,10 @@ def test_load_cargo_metadata_suppresses_stdout_echo(tmp_path: Path) -> None:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Record the echo flag and return the metadata payload as JSON."""
+        """Record the runner cwd and return the metadata payload as JSON."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, env
         echo_flags.append(echo_stdout)
         return 0, json.dumps(_METADATA_PAYLOAD), ""
@@ -106,9 +107,10 @@ def test_load_cargo_metadata_missing_executable(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Simulate spawning cargo failing because the binary is absent."""
+        """Record the runner cwd and return the metadata payload as JSON."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, env, echo_stdout
         program = "cargo"
         raise CommandSpawnError(program, FileNotFoundError(program))
@@ -289,9 +291,10 @@ def test_load_cargo_metadata_passes_resolved_cwd(tmp_path: Path) -> None:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the runner cwd and return the metadata payload as JSON."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, env, echo_stdout
         recorded_cwd.append(cwd)
         return 0, json.dumps(payload), ""

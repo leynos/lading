@@ -12,11 +12,12 @@ from cmd_mox import ipc as cmd_mox_ipc
 
 from lading.commands import publish_execution
 from lading.commands.publish import PublishPreflightError
-from lading.runtime.env_redaction import log_subprocess_environment
+from lading.runtime import CaptureControls
 from lading.runtime.stream_relay import RelayCapture, relay_decoded
 from lading.testing import cmd_mox_runner
 
 subprocess_runner = importlib.import_module("lading.runtime.subprocess_runner")
+process_env = importlib.import_module("lading.runtime.process_env")
 
 
 class _MockCmdMoxEnv:
@@ -231,6 +232,7 @@ def test_process_cmd_mox_response_updates_environment(
     exit_code, stdout, stderr = cmd_mox_runner._process_cmd_mox_response(
         _Response(),
         streamed=False,
+        controls=CaptureControls(),
     )
     captured = capsys.readouterr()
 
@@ -249,7 +251,9 @@ def test_process_cmd_mox_response_rejects_missing_exit_code() -> None:
     response = SimpleNamespace(stdout="out", stderr="err")
 
     with pytest.raises(ValueError, match="exit code"):
-        cmd_mox_runner._process_cmd_mox_response(response, streamed=False)
+        cmd_mox_runner._process_cmd_mox_response(
+            response, streamed=False, controls=CaptureControls()
+        )
 
 
 def test_handle_cmd_mox_passthrough_returns_unmodified_response() -> None:
@@ -258,7 +262,7 @@ def test_handle_cmd_mox_passthrough_returns_unmodified_response() -> None:
     invocation = cmd_mox_ipc.Invocation(command="", args=[], stdin="", env={})
 
     returned, streamed = cmd_mox_runner._handle_cmd_mox_passthrough(
-        response, invocation, timeout=1.0
+        response, invocation, timeout=1.0, controls=CaptureControls()
     )
 
     assert returned is response, (
@@ -298,6 +302,7 @@ def test_handle_cmd_mox_passthrough_reports_response(
         response,
         invocation,
         timeout=1.0,
+        controls=CaptureControls(),
     )
 
     assert streamed is False, (
@@ -359,6 +364,7 @@ def test_handle_cmd_mox_passthrough_uses_pwd_for_cwd(
         response,
         invocation,
         timeout=1.0,
+        controls=CaptureControls(),
     )
 
     assert streamed is True, "a subprocess passthrough must be reported as streamed"
@@ -488,20 +494,19 @@ def test_cmd_mox_shim_directory_without_socket(monkeypatch: pytest.MonkeyPatch) 
     )
 
 
-def test_log_subprocess_environment_redacts_sensitive_values(
+def test_log_subprocess_environment_logs_names_only(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Environment logging should redact common secret tokens."""
-    caplog.set_level("DEBUG", logger="lading.runtime.subprocess_runner")
+    """Environment logging names overridden variables but never their values."""
+    caplog.set_level("DEBUG", logger="lading.runtime.process_env")
 
-    log_subprocess_environment({
+    process_env.log_subprocess_environment({
         "TOKEN": "secret",
-        "PATH": "/usr/bin",
+        "LADING_TEST_PROBE": "value",
     })
 
-    assert "PATH" in caplog.text, (
-        "benign environment keys must still be logged at DEBUG"
+    assert "LADING_TEST_PROBE" in caplog.text, (
+        "an overridden variable's name must be logged"
     )
-    assert "<redacted>" in caplog.text, (
-        "a secret-bearing key's value must be replaced with the redaction marker"
-    )
+    assert "secret" not in caplog.text, "a value must never be logged"
+    assert "value" not in caplog.text, "a value must never be logged"

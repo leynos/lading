@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from lading.commands import lockfile_repository
+from lading.runtime import CaptureControls
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -21,9 +22,9 @@ if typ.TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
-# Each recorded call captures (command, cwd, env, echo_stdout).
+# Each recorded call captures (command, cwd, env, controls).
 type _RecordedCall = tuple[
-    tuple[str, ...], Path | None, cabc.Mapping[str, str] | None, bool
+    tuple[str, ...], Path | None, cabc.Mapping[str, str] | None, CaptureControls | None
 ]
 
 
@@ -34,17 +35,17 @@ def _recording_runner(
     stdout: str = "",
     stderr: str = "",
 ) -> cabc.Callable[..., tuple[int, str, str]]:
-    """Return a runner recording each invocation's command, cwd, env, echo_stdout."""
+    """Return a runner recording each invocation's command, cwd, env and controls."""
 
     def runner(
         command: cabc.Sequence[str],
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the call and return the canned exit code and output streams."""
-        calls.append((tuple(command), cwd, env, echo_stdout))
+        calls.append((tuple(command), cwd, env, controls))
         return exit_code, stdout, stderr
 
     return runner
@@ -78,7 +79,7 @@ class TestCargoLockfileInspectionRepositoryAdapter:
                 ("git", "ls-files", "**/Cargo.lock", "Cargo.lock"),
                 tmp_path,
                 base_env,
-                True,
+                None,
             )
         ], "git ls-files should receive the bound env"
 
@@ -96,11 +97,12 @@ class TestCargoLockfileInspectionRepositoryAdapter:
 
         assert result.is_fresh, "probe should report the lockfile fresh"
         assert len(calls) == 1, "one cargo call expected"
-        command, cwd, env, echo_stdout = calls[0]
+        command, cwd, env, controls = calls[0]
         assert command[:3] == ("cargo", "metadata", "--locked"), "cargo metadata probe"
         assert cwd == manifest_path.parent, "cargo runs in the manifest directory"
         assert env == base_env, "cargo call should receive the bound env"
-        assert echo_stdout is False, (
+        assert controls is not None, "the probe must forward controls"
+        assert controls.echo_stdout is False, (
             "the cargo metadata document must not be mirrored to the console"
         )
 
@@ -143,8 +145,8 @@ class TestCargoLockfileInspectionRepositoryAdapter:
         assert not result, "injected predicate should exclude the lockfile"
         assert probed == [tmp_path / "Cargo.toml"], "predicate probed the manifest"
 
-    def test_adapter_bound_runner_forwards_echo_stdout(self, tmp_path: Path) -> None:
-        """The env-bound runner forwards ``echo_stdout`` unchanged to the runner."""
+    def test_adapter_bound_runner_forwards_controls(self, tmp_path: Path) -> None:
+        """The env-bound runner forwards ``controls`` unchanged to the runner."""
         calls: list[_RecordedCall] = []
         base_env = {"CARGO_TERM_COLOR": "never"}
         repository = lockfile_repository.CargoLockfileInspectionRepository(
@@ -153,12 +155,13 @@ class TestCargoLockfileInspectionRepositoryAdapter:
         )
 
         bound_runner = repository._bound_runner()
-        bound_runner(("git", "status"), cwd=tmp_path, echo_stdout=False)
+        controls = CaptureControls(echo_stdout=False)
+        bound_runner(("git", "status"), cwd=tmp_path, controls=controls)
 
         assert len(calls) == 1, "one forwarded call expected"
-        command, cwd, env, echo_stdout = calls[0]
+        command, cwd, env, forwarded = calls[0]
         assert command == ("git", "status"), "command forwarded unchanged"
         assert cwd == tmp_path, "cwd forwarded unchanged"
+        assert forwarded is controls, "the controls must be forwarded unchanged"
         # env is still defaulted from the bound base_env when the call omits it.
         assert env == base_env, "env defaulted from the bound base_env"
-        assert echo_stdout is False, "echo_stdout forwarded unchanged"

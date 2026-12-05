@@ -22,6 +22,7 @@ from lading.commands import (
     publish_execution,
     publish_pipeline,
     publish_preflight,
+    publish_provenance,
     publish_staging,
     publish_worktree,
 )
@@ -41,6 +42,12 @@ from lading.commands.publish_plan import plan_publication as plan_publication
 from lading.commands.publish_planning import (
     PublicationPlanning,
     load_publication_configuration,
+)
+from lading.commands.publish_provenance_manifest import (
+    CargoManifestVersionSource,
+)
+from lading.commands.publish_provenance_repository import (
+    CargoReleaseProvenanceRepository,
 )
 from lading.commands.publish_target_dir import private_output
 from lading.utils.log_redaction import protect_process_logging
@@ -90,13 +97,128 @@ def _execution_options(
 
 
 @dc.dataclass(frozen=True, slots=True)
+class _ProvenanceRequest:
+    """Bundle the release-provenance inputs this publish run was configured with."""
+
+    options: PublishOptions
+    configuration: config_module.LadingConfig
+    runner: CommandRunner | None
+    workspace: WorkspaceGraph | None
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _ProvenanceEvidence:
+    """What a successful release-provenance check proved for this run."""
+
+    release: publish_provenance.VerifiedRelease
+    repository: CargoReleaseProvenanceRepository
+
+
+def _provenance_runner(request: _ProvenanceRequest) -> CommandRunner:
+    """Return the runner the provenance adapter owns.
+
+    The adapter translates a failed Git probe into
+    :class:`GitOperationalError` so the provenance stage can report it with its
+    own diagnostic. The publish pipeline's ``invoke`` maps timeouts and drain
+    failures onto :class:`PublishPreflightError` first, which would hide that
+    boundary, so an injected runner is used as-is and the production runner is
+    bound here rather than borrowed from the pipeline.
+
+    Returns
+    -------
+    CommandRunner
+        The injected runner, or the production subprocess runner.
+    """
+    if request.runner is not None:
+        return request.runner
+    from lading.runtime import subprocess_runner
+
+    return subprocess_runner
+
+
+def _verify_provenance(
+    workspace_root: Path, request: _ProvenanceRequest
+) -> _ProvenanceEvidence | None:
+    """Verify release provenance when enabled, without reading the workspace.
+
+    No workspace graph is loaded here. ``cargo metadata`` can rewrite a stale
+    ``Cargo.lock``, so loading before the pre-flight would weaken the lockfile
+    freshness guard; the advisory crate-version check therefore runs once the
+    graph is loaded after the pre-flight. The tag checks are independent of
+    ``--skip-preflight``: skipping the compilation-heavy pre-flight must not
+    disable a publication-correctness guard.
+
+    Parameters
+    ----------
+    workspace_root : Path
+        Root directory of the Cargo workspace being published.
+    request : _ProvenanceRequest
+        The options, configuration, runner and optional graph supplied to this
+        publish run.
+
+    Returns
+    -------
+    _ProvenanceEvidence | None
+        The verified release and the port when the live check ran, or
+        :data:`None` when it was disabled or not applicable.
+    """
+    options = request.options
+    decision = publish_provenance.resolve_provenance(
+        override=options.require_tag,
+        configured=request.configuration.publish.provenance.require_tag,
+    )
+    if not decision.enabled:
+        return None
+    if not options.live:
+        LOGGER.info(
+            "Release provenance: %s enabled the check, but a dry run publishes "
+            "nothing, so it was not run.",
+            decision.description,
+        )
+        return None
+    repository = CargoReleaseProvenanceRepository(
+        runner=_provenance_runner(request), workspace_root=workspace_root
+    )
+    release = publish_provenance.verify_release_provenance(
+        workspace_root,
+        request.configuration,
+        version_source=CargoManifestVersionSource(workspace_root),
+        repository=repository,
+    )
+    return _ProvenanceEvidence(release=release, repository=repository)
+
+
+def _verify_crate_versions(
+    evidence: _ProvenanceEvidence | None,
+    workspace: WorkspaceGraph,
+    configuration: config_module.LadingConfig,
+) -> None:
+    """Run the advisory crate-version check when provenance ran."""
+    if evidence is None:
+        return
+    publish_provenance.verify_crate_versions(
+        workspace, configuration, evidence.release.version
+    )
+
+
+def _confirm_verified_head(evidence: _ProvenanceEvidence | None) -> None:
+    """Refuse a moved ``HEAD`` immediately before staging copies the tree."""
+    if evidence is None:
+        return
+    publish_provenance.confirm_verified_head(
+        evidence.repository, evidence.release.head_oid
+    )
+
+
+@dc.dataclass(frozen=True, slots=True)
 class _PreparedPublication:
-    """The plan, configuration, verifier and main's run-owned ledger."""
+    """The plan, configuration, verifier, ledger and provenance of one run."""
 
     configuration: config_module.LadingConfig
     plan: PublishPlan
     verifier: ArchiveVerifier | None
     ledger: PublishLedger
+    provenance: _ProvenanceEvidence | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -177,10 +299,42 @@ def _check_initial_digests(
     return verifier, graph
 
 
+def _refreshed_workspace(
+    run: _PublicationRun,
+    planning: PublicationPlanning,
+    *,
+    is_checked: bool,
+    has_provenance: bool,
+) -> WorkspaceGraph:
+    """Return the graph to plan from once the pre-flight has run.
+
+    A caller-supplied graph predates the pre-flight, so it is kept only when
+    neither digest expectations nor release provenance need the manifests as
+    they are now. Provenance discovers through the injected runner when one
+    was supplied: ``load_workspace`` otherwise reads the ambient runner, and
+    the ``cargo metadata`` probe would bypass the runner every other command
+    uses. A run without provenance keeps the discovery runner it always had.
+
+    Returns
+    -------
+    WorkspaceGraph
+        The supplied graph, or one discovered after the pre-flight.
+    """
+    is_fresh_graph_required = is_checked or has_provenance
+    supplied = None if is_fresh_graph_required else run.options.workspace
+    if supplied is not None:
+        return supplied
+    if has_provenance and planning.runner is None:
+        # ``None`` keeps the ambient runner, exactly as an absent injection did.
+        planning = dc.replace(planning, runner=run.options.command_runner)
+    return planning.discover_workspace()
+
+
 def _preflight_and_refresh_plan(
     run: _PublicationRun,
     planning: PublicationPlanning,
     verifier: ArchiveVerifier | None,
+    provenance: _ProvenanceEvidence | None,
 ) -> PublishPlan:
     """Run pre-flight and require a fresh checked plan to match expectations."""
     options = run.options
@@ -193,16 +347,29 @@ def _preflight_and_refresh_plan(
             scope=run.scope,
         ),
     )
-    # Auxiliary builds can change manifests and the lockfile.
-    supplied = options.workspace if verifier is None else None
-    graph = supplied or planning.discover_workspace()
+    # Auxiliary builds can change manifests and the lockfile. When provenance
+    # ran, the graph is discovered here rather than reused: ``cargo metadata``
+    # can rewrite a stale ``Cargo.lock``, and the plan must come from the state
+    # staging will copy.
+    graph = _refreshed_workspace(
+        run,
+        planning,
+        is_checked=verifier is not None,
+        has_provenance=provenance is not None,
+    )
+    _verify_crate_versions(provenance, graph, planning.configuration)
     plan = planning.plan_from(graph)
     if verifier is not None and options.cargo_environment is not None:
         publish_digest_run.recheck_plan(
             plan, verifier.expected, options.cargo_environment
         )
+    # Both guards run as late as possible: the pre-flight and planning have
+    # run, and staging is about to copy the working tree. A dirty tree would
+    # publish uncommitted source, and a moved HEAD would publish a commit the
+    # provenance check never proved.
     if not options.allow_dirty:
         run.check_working_tree(planning.configuration)
+    _confirm_verified_head(provenance)
     return plan
 
 
@@ -225,12 +392,24 @@ def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
             checked_graph or options.workspace or planning.discover_workspace()
         )
         _run_live_credential_gate(run, configuration, initial_graph)
-    plan = _preflight_and_refresh_plan(run, planning, verifier)
+    # The tag-side checks read no graph and run before the pre-flight, so a
+    # release that is not identified publicly costs nothing to refuse.
+    provenance = _verify_provenance(
+        run.root,
+        _ProvenanceRequest(
+            options=options,
+            configuration=configuration,
+            runner=options.command_runner,
+            workspace=options.workspace,
+        ),
+    )
+    plan = _preflight_and_refresh_plan(run, planning, verifier, provenance)
     return _PreparedPublication(
         configuration,
         plan,
         verifier,
         PublishLedger(live=run.options.live, crates=plan.publishable),
+        provenance,
     )
 
 

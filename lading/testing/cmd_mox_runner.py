@@ -34,7 +34,12 @@ from pathlib import Path
 from cmd_mox import command_runner, ipc
 from cmd_mox import environment as env_mod
 
-from lading.runtime import LadingError, SubprocessContext, coerce_text
+from lading.runtime import (
+    CaptureControls,
+    LadingError,
+    SubprocessContext,
+    coerce_text,
+)
 from lading.runtime.subprocess_runner import (
     invoke_via_subprocess,
     split_command,
@@ -73,7 +78,7 @@ def cmd_mox_runner(
     *,
     cwd: Path | None = None,
     env: cabc.Mapping[str, str] | None = None,
-    echo_stdout: bool = True,
+    controls: CaptureControls | None = None,
 ) -> tuple[int, str, str]:
     """Route ``command`` through cmd-mox's IPC server.
 
@@ -85,8 +90,11 @@ def cmd_mox_runner(
         Working directory to expose to the invocation via ``PWD``.
     env : cabc.Mapping[str, str] | None
         Environment overrides to merge into the invocation environment.
-    echo_stdout : bool
-        Whether captured stdout should be mirrored to the parent stdout.
+    controls : CaptureControls | None
+        Optional stream and deadline controls. ``echo_stderr`` is honoured for
+        both stubbed and passthrough responses. ``timeout`` applies only to a
+        locally executed passthrough subprocess; the cmd-mox IPC call itself is
+        bounded by ``CMOX_IPC_TIMEOUT`` instead.
 
     Returns
     -------
@@ -104,6 +112,8 @@ def cmd_mox_runner(
         exit code.
     CommandSpawnError
         If a passthrough command cannot be spawned.
+    CommandTimeoutError
+        If ``controls.timeout`` expires while a passthrough command runs.
 
     Notes
     -----
@@ -114,27 +124,49 @@ def cmd_mox_runner(
     Examples
     --------
     >>> exit_code, stdout, stderr = cmd_mox_runner(  # doctest: +SKIP
-    ...     ["cargo", "metadata"], echo_stdout=False
+    ...     ["cargo", "metadata"], controls=CaptureControls(echo_stdout=False)
     ... )
     """
     timeout = _prepare_cmd_mox_context()
+    invocation = _build_invocation(command, cwd, env)
+    return _dispatch_invocation(
+        invocation,
+        timeout=timeout,
+        controls=controls or CaptureControls(),
+    )
+
+
+def _build_invocation(
+    command: cabc.Sequence[str],
+    cwd: Path | None,
+    env: cabc.Mapping[str, str] | None,
+) -> ipc.Invocation:
+    """Return the cmd-mox invocation for ``command`` in its environment."""
     program, args = split_command(command)
     invocation_program, invocation_args = normalize_cmd_mox_command(program, args)
-    invocation = ipc.Invocation(
+    return ipc.Invocation(
         command=invocation_program,
         args=invocation_args,
         stdin="",
         env=_build_cmd_mox_invocation_env(cwd, env),
     )
+
+
+def _dispatch_invocation(
+    invocation: ipc.Invocation,
+    *,
+    timeout: float,
+    controls: CaptureControls,
+) -> tuple[int, str, str]:
+    """Send ``invocation`` to cmd-mox and decode its response."""
     response = ipc.invoke_server(invocation, timeout)
     response, streamed = _handle_cmd_mox_passthrough(
         response,
         invocation,
         timeout=timeout,
+        controls=controls,
     )
-    return _process_cmd_mox_response(
-        response, streamed=streamed, echo_stdout=echo_stdout
-    )
+    return _process_cmd_mox_response(response, streamed=streamed, controls=controls)
 
 
 def _prepare_cmd_mox_context() -> float:
@@ -183,16 +215,22 @@ def _build_cmd_mox_invocation_env(
 
 
 def _process_cmd_mox_response(
-    response: object, *, streamed: bool, echo_stdout: bool = True
+    response: object,
+    *,
+    streamed: bool,
+    controls: CaptureControls,
 ) -> tuple[int, str, str]:
     """Apply environment updates and return the decoded response payloads."""
     _apply_cmd_mox_environment(getattr(response, "env", {}))
-    stdout_text = coerce_text(getattr(response, "stdout", ""))
-    stderr_text = coerce_text(getattr(response, "stderr", ""))
+    full_stdout = coerce_text(getattr(response, "stdout", ""))
+    full_stderr = coerce_text(getattr(response, "stderr", ""))
     if not streamed:
-        if echo_stdout:
-            _echo_buffered_output(stdout_text, sys.stdout, "stdout")
-        _echo_buffered_output(stderr_text, sys.stderr, "stderr")
+        if controls.echo_stdout:
+            _echo_buffered_output(full_stdout, sys.stdout, "stdout")
+        if controls.echo_stderr:
+            _echo_buffered_output(full_stderr, sys.stderr, "stderr")
+    stdout_text = _capped(full_stdout, controls.max_capture_chars)
+    stderr_text = _capped(full_stderr, controls.max_capture_chars)
     exit_code = getattr(response, "exit_code", None)
     if exit_code is None:
         message = "cmd-mox response did not include an exit code"
@@ -245,6 +283,7 @@ def _handle_cmd_mox_passthrough(
     invocation: ipc.Invocation,
     *,
     timeout: float,
+    controls: CaptureControls,
 ) -> tuple[object, bool]:
     """Run passthrough commands locally to preserve streaming semantics."""
     directive = getattr(response, "passthrough", None)
@@ -272,6 +311,10 @@ def _handle_cmd_mox_passthrough(
         cwd=cwd,
         env=passthrough_env,
         stdin_data=invocation.stdin or None,
+        echo_stdout=controls.echo_stdout,
+        echo_stderr=controls.echo_stderr,
+        timeout=controls.timeout,
+        max_capture_chars=controls.max_capture_chars,
     )
     passthrough_command = (str(resolved), *invocation.args)
     # This passthrough path calls ``invoke_via_subprocess`` directly rather than
@@ -352,6 +395,13 @@ def _apply_cmd_mox_environment(env: cabc.Mapping[str, str] | None) -> None:
     if not env:
         return
     os.environ.update({str(key): str(value) for key, value in env.items()})
+
+
+def _capped(text: str, max_capture_chars: int | None) -> str:
+    """Return ``text`` truncated to the capture cap, when one is set."""
+    if max_capture_chars is None or len(text) <= max_capture_chars:
+        return text
+    return text[:max_capture_chars]
 
 
 def _echo_buffered_output(

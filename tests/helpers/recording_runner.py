@@ -15,6 +15,8 @@ from pathlib import Path
 if typ.TYPE_CHECKING:
     import pytest
 
+    from lading.runtime import CaptureControls
+
 
 @dc.dataclass(frozen=True, slots=True)
 class RecordedInvocation:
@@ -69,9 +71,10 @@ class RecordingCommandRunner:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record ``command`` and return the configured fixture response."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         argv = tuple(command)
         self.calls.append(
             RecordedInvocation(

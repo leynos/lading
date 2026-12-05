@@ -11,6 +11,7 @@ import pytest
 if typ.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
 
+from lading.runtime import CaptureControls
 from lading.runtime.relay_events import RelayEvent
 from lading.runtime.stream_relay import TextSink, write_to_relay_sink
 from lading.runtime.subprocess_runner import write_to_sink
@@ -222,6 +223,65 @@ def test_fallback_text_flush_broken_pipe_disables_mirroring(
     )
 
 
+def test_buffered_cmd_mox_echo_is_not_limited_by_the_capture_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A zero capture cap silences the return value, not the operator's echo.
+
+    ``CaptureControls`` bounds retained output; it does not bound what the
+    operator is shown. A buffered stub response must still reach the console
+    when echo is enabled, even with ``max_capture_chars=0``.
+    """
+    payload = "ready\n"
+    stdout_sink = _Cp1252Sink()
+    stderr_sink = _Cp1252Sink()
+    monkeypatch.setattr(cmd_mox_runner.sys, "stdout", stdout_sink)
+    monkeypatch.setattr(cmd_mox_runner.sys, "stderr", stderr_sink)
+
+    result = cmd_mox_runner._process_cmd_mox_response(
+        SimpleNamespace(env={}, stdout=payload, stderr="", exit_code=0),
+        streamed=False,
+        controls=CaptureControls(max_capture_chars=0),
+    )
+
+    assert result == (0, "", ""), (
+        "a zero cap must retain nothing in the returned capture"
+    )
+    assert stdout_sink.buffer.getvalue() == payload.encode("utf-8"), (
+        "the operator must still see the echoed payload past the capture cap"
+    )
+
+
+def test_buffered_cmd_mox_echo_respects_each_stream_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each stream's echo flag decides independently, whatever the cap is.
+
+    The capture cap must not leak into the echo decision in either direction:
+    a disabled flag stays silent even when the cap would allow output.
+    """
+    stdout_sink = _Cp1252Sink()
+    stderr_sink = _Cp1252Sink()
+    monkeypatch.setattr(cmd_mox_runner.sys, "stdout", stdout_sink)
+    monkeypatch.setattr(cmd_mox_runner.sys, "stderr", stderr_sink)
+
+    result = cmd_mox_runner._process_cmd_mox_response(
+        SimpleNamespace(env={}, stdout="out\n", stderr="err\n", exit_code=0),
+        streamed=False,
+        controls=CaptureControls(
+            echo_stdout=False, echo_stderr=True, max_capture_chars=0
+        ),
+    )
+
+    assert result == (0, "", ""), "a zero cap retains nothing on either stream"
+    assert stdout_sink.buffer.getvalue() == b"", (
+        "a disabled stdout echo must stay silent even at a zero cap"
+    )
+    assert stderr_sink.buffer.getvalue() == b"err\n", (
+        "an enabled stderr echo must still mirror at a zero cap"
+    )
+
+
 def test_buffered_cmd_mox_output_emits_stream_labelled_events(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
@@ -243,6 +303,7 @@ def test_buffered_cmd_mox_output_emits_stream_labelled_events(
             exit_code=0,
         ),
         streamed=False,
+        controls=CaptureControls(),
     )
 
     assert result == (0, stdout_payload, stderr_payload), (

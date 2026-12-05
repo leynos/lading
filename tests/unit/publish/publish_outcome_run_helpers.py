@@ -17,6 +17,7 @@ if typ.TYPE_CHECKING:
     import pytest
 
     from lading.config import LadingConfig
+    from lading.runtime import CaptureControls
     from lading.workspace import WorkspaceGraph
 
 __all__ = [
@@ -131,9 +132,10 @@ def cargo_runner(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Simulate one cargo package or publish invocation."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del env, echo_stdout
         crate = "" if cwd is None else cwd.name
         is_interrupted = crate in script.interrupt or (

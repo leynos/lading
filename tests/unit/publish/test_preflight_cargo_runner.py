@@ -14,6 +14,8 @@ from .conftest import _real_preflight
 if typ.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
 
+    from lading.runtime import CaptureControls
+
 
 def test_run_cargo_preflight_raises_on_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -25,9 +27,9 @@ def test_run_cargo_preflight_raises_on_failure(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Assert cargo runs in the workspace root and return a failing result."""
+        """Return a failing result whose stdout names the artefact path."""
         assert cwd == tmp_path, "cargo pre-flight must run in the workspace root"
         assert command[0] == "cargo", "pre-flight commands must be cargo invocations"
         return 1, "", "boom"
@@ -87,9 +89,10 @@ def test_run_cargo_preflight_failure_message_snapshot(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Return the case's exit code and stderr as a failing cargo result."""
+        """Return a failing result whose stdout names the artefact path."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, env, echo_stdout
         return case.exit_code, "", case.stderr
 
@@ -129,9 +132,10 @@ def _run_and_record_cargo_preflight(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the command tuple and return success for every invocation."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
         recorded.append(tuple(command))
         return 0, "", ""
@@ -234,7 +238,7 @@ def test_compiletest_diagnostic_details(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Return a failing result whose stdout names the artefact path."""
         return 1, f"diff at {artefact}", ""

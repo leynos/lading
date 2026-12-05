@@ -19,6 +19,9 @@ Functions / Call sites
   ``cli.py`` never imports this module directly.
 * :func:`render_section` / :func:`append_section` — the single section
   renderer (a query returning lines) and its in-place wrapper.
+* :func:`select_publishable_crates` — the selection half of
+  :func:`plan_publication` for callers that need the crate set without the
+  ordering work.
 * :class:`PublishPlan` — a typing-only dependency of ``publish_manifest``
   and ``publish_index_check``.
 
@@ -32,18 +35,17 @@ import collections.abc as cabc
 import dataclasses as dc
 import typing as typ
 
-from lading.exceptions import LadingError
-from lading.workspace import WorkspaceDependencyCycleError
+from lading.commands.publish_plan_errors import PublishPlanError as PublishPlanError
+from lading.commands.publish_plan_order import (
+    resolve_configured_order,
+    resolve_topological_order,
+)
 
 if typ.TYPE_CHECKING:  # pragma: no cover - typing helper
     from pathlib import Path
 
     from lading.config import LadingConfig, StripPatchesSetting
     from lading.workspace import WorkspaceCrate, WorkspaceGraph
-
-
-class PublishPlanError(LadingError):
-    """Raised when the publish plan cannot be constructed."""
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -92,93 +94,41 @@ def _categorize_crates(
     return publishable, skipped_manifest, skipped_configuration
 
 
-def _process_order_and_collect_errors(
-    configured_order: cabc.Sequence[str],
-    publishable_by_name: dict[str, WorkspaceCrate],
-) -> tuple[list[WorkspaceCrate], set[str], set[str], list[str]]:
-    """Collect ordering results and validation state for ``configured_order``."""
-    ordered_crates: list[WorkspaceCrate] = []
-    seen: set[str] = set()
-    duplicates: set[str] = set()
-    unknown_names: list[str] = []
-
-    for crate_name in configured_order:
-        crate = publishable_by_name.get(crate_name)
-        if crate is None:
-            unknown_names.append(crate_name)
-            continue
-        if crate_name in seen:
-            duplicates.add(crate_name)
-        else:
-            ordered_crates.append(crate)
-            seen.add(crate_name)
-
-    return ordered_crates, seen, duplicates, unknown_names
-
-
-def _build_order_validation_messages(
-    duplicates: cabc.Set[str],
-    unknown: cabc.Sequence[str],
-    missing: cabc.Sequence[str],
-) -> list[str]:
-    """Render validation failure messages for publish order problems."""
-    messages: list[str] = []
-    if duplicates:
-        duplicate_list = ", ".join(sorted(duplicates))
-        messages.append(f"Duplicate publish.order entries: {duplicate_list}")
-    if unknown:
-        unknown_list = ", ".join(sorted(unknown))
-        messages.append(
-            "publish.order references crates outside the publishable set: "
-            f"{unknown_list}"
-        )
-    if missing:
-        missing_list = ", ".join(missing)
-        messages.append(f"publish.order omits publishable crate(s): {missing_list}")
-    return messages
-
-
-def _resolve_configured_order(
-    publishable_by_name: dict[str, WorkspaceCrate],
-    configured_order: cabc.Sequence[str],
+def select_publishable_crates(
+    workspace_crates: cabc.Sequence[WorkspaceCrate],
+    exclusions: cabc.Sequence[str],
 ) -> tuple[WorkspaceCrate, ...]:
-    """Validate and return crates ordered according to configuration."""
-    publishable_names = set(publishable_by_name)
-    (
-        ordered_publishable_list,
-        seen_names,
-        duplicates,
-        unknown,
-    ) = _process_order_and_collect_errors(
-        configured_order,
-        publishable_by_name,
+    """Return the manifest-eligible crates that configuration does not exclude.
+
+    This is the selection half of :func:`plan_publication` without the ordering
+    work: a caller that only needs to know *which* crates a publish would touch
+    gets the same set without validating ``publish.order`` or sorting
+    topologically, so an invalid order cannot mask another conclusion.
+
+    Parameters
+    ----------
+    workspace_crates : cabc.Sequence[WorkspaceCrate]
+        Crates discovered in the workspace, in graph order.
+    exclusions : cabc.Sequence[str]
+        Names configured in ``publish.exclude``.
+
+    Returns
+    -------
+    tuple[WorkspaceCrate, ...]
+        Crates whose manifests permit publication and whose names are not
+        excluded, in the order supplied.
+
+    Examples
+    --------
+    >>> select_publishable_crates((), ())
+    ()
+    >>> select_publishable_crates((), ("excluded",))
+    ()
+    """
+    publishable, _skipped_manifest, _skipped_configuration = _categorize_crates(
+        workspace_crates, set(exclusions)
     )
-    missing = sorted(name for name in publishable_names if name not in seen_names)
-    messages = _build_order_validation_messages(duplicates, unknown, missing)
-    if messages:
-        raise PublishPlanError("; ".join(messages))
-    return tuple(ordered_publishable_list)
-
-
-def _resolve_topological_order(
-    workspace: WorkspaceGraph, publishable_names: set[str]
-) -> tuple[WorkspaceCrate, ...]:
-    """Return publishable crates ordered by workspace dependencies."""
-    try:
-        publishable_crates = tuple(
-            crate for crate in workspace.crates if crate.name in publishable_names
-        )
-        subgraph = workspace.__class__(
-            workspace_root=workspace.workspace_root,
-            crates=publishable_crates,
-        )
-        return subgraph.topologically_sorted_crates()
-    except WorkspaceDependencyCycleError as exc:
-        cycle_list = ", ".join(exc.cycle_nodes)
-        message = "Cannot determine publish order due to dependency cycle"
-        if cycle_list:
-            message = f"{message} involving: {cycle_list}"
-        raise PublishPlanError(message) from exc
+    return tuple(publishable)
 
 
 def plan_publication(
@@ -231,12 +181,12 @@ def plan_publication(
     publishable_names = set(publishable_by_name)
 
     if configured_order := configuration.publish.order:
-        ordered_publishable = _resolve_configured_order(
+        ordered_publishable = resolve_configured_order(
             publishable_by_name,
             configured_order,
         )
     else:
-        ordered_publishable = _resolve_topological_order(
+        ordered_publishable = resolve_topological_order(
             workspace,
             publishable_names,
         )
@@ -414,4 +364,5 @@ __all__ = [
     "format_plan",
     "plan_publication",
     "render_section",
+    "select_publishable_crates",
 ]

@@ -28,7 +28,7 @@ from .index_missing_outputs import (
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
-    from lading.runtime import CommandRunner
+    from lading.runtime import CaptureControls, CommandRunner
 
 
 @pytest.fixture(autouse=True)
@@ -150,9 +150,10 @@ def _make_beta_package_index_failure_runner() -> CommandRunner:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail ``cargo package`` for beta with the index-miss transcript."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del env, echo_stdout
         is_package = tuple(command[:2]) == ("cargo", "package")
         is_beta = cwd is not None and cwd.name == "beta"

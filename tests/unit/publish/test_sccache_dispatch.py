@@ -32,6 +32,8 @@ from .sccache_doubles import (
 if typ.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
 
+    from lading.runtime import CaptureControls
+
 
 @pytest.fixture(autouse=True)
 def _metrics_registry() -> cabc.Iterator[None]:
@@ -245,11 +247,11 @@ def test_dispatch_reports_what_it_measured_when_a_crate_fails(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Run the script; fail a package command that is the second cargo call."""
         exit_code, stdout, stderr = original_call(
-            command, cwd=cwd, env=env, echo_stdout=echo_stdout
+            command, cwd=cwd, env=env, controls=controls
         )
         is_package = tuple(command[:2]) == ("cargo", "package")
         if is_package and len(_cargo_calls(runner.calls)) == 2:

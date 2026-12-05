@@ -20,6 +20,8 @@ from lading.workspace import WorkspaceGraph
 if typ.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
 
+    from lading.runtime import CaptureControls
+
 
 class TestBumpLockfileMessages:
     """Snapshot bump messages for root and nested lockfiles."""
@@ -158,9 +160,10 @@ class TestStaleLockfileMessages:
             *,
             cwd: Path | None = None,
             env: cabc.Mapping[str, str] | None = None,
-            echo_stdout: bool = True,
+            controls: CaptureControls | None = None,
         ) -> tuple[int, str, str]:
             """Return a successful no-output command result."""
+            echo_stdout = True if controls is None else controls.echo_stdout
             del command, cwd, env, echo_stdout
             return 0, "", ""
 

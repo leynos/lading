@@ -10,7 +10,7 @@ from lading.commands import (
     bump_lockfile_regeneration,
     bump_lockfiles,
 )
-from lading.runtime import CommandSpawnError
+from lading.runtime import CaptureControls, CommandSpawnError
 from lading.utils import metrics
 
 RunnerDouble = cabc.Callable[..., tuple[int, str, str]]
@@ -33,9 +33,10 @@ def _result_runner(exit_code: int, stderr: str = "") -> RunnerDouble:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Report the fixed exit code and stderr for every command."""
+        """Record the environment and report success."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, env, echo_stdout
         return exit_code, "", stderr
 
@@ -50,9 +51,10 @@ def _raising_runner(failure: cabc.Callable[[], BaseException]) -> RunnerDouble:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Raise a freshly built failure on every command."""
+        """Record the environment and report success."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, env, echo_stdout
         raise failure()
 
@@ -185,9 +187,10 @@ def test_regenerate_lockfiles_records_partial_success_and_failure(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail the nested lockfile command with a conflict and succeed otherwise."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
         return (
             (101, "", "dependency conflict") if "nested" in command[-1] else (0, "", "")
@@ -229,9 +232,10 @@ def test_regenerate_planned_runs_cargo_with_the_validated_environment(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the environment and report success."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del command, cwd, echo_stdout
         seen.append(None if env is None else dict(env))
         return 0, "", ""

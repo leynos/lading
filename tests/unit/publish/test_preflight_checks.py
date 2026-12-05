@@ -11,7 +11,7 @@ from lading.commands import publish_preflight
 from .conftest import _real_preflight, make_config, make_preflight_config
 
 if typ.TYPE_CHECKING:
-    from lading.runtime import CommandRunner
+    from lading.runtime import CaptureControls, CommandRunner
 
 
 def test_preflight_checks_remove_all_targets_for_unit_only(
@@ -139,9 +139,9 @@ def test_preflight_runs_aux_build_commands(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
-        """Record each command and its cwd, then report success."""
+        """Collect the RUSTFLAGS passed to each cargo test invocation."""
         commands.append((tuple(command), cwd))
         return 0, "", ""
 
@@ -180,7 +180,7 @@ def test_aux_build_failure_surfaces_error(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail the aux build command under test and succeed otherwise."""
         if tuple(command) == failing_command:
@@ -221,7 +221,7 @@ def test_preflight_env_overrides_forwarded(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Capture the environment passed to each cargo test invocation."""
         if command[:2] == ("cargo", "test"):
@@ -262,7 +262,7 @@ def test_preflight_append_compiletest_externs(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Collect the RUSTFLAGS passed to each cargo test invocation."""
         # Decompose complex conditional into readable business rules

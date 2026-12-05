@@ -10,6 +10,9 @@ import json
 import typing as typ
 from pathlib import Path
 
+if typ.TYPE_CHECKING:
+    from lading.runtime import CaptureControls
+
 __all__ = ["RecordingRunner", "write_package", "write_workspace"]
 
 
@@ -30,9 +33,10 @@ class RecordingRunner:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the command and return a canned response."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del env, echo_stdout
         self.calls.append((tuple(command), cwd))
         if command[0] == "git":

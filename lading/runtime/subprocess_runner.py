@@ -1,7 +1,6 @@
 """Subprocess-backed implementation of the command runner port."""
 
 import collections.abc as cabc
-import dataclasses as dc
 import logging
 import subprocess
 import sys
@@ -9,11 +8,17 @@ import threading
 import typing as typ
 from pathlib import Path
 
-from lading.exceptions import LadingError
+from lading.runtime.command_errors import CommandSpawnError
+from lading.runtime.process_env import log_subprocess_environment, normalize_environment
+from lading.runtime.runner import CaptureControls
+from lading.runtime.subprocess_types import SubprocessContext
+from lading.runtime.subprocess_wait import (
+    _drain_stdin_and_wait,
+    _isolates_process_group,
+)
 from lading.utils.process import c_locale_env, log_command_invocation
 from lading.utils.redaction import redact_text
 
-from .env_redaction import log_subprocess_environment
 from .stream_relay import RelayCapture, relay_decoded
 from .stream_relay import TextSink as _TextSink
 from .stream_relay import format_thread_name as _format_thread_name
@@ -23,17 +28,6 @@ if typ.TYPE_CHECKING:
     from .relay_events import StreamName
 
 _LOGGER = logging.getLogger(__name__)
-
-
-class CommandSpawnError(LadingError):
-    """Raised when a command cannot be spawned."""
-
-    def __init__(self, program: str, reason: BaseException) -> None:
-        """Capture the failed program and underlying spawn failure."""
-        self.program = program
-        self.reason = reason
-        message = f"Failed to execute {program!r}: {reason}"
-        super().__init__(message)
 
 
 def _spawn_error(
@@ -52,23 +46,12 @@ def _spawn_error(
     return CommandSpawnError(shown[1], OSError(shown[0]))
 
 
-@dc.dataclass(frozen=True, slots=True)
-class SubprocessContext:
-    """Execution context for subprocess invocations."""
-
-    cwd: Path | None = None
-    env: cabc.Mapping[str, object] | None = None
-    stdin_data: str | None = None
-    echo_stdout: bool = True
-    secrets: tuple[str, ...] = ()
-
-
 def subprocess_runner(
     command: cabc.Sequence[str],
     *,
     cwd: Path | None = None,
     env: cabc.Mapping[str, object] | None = None,
-    echo_stdout: bool = True,
+    controls: CaptureControls | None = None,
 ) -> tuple[int, str, str]:
     r"""Execute ``command`` in a subprocess.
 
@@ -82,8 +65,9 @@ def subprocess_runner(
         Optional environment mapping. Non-string values (``int``, ``Path``)
         become ``str()``; :func:`lading.utils.process.c_locale_env` then pins
         the C locale so failure classification ignores the operator's language.
-    echo_stdout : bool
-        Whether stdout should be mirrored while being captured.
+    controls : CaptureControls | None
+        Optional stream and deadline controls; :data:`None` mirrors both
+        streams and waits indefinitely.
 
     Returns
     -------
@@ -96,13 +80,23 @@ def subprocess_runner(
         If ``command`` is empty.
     CommandSpawnError
         If the program cannot be spawned.
+    CommandTimeoutError
+        If the deadline expires; the child is terminated and reaped first.
 
     Examples
     --------
     >>> subprocess_runner(["echo", "hello"])  # doctest: +SKIP
     (0, 'hello\n', '')
     """
-    context = SubprocessContext(cwd=cwd, env=env, echo_stdout=echo_stdout)
+    active_controls = controls or CaptureControls()
+    context = SubprocessContext(
+        cwd=cwd,
+        env=env,
+        echo_stdout=active_controls.echo_stdout,
+        echo_stderr=active_controls.echo_stderr,
+        timeout=active_controls.timeout,
+        max_capture_chars=active_controls.max_capture_chars,
+    )
     return run_logged(command, context)
 
 
@@ -125,6 +119,8 @@ def run_logged(
         If ``command`` is empty.
     CommandSpawnError
         If the program cannot be spawned.
+    CommandTimeoutError
+        If the deadline expires; the child is terminated and reaped first.
     """
     # An argument can carry a credential too, so the logged line is scrubbed.
     shown = [redact_text(argument, context.secrets) for argument in command]
@@ -177,7 +173,24 @@ def _spawn_process(
     context: SubprocessContext,
     normalized_env: dict[str, str] | None,
 ) -> subprocess.Popen[bytes]:
-    """Create a ``Popen`` instance, mapping ``OSError`` to ``CommandSpawnError``."""
+    """Create a ``Popen`` instance, mapping ``OSError`` to ``CommandSpawnError``.
+
+    A timed invocation starts in its own process group on POSIX, so the
+    deadline can terminate descendants that inherited its pipes as well as the
+    immediate child. Untimed invocations keep the default process group, so
+    terminal signals reach the child exactly as before.
+
+    Returns
+    -------
+    subprocess.Popen[bytes]
+        The spawned process.
+
+    Raises
+    ------
+    CommandSpawnError
+        If the program cannot be started.
+    """
+    isolate_group = _isolates_process_group(context)
     try:
         # This path owns `Popen` directly so relay threads can drain both pipes
         # before the function returns. S603 is mitigated because `command` is a
@@ -189,45 +202,11 @@ def _spawn_process(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             stdin=subprocess.PIPE if context.stdin_data is not None else None,
+            start_new_session=isolate_group,
         )
     except OSError as exc:
         error = _spawn_error(program, exc, context.secrets)
         raise error from (exc if error.reason is exc else None)
-
-
-def _drain_stdin_and_wait(
-    process: subprocess.Popen[bytes],
-    context: SubprocessContext,
-    threads: list[threading.Thread],
-) -> int:
-    """Feed ``stdin_data`` and wait for ``process`` and ``threads`` to finish."""
-    try:
-        if context.stdin_data is not None and process.stdin is not None:
-            try:
-                process.stdin.write(context.stdin_data.encode("utf-8"))
-                process.stdin.close()
-            except BrokenPipeError:
-                _LOGGER.debug("Process closed stdin before all data was written")
-    finally:
-        exit_code = process.wait()
-        for thread in threads:
-            thread.join()
-    return exit_code
-
-
-def _relay_thread(
-    program: str,
-    source: typ.IO[bytes] | None,
-    sink: _TextSink | None,
-    capture: RelayCapture,
-) -> threading.Thread:
-    """Return the unstarted thread that relays and captures one stream."""
-    return threading.Thread(
-        target=relay_decoded,
-        args=(source, sink, capture),
-        name=_format_thread_name(program, capture.stream),
-        daemon=True,
-    )
 
 
 def invoke_via_subprocess(
@@ -255,6 +234,8 @@ def invoke_via_subprocess(
     ------
     CommandSpawnError
         If ``program`` cannot be spawned.
+    CommandTimeoutError
+        If ``context.timeout`` expires; the child is terminated and reaped.
 
     Examples
     --------
@@ -266,60 +247,54 @@ def invoke_via_subprocess(
     # The command line itself is logged once, at INFO, by
     # ``subprocess_runner`` via ``log_command_invocation``; only the
     # environment overrides are worth an extra DEBUG record here.
-    log_subprocess_environment(context.env, context.secrets)
+    log_subprocess_environment(context.env)
     normalized_env = c_locale_env(normalize_environment(context.env))
     process = _spawn_process(program, command, context, normalized_env)
     stdout_chunks: list[str] = []
     stderr_chunks: list[str] = []
     threads = [
-        _relay_thread(
+        _start_relay(
             program,
             process.stdout,
             sys.stdout if context.echo_stdout else None,
-            RelayCapture(stdout_chunks, "stdout", context.secrets),
+            RelayCapture(
+                stdout_chunks, "stdout", context.secrets, context.max_capture_chars
+            ),
         ),
-        _relay_thread(
+        _start_relay(
             program,
             process.stderr,
-            sys.stderr,
-            RelayCapture(stderr_chunks, "stderr", context.secrets),
+            sys.stderr if context.echo_stderr else None,
+            RelayCapture(
+                stderr_chunks, "stderr", context.secrets, context.max_capture_chars
+            ),
         ),
     ]
-    for thread in threads:
-        thread.start()
-    exit_code = _drain_stdin_and_wait(process, context, threads)
+    exit_code = _drain_stdin_and_wait(process, context, threads, program=program)
     return exit_code, "".join(stdout_chunks), "".join(stderr_chunks)
 
 
-def normalize_environment(
-    env: cabc.Mapping[str, object] | None,
-) -> dict[str, str] | None:
-    """Return ``env`` with stringified values to satisfy ``subprocess``.
-
-    Parameters
-    ----------
-    env : cabc.Mapping[str, object] | None
-        Environment overrides supplied by the caller. Non-string values
-        (for example ``int`` or ``Path``) are converted with ``str()``.
+def _start_relay(
+    program: str,
+    source: typ.IO[bytes] | None,
+    sink: _TextSink | None,
+    capture: RelayCapture,
+) -> threading.Thread:
+    """Start the daemon thread that relays and captures one stream.
 
     Returns
     -------
-    dict[str, str] | None
-        String-only environment mapping, or :data:`None` to inherit the
-        process environment.
-
-    Examples
-    --------
-    >>> normalize_environment({"PATH": "/usr/bin", "PORT": 8080})
-    {'PATH': '/usr/bin', 'PORT': '8080'}
-    >>> normalize_environment(None) is None
-    True
+    threading.Thread
+        The started relay thread.
     """
-    if env is None:
-        return None
-    # Values may be any object (callers pass ``Path``/``int`` freely);
-    # ``subprocess`` insists on ``str``, so every value is stringified here.
-    return {key: str(value) for key, value in env.items()}
+    thread = threading.Thread(
+        target=relay_decoded,
+        args=(source, sink, capture),
+        name=_format_thread_name(program, capture.stream),
+        daemon=True,
+    )
+    thread.start()
+    return thread
 
 
 def write_to_sink(

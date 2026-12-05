@@ -653,6 +653,7 @@ def resolve_manifest_paths(
     lockfile_manifests: cabc.Sequence[str],
 ) -> tuple[Path, ...]: ...
 
+
 def resolve_lockfile_paths(
     workspace_root: Path,
     lockfile_manifests: cabc.Sequence[str],

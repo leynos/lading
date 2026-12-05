@@ -103,3 +103,9 @@ Feature: lading publish --allow-unpublished-workspace-deps flag
     And the Cargo registry credentials are missing
     When I run "lading publish"
     Then the publish CLI exits with code 0
+
+  Scenario: Enabled live publish refuses a release tag absent from the remote
+    Given a valid lading workspace
+    When I run "lading publish --live --require-tag"
+    Then a PublishPreflightError should be raised
+    And the error message should contain "was not found on remote 'origin'"

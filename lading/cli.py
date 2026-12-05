@@ -333,7 +333,10 @@ def publish(
         ``--allow-unpublished-workspace-deps`` (tri-state, resolved against
         the publish mode when omitted), ``--skip-preflight`` (tri-state,
         labelled with its source here and resolved against
-        ``[preflight] skip`` by the publish command), ``--sccache-stats``,
+        ``[preflight] skip`` by the publish command), ``--require-tag``
+        (tri-state, resolved against ``publish.provenance.require_tag`` by the
+        publish command), which verifies release provenance before a live
+        publish, ``--sccache-stats``,
         ``--sccache-stats-json`` (issue #252; a report path implies the
         measurement, resolved by the publish command),
         ``--summary-json`` (the per-crate outcome report for release

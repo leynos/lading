@@ -15,7 +15,7 @@ from pathlib import Path
 from lading.workspace.confined_discovery import load_bump_workspace
 
 if typ.TYPE_CHECKING:
-    from lading.runtime import CommandRunner
+    from lading.runtime import CaptureControls, CommandRunner
     from lading.workspace import WorkspaceGraph
 
 
@@ -32,9 +32,10 @@ class RecordingRunner:
         *,
         cwd: object | None = None,
         env: object | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record ``command`` and return the configured metadata payload."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
         self.calls.append(tuple(command))
         return 0, json.dumps(self.payload), ""

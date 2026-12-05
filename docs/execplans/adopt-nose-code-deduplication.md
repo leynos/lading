@@ -643,7 +643,10 @@ In `scripts/nose_schema.py`:
 
 ```python
 class GateConfigError(ValueError): ...
+
+
 class GateExecutionError(GateConfigError): ...
+
 
 @dc.dataclass(frozen=True, slots=True)
 class Location:
@@ -652,11 +655,13 @@ class Location:
     end: int
     name: str | None
 
+
 @dc.dataclass(frozen=True, slots=True)
 class Finding:
     witness: str
     value: float
     locations: tuple[Location, ...]
+
 
 def normalize_findings(report: object) -> list[Finding]: ...
 ```
@@ -668,12 +673,16 @@ In `scripts/duplication_allowlist.py`:
 class AllowEntry:
     keys: tuple[str, ...]
     reason: str
+
     def matches(self, finding: Finding) -> bool: ...
+
 
 def key_matches(key: str, location: Location) -> bool: ...
 def validate_key(key: str, *, context: str) -> str: ...
 def load_allowlist(pyproject_path: Path) -> tuple[AllowEntry, ...]: ...
-def append_allow_entry(pyproject_path: Path, *, keys: Sequence[str], reason: str) -> None: ...
+def append_allow_entry(
+    pyproject_path: Path, *, keys: Sequence[str], reason: str
+) -> None: ...
 ```
 
 In `scripts/nose_detector.py`:
@@ -689,7 +698,9 @@ class NoseSettings:
     top: int | None
     exclude: tuple[str, ...]
 
+
 type CommandRunner = cabc.Callable[[cabc.Sequence[str]], str]
+
 
 @dc.dataclass(frozen=True, slots=True)
 class NoseEnvironment:
@@ -697,7 +708,9 @@ class NoseEnvironment:
     binary_override: str | None
     search_directories: tuple[str, ...]
 
+
 type BinaryFinder = cabc.Callable[[NoseEnvironment], str | None]
+
 
 def load_settings(pyproject_path: Path) -> NoseSettings: ...
 def resolve_binary(
@@ -729,9 +742,13 @@ def partition_findings(
     findings: cabc.Sequence[Finding], allowlist: cabc.Sequence[AllowEntry]
 ) -> tuple[list[Finding], list[Finding], list[AllowEntry]]: ...
 
+
 def allow(
-    *, first: str, second: list[str] | None = None,
-    second_keys_json: str | None = None, reason: str
+    *,
+    first: str,
+    second: list[str] | None = None,
+    second_keys_json: str | None = None,
+    reason: str,
 ) -> None: ...
 ```
 

@@ -184,11 +184,38 @@ class RelayCapture:
         ``"stdout"`` or ``"stderr"`` label for the relayed child stream.
     secrets : tuple[str, ...]
         Exact values to replace in the *mirrored* text only.
+    max_chars : int | None
+        Maximum characters appended to ``buffer``, or :data:`None` for no
+        limit. The mirror is never truncated, and the source is still read to
+        its end so a chatty child cannot block on a full pipe.
     """
 
     buffer: list[str]
     stream: StreamName
     secrets: tuple[str, ...] = ()
+    max_chars: int | None = None
+
+
+@dc.dataclass(slots=True)
+class _CaptureBudget:
+    """Append decoded text to a capture buffer while a character budget remains."""
+
+    buffer: list[str]
+    max_chars: int | None = None
+    captured: int = 0
+
+    def add(self, text: str) -> None:
+        """Append as much of ``text`` as still fits, never exceeding the cap."""
+        if self.max_chars is None:
+            self.buffer.append(text)
+            self.captured += len(text)
+            return
+        remaining = self.max_chars - self.captured
+        if remaining <= 0:
+            return
+        kept = text if len(text) <= remaining else text[:remaining]
+        self.buffer.append(kept)
+        self.captured += len(kept)
 
 
 def _shown(redactor: SecretRedactor | None, text: str, *, final: bool = False) -> str:
@@ -224,6 +251,7 @@ def _relay_open(
     """Relay one open stream; see :func:`relay_decoded`."""
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     redactor = SecretRedactor(capture.secrets) if capture.secrets else None
+    budget = _CaptureBudget(capture.buffer, capture.max_chars)
     active_sink = sink
     binary_sink: typ.BinaryIO | None = None
     try:
@@ -231,13 +259,13 @@ def _relay_open(
             while chunk := source.read(_STREAM_CHUNK_SIZE):
                 text = decoder.decode(chunk)
                 if text:
-                    capture.buffer.append(text)
+                    budget.add(text)
                 active_sink, binary_sink = write_to_relay_sink(
                     active_sink, binary_sink, capture.stream, _shown(redactor, text)
                 )
             tail = decoder.decode(b"", final=True)
             if tail:
-                capture.buffer.append(tail)
+                budget.add(tail)
             active_sink, binary_sink = write_to_relay_sink(
                 active_sink,
                 binary_sink,

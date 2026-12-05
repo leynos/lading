@@ -6,7 +6,6 @@ marker must adapt rather than drop such a value and let it reach the output.
 
 import pytest
 
-from lading.runtime.env_redaction import redact_environment
 from lading.utils.redaction import REDACTED, SecretRedactor, marker_for, redact_text
 
 _REAL = "real-token-value"
@@ -96,15 +95,3 @@ def test_secrets_using_every_character_fail_closed() -> None:
 
     with pytest.raises(ValueError, match="every character"):
         marker_for(("redacted", every))
-
-
-def test_masked_environment_values_use_the_adaptive_marker() -> None:
-    """A masked variable cannot show a known secret through its placeholder."""
-    env = {"CARGO_REGISTRIES_MINE_TOKEN": "redacted", "MIRROR": "x redacted y"}
-
-    shown = redact_environment(env, ("redacted",))
-
-    assert "redacted" not in "".join(shown.values()), "the secret must not show"
-    assert shown["CARGO_REGISTRIES_MINE_TOKEN"] == marker_for(("redacted",)), (
-        "the masked value must use the same marker as value redaction"
-    )

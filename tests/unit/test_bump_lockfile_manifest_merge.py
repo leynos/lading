@@ -3,6 +3,7 @@
 import collections.abc as cabc
 import dataclasses as dc
 import tempfile
+import typing as typ
 from pathlib import Path
 
 from hypothesis import given
@@ -10,6 +11,9 @@ from hypothesis import strategies as st
 
 from lading.commands import bump_lockfiles
 from tests.helpers.hypothesis_settings import filesystem_property_settings
+
+if typ.TYPE_CHECKING:
+    from lading.runtime import CaptureControls
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -37,9 +41,10 @@ class _RecordingRunner:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record one command invocation."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del env, echo_stdout
         self.invocations.append(_Invocation(command=tuple(command), cwd=cwd))
         return self.result

@@ -951,6 +951,89 @@ re-running the pre-flight once per lockfile. Only unexpected failures from
 `cargo metadata --locked` — those not attributable to a stale lockfile — raise
 immediately on first occurrence, leaving the aggregation path unaffected.
 
+### Release provenance check (publish side)
+
+A live publish uploads crates that cannot be amended, so the optional
+release-provenance stage (issue #379) proves that the commit being published is
+a released, pushed commit. It runs at the shared `publish.run` boundary, before
+the pre-flight and therefore before any staging or packaging, and only for a
+live publish. A dry run publishes nothing, so an enabled check is reported as
+not applicable and records no metric. The stage is independent of
+`--skip-preflight`: skipping the compilation-heavy pre-flight must not disable
+a publication-correctness guard.
+
+`publish_provenance.resolve_provenance` decides whether the stage runs,
+following the `publish_skip` pattern: an explicit `--require-tag` /
+`--no-require-tag` decision carries `command-line` provenance and beats
+`publish.provenance.require_tag`, which otherwise decides as `configuration`.
+`ProvenanceConfig` is a frozen record parsed from a strictly validated
+`[publish.provenance]` table; the tag pattern must contain exactly one
+`{version}` placeholder, and the remote must be a remote name rather than a URL
+or path.
+
+Before the pre-flight, `verify_release_provenance` runs three checks without
+reading a workspace graph: `release_version`, `local_tag`, and `remote_tag`.
+The first reads the root manifest with `tomlkit`, preferring
+`[workspace.package].version` and falling back to `[package].version`, and
+renders the tag from the configured pattern. The second requires the exact
+local tag ref to exist and its peeled commit to equal `HEAD^{commit}`. The
+third requires the name to be a remote configured in the repository, because
+`git ls-remote` also accepts a filesystem path, and probes it with
+`git ls-remote --exit-code --tags <remote> refs/tags/<tag> refs/tags/<tag>^{}`;
+passing both the ref and its peeled form is what makes Git emit the peeled line
+for an annotated tag, so the remote is compared commit-to-commit rather than
+tag-object-to-tag-object.
+
+The graph is deliberately not read here: `cargo metadata` without `--locked`
+can rewrite a stale `Cargo.lock`, so an early load would let that rewrite
+happen before the lockfile freshness guard inspects it, and pre-flight
+auxiliary builds could edit manifests after the load. `publish.run` therefore
+discovers the graph once, after the pre-flight, ignoring any graph the caller
+loaded earlier, and uses it for both the advisory `crate_versions` check and
+publication planning, so the plan and the staged manifests come from one
+workspace state. That check compares every publishable crate's version with the
+release version and warns about mismatches without failing, because a workspace
+may version crates independently.
+
+After planning and immediately before staging, the verified commit passes to
+`confirm_verified_head`, which records the `head_stable` check and refuses the
+publish when `HEAD` moved. That is the last point at which a moved `HEAD` can
+be caught before source is copied, so an auxiliary build that checks out
+another commit is refused, and one that edits a manifest without moving `HEAD`
+is reflected in the graph the plan was built from.
+
+The guard is a precondition check on `HEAD`, not an enforcement that the staged
+tree equals the tagged commit: staging copies the working tree, and nothing
+holds it still between the check and the copy. Uncommitted changes are what
+`--forbid-dirty` (the live default since #428) is for, and the users' guide
+says so.
+
+Missing, mismatched, and operational outcomes stay distinct. A missing or
+mismatched tag is a `PublishProvenanceError`; a probe that cannot run is a
+`GitOperationalError` translated into the same domain error, and both abort the
+publish with exit status 1. Each started check records one
+`publish.provenance.check` counter with `check` and `outcome` labels, written
+in a `finally` block so a check that raises is still counted.
+
+Two ports keep the policy free of infrastructure.
+`publish_provenance_port.ReleaseVersionSource` supplies the release version the
+workspace declares, so the policy never reads or parses a manifest:
+`publish_provenance_manifest.CargoManifestVersionSource` is the adapter, and
+the policy's `validate_release_version` decides whether the declared text is a
+release identity. `publish_provenance_port.ReleaseProvenanceRepository` names
+the Git evidence in the policy's own vocabulary — tag-name validity, whether an
+exact local tag exists, the head commit, a tag's commit, the configured-remote
+check, and the remote probe — rather than mirroring `git rev-parse` or
+`git for-each-ref`. Its `GitOperationalError` is the port's failure type, and
+`publish_provenance_repository.CargoReleaseProvenanceRepository` implements the
+port over the injected `CommandRunner`, keeping Git's revision syntax and
+`refs/tags/` prefixes inside the adapter. Every invocation captures stdout
+without mirroring it, the remote probe also passes `CaptureControls` to
+suppress stderr mirroring and to carry a whole-invocation deadline that
+terminates and reaps the child; a timed probe runs in its own process group, so
+the signal reaches a descendant that inherited a pipe. Every diagnostic is
+sanitized and bounded before it can reach a log or an exception.
+
 ### Publish Preflight Sequence
 
 The preflight sequence diagram illustrates the pre-flight checks that run
@@ -1523,6 +1606,7 @@ from cuprum import (
     scoped,
 )
 
+
 def _invoke(
     program: Program,
     args: tuple[str, ...],
@@ -1674,12 +1758,15 @@ rather than smoothed over. The API facts here were measured against the pinned
 
 #### 7.6.1. Result and failure boundary (R1)
 
-`CommandRunner(command, *, cwd=None, env=None, echo_stdout=True)` keeps its
-signature and returns `tuple[int, str, str]`. The adapter always requests
-capture, so both streams are decoded text; a non-zero exit is data and never an
-exception. `SafeCmd.run_sync()` returns a `CommandResult` whose `stdout` and
-`stderr` are `None` only when capture is off, which the adapter never selects.
-Callers never see a cuprum type.
+`CommandRunner(command, *, cwd=None, env=None, controls=None)` keeps its
+signature and returns `tuple[int, str, str]`. ADR-015 was recorded against the
+earlier bare `echo_stdout` keyword; `CaptureControls` now carries that setting
+together with `echo_stderr`, a deadline and a capture cap, which any adapter of
+the port has to honour as well. The adapter always requests capture, so both
+streams are decoded text; a non-zero exit is data and never an exception.
+`SafeCmd.run_sync()` returns a `CommandResult` whose `stdout` and `stderr` are
+`None` only when capture is off, which the adapter never selects. Callers never
+see a cuprum type.
 
 Every failure is classified before it reaches a caller. The mapping is fixed:
 

@@ -14,6 +14,7 @@ sccache counters, and an optional query that fails part-way through:
 import collections.abc as cabc
 import dataclasses as dc
 import json
+import typing as typ
 from pathlib import Path
 
 from hypothesis import given, settings
@@ -21,6 +22,9 @@ from hypothesis import strategies as st
 
 from lading.commands import publish_sccache
 from lading.commands.publish_sccache_stats import SccacheCounters, SccacheSnapshot
+
+if typ.TYPE_CHECKING:
+    from lading.runtime import CaptureControls
 
 _WRAPPER = Path("/opt/ci-tools/sccache")
 _JSON_QUERY = (str(_WRAPPER), "--show-stats", "--stats-format=json")
@@ -117,9 +121,10 @@ class _SequenceRunner:
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Serve the next cumulative snapshot or fail on the scripted ordinal."""
+        echo_stdout = True if controls is None else controls.echo_stdout
         del cwd, env, echo_stdout
         call = tuple(command)
         self.calls.append(call)

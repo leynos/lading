@@ -105,13 +105,11 @@ def default(
     # Required parameters
     bin_name: Annotated[str, Parameter(required=True)],
     version: Annotated[str, Parameter(required=True)],
-
     # Optional scalars
     package_name: Optional[str] = None,
     target: Optional[str] = None,
     outdir: Optional[Path] = None,
     dry_run: bool = False,
-
     # Lists (whitespace/newline separated by default)
     formats: list[str] | None = None,
     man_paths: Annotated[
@@ -153,10 +151,10 @@ def default(
             context=ExecutionContext(cwd=tofu_root),
         )
 
+
 def main():
     """CLI Entrypoint"""
     app()
-
 ```
 
 Guidance:
@@ -424,11 +422,13 @@ LOGGER = logging.getLogger(__name__)
 CATALOGUE = ProgramCatalogue.from_programs("cargo", name="script")
 CARGO = Program("cargo")
 
+
 def log_exec(event: ExecEvent) -> None:
     if event.phase == "exit":
         LOGGER.info("Completed with exit code %s", event.exit_code)
     else:
         LOGGER.debug("%s: %s", event.phase, event.argv)
+
 
 with scoped(catalogue=CATALOGUE):
     with sh.observe(log_exec):
@@ -452,12 +452,14 @@ from cuprum import ExecutionContext, Program, ProgramCatalogue, scoped, sh
 CATALOGUE = ProgramCatalogue.from_programs("cargo", name="script")
 CARGO = Program("cargo")
 
+
 async def run_checks():
     with scoped(catalogue=CATALOGUE):
         cargo = sh.make(CARGO, catalogue=CATALOGUE)
         # Async execution with run()
         result = await cargo("check", "--all-targets").run()
         return result.exit_code == 0
+
 
 asyncio.run(run_checks())
 ```
@@ -543,6 +545,7 @@ GIT = Program("git")
 
 app = App(config=cyclopts.config.Env("INPUT_", command=False))
 
+
 @app.default
 def main(
     *,
@@ -569,6 +572,7 @@ def main(
         "formats": formats or [],
         "dist": str(dist),
     })
+
 
 if __name__ == "__main__":
     app()

@@ -2,6 +2,7 @@
 
 import collections.abc as cabc
 import dataclasses as dc
+import typing as typ
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,9 @@ from .conftest import (
     make_workspace,
 )
 from .preflight_test_utils import _extract_cargo_test_call, _setup_preflight_test
+
+if typ.TYPE_CHECKING:
+    from lading.runtime import CaptureControls
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -75,7 +79,7 @@ def test_run_executes_preflight_checks_in_workspace(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the invocation and return a successful result."""
         del env
@@ -278,7 +282,7 @@ def test_run_raises_when_preflight_cargo_fails(
         *,
         cwd: Path | None = None,
         env: cabc.Mapping[str, str] | None = None,
-        echo_stdout: bool = True,
+        controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Fail the configured subcommand; succeed for all others."""
         del cwd, env
