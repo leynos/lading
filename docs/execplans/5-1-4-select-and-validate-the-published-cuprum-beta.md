@@ -352,9 +352,10 @@ in `Decision log`, and escalate.
     `cuprum/_rust_backend_native.abi3.so` and the pure-Python one carries no
     `.so` at all, so the differing first field is a property of which wheel was
     installed rather than of the machine.
-  - [x] (2026-09-25) Stage D step 2:
-        `docs/adrs/adr-0006-align-cuprum-selection-across-dependency-paths.md`
-    written, recording D1, D2, D4, D8, and D9, and linked from `docs/contents.md`
+  - [x] (2026-09-25) Stage D step 2: ADR-006 written, at the time as
+    `docs/adr/006-align-cuprum-selection-across-dependency-paths.md` and now
+    at `docs/adrs/adr-0006-align-cuprum-selection-across-dependency-paths.md`,
+    recording D1, D2, D4, D8, and D9, and linked from `docs/contents.md`
     (both the Decision records entry and its link definition). Every factual
     claim in it was verified by inspection -- the pins, the two lockfiles, the
     cyclopts divergence (3.24.0 repository vs 5.0.0 standalone), and the
