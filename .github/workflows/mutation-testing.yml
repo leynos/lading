@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC workflow-source resolution
-    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@0606ca899ce2995a0c4bc78e660e80832e6e8855
+    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@c490ea8e2f9ff04a0b9f6c13b4e7c09e083c74ca
     with:
       # Flat layout: the mutable source lives in lading/, not src/.
       paths: "lading/"
