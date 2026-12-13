@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (awaiting user approval)
+Status: IN PROGRESS (implementation complete; PR #453 under review)
 
 Branch: `issue-450-adopt-cuprum-v0-2-0-beta3`
 
@@ -181,7 +181,7 @@ implements phases 5.2 to 5.4, which the earlier plans explicitly deferred.
   `docs/cuprum-v0-2-0-migration-guide.md` from b3 with the vendoring tool.
 - [x] (2026-12-13T00:00Z) Baseline benchmark of the current subprocess runner
   recorded (see `Artefacts and notes`).
-- [ ] DRAFT: this plan.
+- [x] DRAFT: this plan.
 - [x] (2026-12-13) Stage M1: pin b3 on all six sites and regenerate
   lockfiles; selection contract green.
 - [x] (2026-12-13) Stage M2 and part of M3: the production adapter now runs
@@ -389,7 +389,21 @@ seq 500000 peak_python_alloc=6.9MB capture_len=3388895
 
 ## Outcomes & retrospective
 
-To be completed.
+Implementation is complete and the full gate set passes: `make check-fmt`,
+`make lint` (all stages), `make test` (2982 passed), `make typecheck`,
+`make markdownlint`, and `make nixie`. The postmortem records the outcomes in
+full; the recurring lessons for this repository are:
+
+- The hard parts of the migration were the edge policies -- the echo facade,
+  the binding refusal, and the head-capture bound -- not the happy path. The
+  5.1.5 policy document predicted this, and it held.
+- Two CodeRabbit passes found real regressions the local gates could not: a
+  synchronous sink blocking teardown past the deadline, and full capture
+  ignoring the memory bound. Both are now fixed and regression-tested. This is
+  the case for reviewing a migration as a behavioural change, not only a
+  dependency bump.
+- Cuprum's public surface was sufficient except for a head-bounded capture,
+  which the facade expresses locally until cuprum#825 lands.
 
 ## Revision note
 
