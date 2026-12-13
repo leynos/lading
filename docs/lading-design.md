@@ -1395,10 +1395,10 @@ through cuprum, the previous wait/deadline/relay machinery is removed, and
 `plumbum` is no longer a dependency. Where the plan below and the
 implementation differ, §7.6 and the
 [adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md) are
-authoritative. Two deviations are recorded there: the `max_capture_chars`
-memory bound is applied after the run rather than during the drain (cuprum has
-no head-bounded capture policy), and the direct-`subprocess` test fixtures are
-intentionally retained as independent operating-system crosses rather than
+authoritative. Two points are recorded there: `max_capture_chars` is enforced
+during the drain through the echo facade rather than by a native cuprum policy
+(cuprum has no head-bounded capture), and the direct-`subprocess` test fixtures
+are intentionally retained as independent operating-system crosses rather than
 migrated.
 
 ### 7.1. Rationale for Cuprum Adoption

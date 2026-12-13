@@ -107,18 +107,21 @@ and a blocking wait. The "cuprum" column is the adopted
 `lading.runtime.subprocess_runner`. Both run with echo off (`CaptureControls`
 with both streams silenced) and full capture. Times are the median of 7
 repetitions; peak memory is `tracemalloc` over one isolated run. The harness is
-reproducible from the transcript in section 9.
+tracked at `benchmarks/compare_runners.py`; run it with
+`uv run --locked python benchmarks/compare_runners.py`. Its output below is
+from that script, so the numbers move only with the code, not with a lost
+scratch file.
 
 ### Results
 
 ```plaintext
 case                    baseline ms    cuprum ms   ratio
-tiny /bin/true                 0.84         3.40    4.03
-seq 200000                     9.99         8.25    0.83
-1MiB single line              29.97        38.34    1.28
-seq 500000                    11.29        17.93    1.59
+tiny /bin/true                 0.68         2.74    4.01
+seq 200000                     8.93        10.68    1.20
+1MiB single line              29.31        47.94    1.64
+seq 500000                    14.43        28.74    1.99
 peak seq 500000 baseline MB: 6.9
-peak seq 500000 cuprum   MB: 10.9
+peak seq 500000 cuprum   MB: 11.0
 ```
 
 Teardown and concurrency:
@@ -142,12 +145,12 @@ teardown after 1.0s deadline: median 1.020s (overhead +0.020s)
   under cuprum; `seq 500000` and the 1 MiB single-line case are 1.3-1.6x
   slower. The 1 MiB case is the echo-off path with a single huge line, so the
   cost is in cuprum's drain, not in lading's facade.
-- **Peak memory is higher for a large capture** (10.9 MB versus 6.9 MB for
-  `seq 500000`). This is the full-capture path; the previous runner also kept
-  the whole stream for an unbounded capture, so the difference is overhead in
-  cuprum's accumulation, not a change in what is retained. The
-  `max_capture_chars` regression in section 6 is the place where memory
-  retention genuinely grew.
+- **Peak memory is higher for an uncapped large capture** (11.0 MB versus
+  6.9 MB for `seq 500000`). This is the full-capture path; the previous runner
+  also kept the whole stream for an unbounded capture, so the difference is
+  overhead in cuprum's accumulation, not a change in what is retained. A capped
+  call bounds memory during the drain through the facade (measured in section
+  5: 1.7 MB peak for a 2 MB child capped at 4 KiB).
 - **Teardown latency is good.** Cancelling a timed-out child returns within a
   few tens of milliseconds of the deadline, which is the behaviour the deadline
   contract asks for.
@@ -161,8 +164,8 @@ teardown after 1.0s deadline: median 1.020s (overhead +0.020s)
   and network. `cargo metadata` on a large workspace and `git ls-files -s -z`
   over a large index were not benchmarked against a real tree either; the
   process-startup and stream numbers above bracket them.
-- Memory under `max_capture_chars` with a deliberately chatty child, which is
-  exactly the case section 6 flags as a regression.
+- A long-running capped child at production scale; the cap's during-drain
+  bound is verified at 2 MB, not at hundreds of megabytes.
 - Any non-Linux platform.
 
 ## 5. API flexibility
@@ -196,15 +199,20 @@ teardown after 1.0s deadline: median 1.020s (overhead +0.020s)
   not present this as a hazard an adapter must guard; it was found by reading
   the binding code and confirmed by probing. See section 7.
 
-### Sites that could not migrate cleanly
+### Where a policy had no native expression
 
-There is one: `max_capture_chars` with a memory bound. Cuprum can bound capture
-memory as a tail (`BoundedCapture`), spill to a file (`FileBackedCapture`), or
-capture fully, but it cannot retain a bounded *head* in memory. Lading's
-provenance probe needs the head and treats a full capture as a fail-closed
-truncation signal, so it keeps full capture and slices the head afterwards. The
-observable contract is preserved; the memory bound is not. This is the clearest
-case in the adoption where a required policy had no native expression.
+`max_capture_chars` with a memory bound is the one place cuprum had no direct
+policy. Cuprum can bound capture memory as a tail (`BoundedCapture`), spill to
+a file (`FileBackedCapture`), or capture fully, but it cannot retain a bounded
+*head* in memory. Lading's provenance probe needs the head and treats a full
+capture as a fail-closed truncation signal. The adapter expresses the bound
+through its own echo facade: cuprum capture is turned off for a capped call,
+and the facade accumulates the head up to the cap as cuprum echoes each chunk,
+so the drain retains at most the cap. This preserves both the observable
+contract and the memory bound, at the cost of a small lading-side accumulator
+and a capped path that echoes synchronously (the delivery queue may drop a
+payload the facade must capture). A native `HeadBoundedCapture` would replace
+it; see the upstream finding in section 7.1.
 
 ## 6. API ergonomics
 
@@ -265,9 +273,11 @@ reproduction, impact, and a proposed direction.
 ### 7.1 A bounded *head* capture policy (feature)
 
 - **Evidence.** Lading's `max_capture_chars` keeps the first N characters and
-  uses "capture reached N" as a fail-closed truncation signal. Under cuprum
-  this retains the whole stream (section 4, peak memory). This is a real
-  regression against the previous runner for a chatty child.
+  uses "capture reached N" as a fail-closed truncation signal. cuprum's only
+  in-memory bounds are tail (`BoundedCapture`) or spill (`FileBackedCapture`),
+  so the head bound is expressed through lading's facade instead. That works
+  but is lading-side machinery a native policy would replace, and it forces a
+  synchronous echo path for capped calls.
 - **Surface.** `cuprum.capture_policy`; `RunOutputOptions.capture_stdout` /
   `capture_stderr`.
 - **Reproduction.** Run a child that writes 200 MiB with
@@ -335,6 +345,25 @@ reproduction, impact, and a proposed direction.
   documented contract? If the latter, say so explicitly in the users' guide so
   a migrator from a threaded relay knows to pass a timeout.
 
+### 7.6 The timeout overrun bound omits two unbounded waits (documentation)
+
+- **Evidence.** The users' guide's timeout section says a run can exceed its
+  deadline "by the cleanup allowances and nothing else". The same guide
+  documents two waits outside that list: a stalled capture-spill write can stop
+  a run from settling (around lines 2506-2511 of the vendored copy), and a
+  blocked awaitable observe hook can hold a run after the child exits because
+  the timeout bounds only the child (around lines 4142-4150). A caller relying
+  on the sentence will expect a hard bound that does not exist.
+- **Surface.** Users' guide, the timeout section.
+- **Impact.** Low to medium: lading registers no observe hook and uses no
+  spill, so neither wait applies to it today, but the overstated bound is the
+  kind of claim a caller builds a timeout budget on.
+- **Direction.** Correct the sentence at the source in cuprum, or qualify it to
+  name the waits it excludes. lading records the two waits here rather than
+  editing the vendored copy, which must stay a verbatim import.
+- **Status.** Recorded in this postmortem. The vendored guide is generated and
+  is not hand-edited; the correction belongs upstream.
+
 ## 8. Engineering outcomes
 
 - **Code removed.** `lading/runtime/subprocess_wait.py` (427 lines) and
@@ -347,10 +376,10 @@ reproduction, impact, and a proposed direction.
 - **Duplicate mechanisms removed.** The threaded relay, the `waitid`/`killpg`
   deadline path, and the per-stream capture budget are all replaced by one
   cuprum call. lading now has one process mechanism, not two.
-- **Retained technical debt.** The `max_capture_chars` memory bound (7.1) and
-  the `CommandDrainError` untimed-drain case (7.5). Both are recorded rather
-  than hidden. Neither affects the realistic production workloads, which all
-  either capture a modest stream or set a deadline.
+- **Retained technical debt.** The lading-side head-capture accumulator (7.1)
+  and the `CommandDrainError` untimed-drain case (7.5). Both are recorded
+  rather than hidden. Neither affects the realistic production workloads, which
+  all either capture a modest stream or set a deadline.
 - **Migration effort.** The adapter itself was a day's work; the bulk of the
   effort was the surrounding invariants -- the echo facade, the binding
   refusal, the head-cap decision, and the test retargeting. This is what the
@@ -359,24 +388,24 @@ reproduction, impact, and a proposed direction.
 
 ## 9. Reproduction transcript
 
-The A/B harness runs the pre-migration runner (a faithful copy of the old
-`Popen` + relay-thread + blocking-wait path) against the adopted
-`lading.runtime.subprocess_runner` on the same workloads:
+The tracked harness `benchmarks/compare_runners.py` runs the pre-migration
+runner (a faithful copy of the old `Popen` + relay-thread + blocking-wait path)
+against the adopted `lading.runtime.subprocess_runner` on the same workloads:
 
 ```plaintext
-$ uv run --locked python both_bench.py
+$ uv run --locked python benchmarks/compare_runners.py
 case                    baseline ms    cuprum ms   ratio
-tiny /bin/true                 0.84         3.40    4.03
-seq 200000                     9.99         8.25    0.83
-1MiB single line              29.97        38.34    1.28
-seq 500000                    11.29        17.93    1.59
+tiny /bin/true                 0.68         2.74    4.01
+seq 200000                     8.93        10.68    1.20
+1MiB single line              29.31        47.94    1.64
+seq 500000                    14.43        28.74    1.99
 peak seq 500000 baseline MB: 6.9
-peak seq 500000 cuprum   MB: 10.9
+peak seq 500000 cuprum   MB: 11.0
 ```
 
-The same A/B with `REPS=5` on the earlier baseline-only harness gave medians
-within 10% of these figures, which bounds the run-to-run variability for a
-single-host comparison.
+Run-to-run variability for a single-host comparison is in the low tens of
+percent on the sub-millisecond workloads and smaller on the larger ones; the
+ratios, not the absolute milliseconds, are the durable result.
 
 ## 10. Findings that are working as intended
 

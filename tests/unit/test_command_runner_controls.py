@@ -394,3 +394,23 @@ def test_capture_cap_bounds_retention_during_the_drain() -> None:
         "the retained head must be exactly the cap, which the probe reads as "
         "truncation and fails closed on"
     )
+
+
+def test_capped_capture_retains_both_streams_exactly() -> None:
+    """A capped capture retains an exact head on both streams, off the lossy queue.
+
+    Capped capture runs through the facade on cuprum's echo channel and, unlike
+    the uncapped path, does not use the bounded delivery queue, because that
+    queue may drop a payload the facade must retain. Both streams still capture
+    their exact bounded head.
+    """
+    script = "import sys; sys.stdout.write('O' * 50000); sys.stderr.write('diag-line')"
+
+    exit_code, stdout, stderr = subprocess_runner(
+        (sys.executable, "-c", script),
+        controls=CaptureControls(max_capture_chars=4096),
+    )
+
+    assert exit_code == 0, "the child must complete"
+    assert stdout == "O" * 4096, "the capped stdout head must be retained exactly"
+    assert stderr == "diag-line", "the short stderr must be retained in full"

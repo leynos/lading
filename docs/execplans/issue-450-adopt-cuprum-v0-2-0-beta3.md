@@ -253,6 +253,17 @@ implements phases 5.2 to 5.4, which the earlier plans explicitly deferred.
   `BoundedDelivery`, because synchronous sink delivery let a stalled console
   block the loop and hold a timed run open. A regression test now drives a
   blocking sink through a timed call.
+- D7 (2026-12-13, after the PR review): The bounded-delivery queue applies
+  only when cuprum owns capture. On the capped path the facade owns capture,
+  and the queue may drop a payload under saturation, so a capped call echoes
+  synchronously: exact capture wins over off-loop presentation for that path
+  alone. The facade also retains nothing when cuprum owns capture, so no
+  duplicate copy is kept.
+- D8 (2026-12-13): The performance harness is tracked at
+  `benchmarks/compare_runners.py` so the postmortem's figures are reproducible
+  from the tree. The vendored guide's timeout-bound claim is recorded as
+  postmortem finding 7.6 rather than hand-edited, because the guide is
+  generated.
 
 ## Conformance basis
 

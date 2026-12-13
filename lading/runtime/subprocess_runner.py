@@ -189,37 +189,46 @@ def _output_options(context: CommandContext) -> RunOutputOptions:
     ``BEST_EFFORT`` is a second-line guard: the facade absorbs
     ``BrokenPipeError`` itself, so this should stay unfired.
 
-    Echo is delivered to the facade off the run's event loop through a bounded
-    queue, so a console reader that stops draining cannot block the loop and
-    hold cancellation or teardown open past the deadline.
-
     Capture depends on the caller's bound. An unbounded capture is left to
-    cuprum, which keeps the complete stream. A bounded capture is turned off
-    here so the facade can accumulate the head up to the cap as the text
-    arrives (see :func:`_captures_in_cuprum`): cuprum would otherwise retain the
-    whole stream in memory before a head-slice could be taken, so the cap would
-    not bound a chatty child's memory use during the drain.
+    cuprum, which keeps the complete stream, and echo is delivered to the
+    facade off the run's event loop through a bounded queue so a console reader
+    that stops draining cannot block the loop and hold cancellation or teardown
+    open past the deadline. A bounded capture is different: cuprum would keep
+    the whole stream in memory before a head-slice could be taken, so capture is
+    turned off and the facade accumulates the head as the text arrives. That
+    path must not use the delivery queue, because the queue may drop a payload
+    under saturation and the facade would then miss bytes it must capture:
+    capped calls therefore echo synchronously, and the bounded presentation risk
+    is accepted for them alone.
 
     Returns
     -------
     RunOutputOptions
         Capture per :func:`_captures_in_cuprum`, echo per stream, unbounded
-        mirroring, bounded delivery, and broken-pipe tolerance.
+        mirroring, delivery on the uncapped path only, and broken-pipe
+        tolerance.
     """
+    cuprum_captures = _captures_in_cuprum(context)
     # A capped call hands capture to the facade, and the facade is fed by
     # cuprum's echo channel, so echo must be on for both streams even when the
     # caller asked to silence one. The facade itself mirrors only when the
     # caller wanted echo, so a silenced stream is captured but not shown.
-    echo_to_facade = not _captures_in_cuprum(context)
+    echo_to_facade = not cuprum_captures
     return RunOutputOptions(
-        capture=_captures_in_cuprum(context),
+        capture=cuprum_captures,
         echo_stdout=context.echo_stdout or echo_to_facade,
         echo_stderr=context.echo_stderr or echo_to_facade,
         max_echo_line_bytes=None,
         broken_pipe_policy=BrokenPipePolicy.BEST_EFFORT,
-        delivery=BoundedDelivery(
-            max_queued_bytes=_DELIVERY_QUEUE_BYTES,
-            drain_grace_s=_DELIVERY_DRAIN_GRACE_SECONDS,
+        # Delivery only on the cuprum-capture path. On the facade-capture path
+        # it would let the queue drop a payload the facade must retain.
+        delivery=(
+            BoundedDelivery(
+                max_queued_bytes=_DELIVERY_QUEUE_BYTES,
+                drain_grace_s=_DELIVERY_DRAIN_GRACE_SECONDS,
+            )
+            if cuprum_captures
+            else None
         ),
     )
 
@@ -268,7 +277,10 @@ def _relay_for(context: CommandContext) -> _Relay:
         A facade per stream, each mirroring only when the caller asked and each
         capped at the caller's ``max_capture_chars``.
     """
-    cap = context.max_capture_chars
+    # When cuprum owns capture the facade's accumulated copy is never read, so
+    # cap it at zero to avoid retaining an output-sized duplicate; only when the
+    # facade owns capture does it retain the caller's bounded head.
+    cap = context.max_capture_chars if not _captures_in_cuprum(context) else 0
     return _Relay(
         EchoFacade(
             sys.stdout if context.echo_stdout else None,
