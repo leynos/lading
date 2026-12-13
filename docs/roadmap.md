@@ -450,7 +450,7 @@ contract across metadata, publishing, lockfiles, and compiler-cache queries. It
 reuses the existing runner protocol and relay policy. See the assessment §§3-4
 and §7.
 
-- [ ] 5.2.1. Replace the concrete production subprocess backend with cuprum.
+- [x] 5.2.1. Replace the concrete production subprocess backend with cuprum.
   - Requires 5.1.4 and 5.1.5.
   - Replace `lading/runtime/subprocess_runner.py` spawning behind
     `CommandRunner`; use the explicit catalogue plus scoped allowlist and
@@ -461,7 +461,7 @@ and §7.
     `CommandSpawnError`, and missing Cargo still becomes
     `CargoExecutableNotFoundError`; `UnknownProgramError` remains a catalogue
     error, not executable discovery.
-- [ ] 5.2.2. Preserve incremental relay and capture through the adapter.
+- [x] 5.2.2. Preserve incremental relay and capture through the adapter.
   - Requires 5.2.1.
   - Capture both streams, keep metadata stdout silent and stderr live, and
     select `max_echo_line_bytes=None` for current unbounded relay parity.
@@ -475,7 +475,7 @@ and §7.
     draining.
   - Success: output arrives before exit, including partial lines; capture
     survives rejected sinks and lines over 64 KiB without truncation.
-- [ ] 5.2.3. Route every production caller through the cuprum adapter.
+- [x] 5.2.3. Route every production caller through the cuprum adapter.
   - Requires 5.2.2.
   - Update runner selection and defaults in the CLI, workspace metadata,
     publish/preflight, lockfile discovery/regeneration, and sccache statistics.
@@ -484,7 +484,7 @@ and §7.
     domain error translation; make additional cuprum telemetry opt-in.
   - Success: these workflows pass through the installed beta while their
     existing externally observable contracts remain covered.
-- [ ] 5.2.4. Migrate real cmd-mox passthrough to the same adapter.
+- [x] 5.2.4. Migrate real cmd-mox passthrough to the same adapter.
   - Requires 5.2.2.
   - Preserve `lading/testing/cmd_mox_runner.py` IPC, cargo namespacing,
     real-command overrides, PATH filtering, PWD, stdin, and result reporting.
@@ -498,12 +498,18 @@ without losing independent process-lifecycle checks. Keep interpreter, make,
 and fixture executables in test-only catalogues. See the assessment §2, §4, and
 §7.
 
-- [ ] 5.3.1. Migrate both plumbum end-to-end helpers.
+- [x] 5.3.1. Migrate both plumbum end-to-end helpers.
   - Requires 5.1.4.
   - Update `tests/e2e/helpers/git_helpers.py` and
     `tests/e2e/helpers/e2e_steps_helpers.py`; preserve `GitCommandError`.
 - [ ] 5.3.2. Migrate capture-oriented direct-subprocess test invocations.
   - Requires 5.2.1.
+  - Status: intentionally retained (issue #450 decision D6). These call
+    sites spawn `git`, `make`, `gh`, `bash`, or the interpreter as *fixture
+    setup* to exercise lading's behaviour; routing them through cuprum would
+    make cuprum and the fixture validate each other's assumptions, which the
+    issue forbids. They stay on `subprocess` as independent operating-system
+    crosses. The real debt -- the `plumbum` dependency -- is removed.
   - Cover `tests/bdd/steps/test_common_steps.py`,
     `tests/e2e/test_upload_release_wheels_cli.py`,
     `tests/integration/test_cargo_shim_cli.py`,
@@ -515,6 +521,11 @@ and fixture executables in test-only catalogues. See the assessment §2, §4, an
     subprocess result or exception types remain in these helpers.
 - [ ] 5.3.3. Migrate the SIGTERM staging-cleanup process fixture.
   - Requires 5.1.4.
+  - Status: intentionally retained (issue #450 decision D6). The fixture
+    starts a real child, sends it `SIGTERM`, and asserts on its exit status;
+    that is an independent operating-system check of lading's signal
+    handling, not a command the production runner executes. Keeping it on
+    `Popen` preserves the independent cross the issue asks for.
   - Update `tests/e2e/test_staging_cleanup_on_termination.py` using async
     cuprum execution, public start/readiness observation, and POSIX signalling.
   - Success: readiness precedes SIGTERM; cleanup during and after copy,
@@ -527,14 +538,14 @@ This step establishes whether the integrated beta satisfies phase 5 across real
 workflows and whether documentation describes the implemented boundary. See the
 assessment §7; individual task tests remain part of implementation.
 
-- [ ] 5.4.1. Validate the integrated command-boundary behaviour matrix.
+- [x] 5.4.1. Validate the integrated command-boundary behaviour matrix.
   - Requires 5.2.3, 5.2.4, 5.3.1, 5.3.2, and 5.3.3.
   - Exercise real and stub execution across relay/capture combinations,
     environment omission, stdin closure, missing/forbidden programmes, bad cwd,
     timeout partial output, cancellation, and signal termination.
   - Success: supported Python/platform and applicable wheel/backend paths pass
     the acceptance gates; record any unvalidated platform explicitly.
-- [ ] 5.4.2. Remove obsolete execution code and the plumbum dependency.
+- [x] 5.4.2. Remove obsolete execution code and the plumbum dependency.
   - Requires 5.4.1.
   - Remove plumbum from development dependencies and regenerate the lockfile;
     retire old runner imports and obsolete relay/thread utilities after moving
@@ -542,7 +553,7 @@ assessment §7; individual task tests remain part of implementation.
   - Success: tracked Python and extensionless scripts contain no lading-owned
     subprocess/plumbum execution or associated result/exception imports;
     `make test`, `make lint`, `make check-fmt`, and `make typecheck` pass.
-- [ ] 5.4.3. Publish the implemented migration guidance.
+- [x] 5.4.3. Publish the implemented migration guidance.
   - Requires 5.4.2.
   - Update design §7, developer conventions, scripting examples, and any
     user-visible compatibility changes in the users' guide. Scripting standards

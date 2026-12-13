@@ -1387,6 +1387,20 @@ utilities to the highest-level user-facing commands.
 
 ## 7. Command Execution Migration (Phase 5)
 
+**Implementation status (issue #450).** Phase 5 is implemented on cuprum
+`0.2.0b3`. §7.1 through §7.5 are the rationale and the migration plan as they
+were written before the adoption; §7.6 is the policy that was implemented. The
+one production spawn site, `lading/runtime/subprocess_runner.py`, now runs
+through cuprum, the previous wait/deadline/relay machinery is removed, and
+`plumbum` is no longer a dependency. Where the plan below and the
+implementation differ, §7.6 and the
+[adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md) are
+authoritative. Two deviations are recorded there: the `max_capture_chars`
+memory bound is applied after the run rather than during the drain (cuprum has
+no head-bounded capture policy), and the direct-`subprocess` test fixtures are
+intentionally retained as independent operating-system crosses rather than
+migrated.
+
 ### 7.1. Rationale for Cuprum Adoption
 
 Production command execution is standard-library `subprocess`, centralized in

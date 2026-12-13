@@ -191,10 +191,16 @@ implements phases 5.2 to 5.4, which the earlier plans explicitly deferred.
   deadline machinery, `SubprocessContext`, and the unused relay/`RelayCapture`
   path are retired. Full suite green at 2977 passed; `make lint` (all stages),
   `make typecheck`, `make check-fmt`, `make markdownlint` and `make nixie` pass.
-- [ ] Stage M4: migrate test-side process spawns off `subprocess`/`plumbum`.
-- [ ] Stage M5: remove `plumbum`; finish dependency and code cleanup.
-- [ ] Stage M6: post-adoption benchmark and postmortem.
-- [ ] Stage M7: documentation refresh and roadmap completion.
+- [x] (2026-12-13) Stage M4/M5: both `plumbum` helpers migrated to a
+  test-only cuprum catalogue (`tests/helpers/test_commands.py`); `plumbum`
+  removed from the dependencies and lockfile. The remaining direct-`subprocess`
+  test fixtures are intentionally retained (D6).
+- [x] (2026-12-13) Stage M6: before-and-after benchmark recorded; postmortem
+  written at `docs/postmortems/cuprum-v0-2-0-beta3-adoption.md`, with three
+  upstream findings filed (cuprum#825, #826, #827).
+- [x] (2026-12-13) Stage M7: design §7.1-§7.6 preface, developers' guide,
+  scripting standards, contents index, roadmap 5.2-5.4, and the postmortem are
+  updated.
 
 ## Surprises & discoveries
 
@@ -235,6 +241,13 @@ implements phases 5.2 to 5.4, which the earlier plans explicitly deferred.
   memory bound the old backend provided is not reproduced, because cuprum's
   `BoundedCapture` is a tail policy; this is recorded in design §7.6.4 and goes
   to the postmortem as an upstream feature request.
+- D6 (2026-12-13): The remaining `subprocess` calls under `tests/` are
+  fixture setup that spawns `git`, `make`, `gh`, `bash`, or the interpreter to
+  exercise *lading's* behaviour, not lading's runner. They are intentionally
+  retained, not migrated: routing them through cuprum would make cuprum and the
+  fixture validate each other, which the issue explicitly forbids. The two
+  `plumbum` helpers were the real debt (a dependency to remove) and are gone;
+  the rest stay on `subprocess` as independent operating-system crosses.
 - D5 (2026-12-13, after CodeRabbit review): Echo delivery moved to
   `BoundedDelivery`, because synchronous sink delivery let a stalled console
   block the loop and hold a timed run open. A regression test now drives a

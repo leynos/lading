@@ -1670,11 +1670,11 @@ separators and `.`/`..` segments collapse, and the result is always absolute.
 `strict=False` means a non-existent target is permitted rather than raising.
 
 The implementation is pure `pathlib`
-(`Path(value).expanduser().resolve(strict=False)`); it no longer round-trips
-through `plumbum`'s `local.path`. `plumbum` is therefore a dev-only dependency,
-used solely by the end-to-end test helpers. Callers across the codebase rely on
-this helper for consistent path handling, including `lading.cli`,
-`lading.config`, `lading.workspace.metadata.load_cargo_metadata`,
+(`Path(value).expanduser().resolve(strict=False)`); it does not round-trip
+through any third-party path library. `plumbum` was removed as a dependency in
+issue #450, when the last end-to-end helpers migrated to cuprum. Callers across
+the codebase rely on this helper for consistent path handling, including
+`lading.cli`, `lading.config`, `lading.workspace.metadata.load_cargo_metadata`,
 `lading.commands.bump`, and `lading.commands.publish`.
 
 ### Lockfile helpers (`lading/commands/lockfile.py`)
@@ -2130,7 +2130,8 @@ area so existing handling remains precise:
 | `ConfigurationError`        | `lading.exceptions`                | Base for configuration loading and validation failures; `lading.config` re-exports it.          |
 | `WorkspaceModelError`       | `lading.workspace.models`          | Base for workspace graph/model validation failures.                                             |
 | `CargoMetadataError`        | `lading.workspace.metadata`        | Base for cargo metadata execution and parsing failures.                                         |
-| `CommandSpawnError`         | `lading.runtime.subprocess_runner` | Raised when the subprocess runner cannot spawn an external command.                             |
+| `CommandSpawnError`         | `lading.runtime.command_errors`    | Raised when the command runner cannot spawn an external command.                                |
+| `CommandPreparationError`   | `lading.runtime.command_errors`    | Raised when a catalogue, scope, resolver, or binding rejects a command before it spawns.        |
 | `LockfileDiscoveryError`    | `lading.commands.lockfile`         | Raised when git cannot list tracked lockfiles.                                                  |
 | `LockfileRegenerationError` | `lading.commands.bump_lockfiles`   | Raised when configured bump lockfile manifests are invalid or `cargo update --workspace` fails. |
 | `PublishPlanError`          | `lading.commands.publish_plan`     | Raised when a publish plan cannot be constructed.                                               |
@@ -2431,16 +2432,17 @@ secret has a bracket), so no secret can show through it, and fails closed with
 `SecretRedactor` reproduces it exactly for any chunking by keeping the tail raw
 until later input settles it (a Hypothesis property checks the equivalence).
 The runner captures each stream raw and filters only the mirrored text
-(`stream_relay.relay_decoded` with a `RelayCapture`). Messages built from
-captured output use the live secret scope before any trimming or truncation.
-`command_detail` and `append_detail` still redact only the `secrets` passed
-explicitly. Diagnostics that also classify Cargo or Git failures inspect the
-raw capture for classification and redact the detail they show. The spawn
-error, the logged command line and the debug environment log redact by value
-too. `use_secrets` sanitizes an exception leaving its scope. It cleans the
-exception's arguments, nested attributes and chain in place where possible. It
-raises a redacted replacement with its implicit context cleared when the type
-cannot be sanitized in place.
+(`EchoFacade` over `stream_relay.write_to_relay_sink`, with the redactor's tail
+flushed at stream close). Messages built from captured output use the live
+secret scope before any trimming or truncation. `command_detail` and
+`append_detail` still redact only the `secrets` passed explicitly. Diagnostics
+that also classify Cargo or Git failures inspect the raw capture for
+classification and redact the detail they show. The spawn error, the logged
+command line and the debug environment log redact by value too. `use_secrets`
+sanitizes an exception leaving its scope. It cleans the exception's arguments,
+nested attributes and chain in place where possible. It raises a redacted
+replacement with its implicit context cleared when the type cannot be sanitized
+in place.
 
 The CLI and checked publication entry points explicitly activate
 `protect_process_logging` beside their secret scopes. The hooks protect records
@@ -2932,39 +2934,32 @@ unsanitized, and it must not hang. Callers write
 `controls=CaptureControls(echo_stdout=False)`; `echo_stdout` is not a separate
 argument.
 
-When a deadline expires, the production runner terminates the child, escalates
-to a kill after a short grace period, reaps it, and raises
-`CommandTimeoutError`; the deadline also covers the stdin write and the relay
-threads' drain, which share one remaining budget. Termination happens _after_
-that deadline, so it cannot itself be bounded by it: the grace is scaled to the
-deadline (`min(TERMINATE_GRACE_SECONDS, max(timeout / 5, 0.1))`), polling and
-reaping add a small scheduler-dependent amount on top, and the error reports
-the measured cleanup as `termination_seconds` alongside the configured
-deadline. A caller that wraps the runner in its own timeout must allow for that
-grace as well as the deadline. A timed invocation starts in its own process
-group on POSIX, so the signal also reaches descendants that inherited its
-pipes: SIGTERM goes to the group, and SIGKILL follows the grace period even
-when the immediate child exited first. The child is observed with
-`waitid(WNOWAIT)` rather than reaped before that final signal, so its group ID
-cannot have been recycled. The same invariant covers a descendant that still
-holds a pipe after a normal exit: the leader stays unreaped until the bounded
-drain finishes, so a drain-time group signal also addresses a reserved ID. When
-the observation itself cannot be made because something else reaped the child,
-no reservation is assumed and no group signal is sent. Because the isolated
-child no longer receives the caller's terminal interrupt, an interrupted wait
-releases the child and its group before the interruption propagates. An untimed
-invocation keeps the default group, so terminal signals reach the child exactly
-as before. A child that exits by itself while a descendant still holds a pipe
-is reported separately as `CommandDrainError`, with the exit status, rather
-than as a deadline expiry. The deadline machinery lives in
-`lading/runtime/deadline.py`; environment normalization and the names-only
-override log live in `lading/runtime/process_env.py`, so the adapter module
-stays within the file-size ceiling. A caller that must sanitize before display
-passes `controls=CaptureControls(echo_stderr=False)`; the captured text is
-still returned. `lading.commands.publish_execution._invoke` forwards the
-controls. The DEBUG record for an invocation lists the _names_ of environment
-entries that differ from the inherited process environment, never their values.
-The cmd-mox runner honours `echo_stderr` and applies `timeout` to a locally
+Cuprum owns termination. When a deadline expires, cuprum terminates the child,
+escalates to a kill after `cancel_grace`, reaps it, and raises its
+`TimeoutExpired`, which the adapter translates to `CommandTimeoutError`.
+Termination happens _after_ the deadline, so it cannot itself be bounded by it:
+the adapter sets `cancel_grace=min(2 s, max(timeout / 5, 0.1 s))`, the same
+scaling the previous backend used, and reports the measured cleanup as
+`termination_seconds` alongside the configured deadline. A caller that wraps
+the runner in its own timeout must allow for that grace as well as the
+deadline. A timed invocation runs in its own process group on POSIX
+(`ProcessGroupPolicy.OWN_GROUP`), so the signal also reaches descendants that
+inherited its pipes; an untimed invocation keeps the default group, so terminal
+signals reach the child exactly as before. Beta3 bounds post-exit work, so a
+descendant holding an inherited pipe cannot keep a _timed_ run open past its
+deadline (its output is captured up to the deadline and then the run settles).
+An _untimed_ run whose descendant holds a pipe waits for that pipe, as cuprum's
+`run_sync` does; `CommandDrainError` remains in the error surface for callers
+that handled it, but the adapter no longer raises it. The environment
+normalization and the names-only override log live in
+`lading/runtime/process_env.py`, and the redaction wrapper in
+`lading/runtime/redacting_runner.py`, so the adapter module stays within the
+file-size ceiling. A caller that must sanitize before display passes
+`controls=CaptureControls(echo_stderr=False)`; the captured text is still
+returned. `lading.commands.publish_execution._invoke` forwards the controls.
+The DEBUG record for an invocation lists the _names_ of environment entries
+that differ from the inherited process environment, never their values. The
+cmd-mox runner honours `echo_stderr` and applies `timeout` to a locally
 executed passthrough subprocess; its IPC call is bounded by `CMOX_IPC_TIMEOUT`
 instead.
 
@@ -2984,18 +2979,19 @@ subprocess spawn and argument failures to `PublishPreflightError`.
 
 #### The cuprum adapter contract
 
-Roadmap 5.2 replaces the production backend with a cuprum adapter behind the
-same `CommandRunner` port. The adapter does not exist yet: `subprocess_runner`
-is still the production implementation and `LADING_CATALOGUE` is still staged
-rather than enforced. What follows is the agreed policy the adapter must
-satisfy, not a description of current execution.
+Roadmap 5.2 implemented the cuprum adapter behind the existing `CommandRunner`
+port (issue #450). `lading/runtime/subprocess_runner.py` is that adapter: it is
+the one production spawn site, it runs every command through
+`scoped(catalogue=...)` and `sh.make(...).run_sync(...)`, and
+`LADING_CATALOGUE` is now live enforcement rather than a staged registration
+point. The policy below describes what the adapter does, not what it must do.
 
-Cuprum does execute processes elsewhere in the tree today, and those paths are
-independent of this port rather than instances of it: `scripts/release_gh.py`
-runs `gh` for release publication, `scripts/format_markdown.py` runs the
-Markdown formatter through `_invoke`, and `tests/helpers/cuprum_harness.py`
-executes child interpreters via `run_child` to pin dependency behaviour. None
-of them routes through `CommandRunner`, and this policy neither governs nor
+Cuprum also executes processes elsewhere in the tree, and those paths are
+independent of this port rather than instances of it:
+`tests/helpers/cuprum_harness.py` executes child interpreters via `run_child`
+to pin dependency behaviour, and `tests/helpers/test_commands.py` runs `git`,
+`make`, and the interpreter under a test-only catalogue for fixture setup.
+Neither routes through `CommandRunner`, and this policy neither governs nor
 migrates them.
 
 The normative statement is
@@ -3015,10 +3011,11 @@ short form a maintainer needs before touching the runner.
 - **Failures.** Map cuprum's preparation errors, then the launch `OSError`, and
   do not infer the class from the hierarchy: `ForbiddenProgramError` is an
   `OSError`, so a blanket handler reports policy rejection as a missing binary.
-  Preparation failures become a `LadingError` of their own in 5.2.1, so they
-  cannot reach the existing spawn translations. That change also extends the
+  Preparation failures are `CommandPreparationError`, a `LadingError` of their
+  own, so they cannot reach the existing spawn translations. The
   `lockfile.regenerate` cause labels in
-  `lading/commands/bump_lockfile_regeneration.py` and the metric table above.
+  `lading/commands/bump_lockfile_regeneration.py` include a
+  `command_preparation` value, and the metric table above records it.
 - **Environment.** `env=None` inherits; any mapping replaces. Compose with
   `normalize_environment` and `c_locale_env`, then pass
   `ExecutionContext(env=..., env_mode=EnvMode.REPLACE)`. Never mutate
@@ -3096,16 +3093,21 @@ display evidence in both cases.
 
 #### Stream relay helpers
 
-`lading.runtime.stream_relay` is the internal boundary for mirroring decoded
-subprocess chunks to a parent stream. `format_thread_name(program, stream)`
-turns the executable path and stream name into the deterministic, filesystem-
-safe name used by relay threads.
-`write_to_relay_sink(sink, binary_sink, stream, payload)` mirrors one decoded
-payload and returns the updated `(sink, binary_sink)` pair. Callers must retain
-both returned values as the active sink state for the next chunk. The required
-`stream: StreamName` argument is `"stdout"` or `"stderr"` and identifies the
-child pipe. `relay_decoded(source, sink, capture)` and
-`write_to_sink(sink, payload, stream)` take the same stream label.
+`lading.runtime.echo_facade.EchoFacade` is the sink cuprum writes decoded child
+output to. It exposes only `write` and `flush` (never a `buffer` attribute,
+which cuprum would prefer and write raw bytes to), applies redaction to the
+mirror alone, and delegates each write to
+`lading.runtime.stream_relay.write_to_relay_sink`.
+
+`lading.runtime.stream_relay` owns the encoding policy the facade relies on.
+`format_thread_name(program, stream)` turns the executable path and stream name
+into the deterministic, filesystem-safe name used by the stdin writer and the
+cmd-mox relay double. `write_to_relay_sink(sink, binary_sink, stream, payload)`
+mirrors one decoded payload and returns the updated `(sink, binary_sink)` pair;
+the facade retains both returned values as the active sink state for the next
+chunk. The required `stream: StreamName` argument is `"stdout"` or `"stderr"`
+and identifies the child pipe. `write_to_sink(sink, payload, stream)` is the
+one-shot form the cmd-mox buffered echo uses.
 
 Before a fallback, payloads use the text sink's normal encoding. If that write
 raises `UnicodeEncodeError`, the helper flushes the text sink and writes the
@@ -3125,8 +3127,7 @@ mirroring for this stream", so requiring it would forbid the very sinks the
 relay must tolerate. Use `TextSink` for parameters that only write text and may
 need a binary-buffer fallback; use `typing.TextIO` where a real text stream is
 required. It lives in `lading.runtime.stream_relay` and is imported directly
-from there by `lading.runtime.subprocess_runner` and
-`lading.testing.cmd_mox_runner`.
+from there by `lading.runtime.echo_facade` and `lading.testing.cmd_mox_runner`.
 
 #### Relay observability
 
@@ -3155,14 +3156,12 @@ values are pinned by a syrupy snapshot. See the
 [cmd-mox usage guide](./cmd-mox-usage-guide.md#environment-variables) for the
 operator-facing description of the variable and its failure modes.
 
-`lading.utils.commands.LADING_CATALOGUE` is the staged cuprum programme
-catalogue (cargo, git, sccache). It is intentionally not yet wired into the
-execution path — every production invocation still goes through
-`lading/runtime/subprocess_runner.py`, which spawns processes directly. It
-becomes live with the [Phase 5.2 production migration](./roadmap.md), which
-rewires the spawning backend behind the `CommandRunner` protocol onto the
-catalogue's `scoped(catalogue=…)` model. Treat it as a registration point, not
-as active allowlist enforcement.
+`lading.utils.commands.LADING_CATALOGUE` is the live cuprum programme catalogue
+(cargo, git, sccache). `lading/runtime/subprocess_runner.py` derives a
+per-invocation catalogue from it with `catalogue_for(program)` — the shared
+programmes plus the exact program the call names — and runs under
+`scoped(catalogue=…)`. A program the catalogue does not name is refused before
+anything is spawned, as a `CommandPreparationError`.
 
 Every scoped-context call site in the repository already uses the beta forms —
 `scoped(catalogue=…)`, `sh.make(program, catalogue=…)`, and
@@ -3194,7 +3193,7 @@ invocation:
 
 No second invocation record is emitted at DEBUG level. Any regression that
 reintroduces a second invocation log at any level is pinned by the tests in
-`tests/unit/test_subprocess_runner_logging.py`.
+`tests/unit/test_command_runner_logging.py`.
 
 ### Publish and preflight records (`lading.config_publish_preflight`)
 

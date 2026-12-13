@@ -254,13 +254,20 @@ Cuprum provides allowlist-based command execution with built-in observability.
 Programs must be registered in a catalogue before they can be executed,
 preventing accidental shell access.
 
-These examples are written against `cuprum==0.2.0b2`, which is what the
-repository pins and what `scripts/release_gh.py` uses. Every form below was
-measured against that installed version; the earlier `Catalogue` class and the
-`sh.scoped(CATALOGUE)` positional form do not exist in it. The
+These examples are written against `cuprum==0.2.0b3`, which is what the
+repository pins and what both `scripts/release_gh.py` and lading's production
+command runner use. Every form below was measured against that installed
+version; the earlier `Catalogue` class and the `sh.scoped(CATALOGUE)`
+positional form do not exist in it. The
 [vendored users' guide](cuprum-users-guide.md) documents the whole published
 surface, and the [vendored migration guide](cuprum-v0-2-0-migration-guide.md)
-lists what changed from 0.1.x.
+lists what changed from 0.1.x and from each beta.
+
+For application code, the production adapter in
+`lading/runtime/subprocess_runner.py` is the worked example: it composes
+`normalize_environment` and `c_locale_env` into an `ExecutionContext` with
+`EnvMode.REPLACE`, echoes through a text facade, and selects `BoundedDelivery`
+so a stalled console cannot hold the run past its deadline.
 
 ### Shared vs local catalogues
 

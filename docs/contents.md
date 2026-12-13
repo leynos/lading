@@ -27,6 +27,10 @@ looking for project guidance, then follow the link that matches the task.
   and the beta2 follow-up: it retires the environment shim, and records a
   broken-pipe policy whose text facade is still to be built in 5.2, with
   `BEST_EFFORT` as that future facade's guard.
+- [Cuprum v0.2.0-beta3 adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md)
+  - the completed phase 5 adoption on `cuprum==0.2.0b3`: before-and-after
+    performance, documentation gaps, API flexibility and ergonomics, and the
+    upstream findings filed as cuprum issues.
 
 ## Migration guides
 
