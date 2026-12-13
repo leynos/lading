@@ -2111,18 +2111,18 @@ abandoned as a daemon thread after the grace. This is what keeps a timed-out or
 cancelled run bounded even when the console has stalled, which synchronous sink
 delivery would not.
 
-`max_capture_chars` is applied to the retained text after the run, not during
-the drain: cuprum captures a full stream and the adapter keeps its first
-`max_capture_chars` characters. The provenance probe that set this bound still
+`max_capture_chars` is enforced during the drain, not after it. A capped call
+turns cuprum's own capture off and lets the `EchoFacade` accumulate the head up
+to the cap as cuprum echoes each chunk, so the retained text is bounded while
+the child runs: cuprum would otherwise keep the whole stream in memory before a
+head-slice could be taken, and a chatty remote helper could exhaust process
+memory before the provenance probe checked for truncation. The probe still
 reads the head it needs and still fails closed on a capture that reached the
-cap, so the operator-facing contract is unchanged, but the retained bytes
-during the run are the full stream rather than the capped prefix. Cuprum's
-`BoundedCapture` is a tail policy and cannot express a head bound, so the
-during-drain memory bound the previous backend provided is not reproduced here.
-It is recorded as a residual gap rather than hidden: the probe's 60-second
-deadline bounds how much a stalled remote can write. A future cuprum head-bound
-capture policy would close it; until then this is the one place the migration
-retains more memory than its predecessor for a given `max_capture_chars`.
+cap, so its operator-facing contract is unchanged, and the memory the drain
+retains is now bounded by the cap rather than by the child's output. Cuprum's
+`BoundedCapture` is a tail policy and cannot express this head bound, so the
+facade is where the bound lives; see design §7.6.4 and the postmortem's
+upstream finding.
 
 #### 7.6.5. Caller and cmd-mox boundary (R5)
 

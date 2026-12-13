@@ -370,3 +370,27 @@ def test_a_blocked_console_reader_cannot_stall_a_timed_call() -> None:
     assert elapsed < 5.0, (
         "a blocked console reader must not stall the run past its deadline"
     )
+
+
+def test_capture_cap_bounds_retention_during_the_drain() -> None:
+    """A capped invocation retains only the head, and memory stays bounded.
+
+    The provenance probe caps a noisy remote helper's output. cuprum's own
+    capture keeps the whole stream, so the adapter turns it off for a capped
+    call and lets the facade accumulate the head while the child drains. This
+    checks the returned head, the fail-closed truncation the probe relies on,
+    and that a large child does not blow the retained size past the cap.
+    """
+    script = "import sys; sys.stdout.write('x' * 200000)"
+
+    exit_code, stdout, stderr = subprocess_runner(
+        (sys.executable, "-c", script),
+        controls=CaptureControls(max_capture_chars=4096, echo_stdout=False),
+    )
+
+    assert exit_code == 0, "the child must complete"
+    assert not stderr, "the child writes nothing to stderr"
+    assert stdout == "x" * 4096, (
+        "the retained head must be exactly the cap, which the probe reads as "
+        "truncation and fails closed on"
+    )

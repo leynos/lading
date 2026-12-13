@@ -181,31 +181,38 @@ _DELIVERY_DRAIN_GRACE_SECONDS: typ.Final[float] = 1.0
 def _output_options(context: CommandContext) -> RunOutputOptions:
     """Return the capture and echo policy for one invocation.
 
-    Both streams are captured, and the caller's ``echo_*`` flags select which
-    are mirrored. ``max_echo_line_bytes=None`` restores lading's unbounded,
-    chunk-for-chunk mirroring, because cuprum's default truncates each echoed
-    line at 64 KiB. ``BEST_EFFORT`` is a second-line guard: the facade absorbs
+    The caller's ``echo_*`` flags select which streams are mirrored.
+    ``max_echo_line_bytes=None`` restores lading's unbounded, chunk-for-chunk
+    mirroring, because cuprum's default truncates each echoed line at 64 KiB.
+    ``BEST_EFFORT`` is a second-line guard: the facade absorbs
     ``BrokenPipeError`` itself, so this should stay unfired.
 
     Echo is delivered to the facade off the run's event loop through a bounded
     queue, so a console reader that stops draining cannot block the loop and
     hold cancellation or teardown open past the deadline.
 
-    Both streams are captured in full by cuprum. A caller's
-    ``max_capture_chars`` is applied to the retained text afterwards by
-    :func:`_head_capped`; see that function and design §7.6.4 for why the bound
-    is on retained characters rather than on memory during the drain.
+    Capture depends on the caller's bound. An unbounded capture is left to
+    cuprum, which keeps the complete stream. A bounded capture is turned off
+    here so the facade can accumulate the head up to the cap as the text
+    arrives (see :func:`_captures_in_cuprum`): cuprum would otherwise retain the
+    whole stream in memory before a head-slice could be taken, so the cap would
+    not bound a chatty child's memory use during the drain.
 
     Returns
     -------
     RunOutputOptions
-        Full capture, echo per stream, unbounded mirroring, bounded delivery,
-        and broken-pipe tolerance.
+        Capture per :func:`_captures_in_cuprum`, echo per stream, unbounded
+        mirroring, bounded delivery, and broken-pipe tolerance.
     """
+    # A capped call hands capture to the facade, and the facade is fed by
+    # cuprum's echo channel, so echo must be on for both streams even when the
+    # caller asked to silence one. The facade itself mirrors only when the
+    # caller wanted echo, so a silenced stream is captured but not shown.
+    echo_to_facade = not _captures_in_cuprum(context)
     return RunOutputOptions(
-        capture=True,
-        echo_stdout=context.echo_stdout,
-        echo_stderr=context.echo_stderr,
+        capture=_captures_in_cuprum(context),
+        echo_stdout=context.echo_stdout or echo_to_facade,
+        echo_stderr=context.echo_stderr or echo_to_facade,
         max_echo_line_bytes=None,
         broken_pipe_policy=BrokenPipePolicy.BEST_EFFORT,
         delivery=BoundedDelivery(
@@ -213,6 +220,23 @@ def _output_options(context: CommandContext) -> RunOutputOptions:
             drain_grace_s=_DELIVERY_DRAIN_GRACE_SECONDS,
         ),
     )
+
+
+def _captures_in_cuprum(context: CommandContext) -> bool:
+    """Whether cuprum's own capture retains the streams for this invocation.
+
+    An unbounded capture is left to cuprum, which keeps the complete stream and
+    reports it on the result. A bounded capture is not: cuprum would retain the
+    whole stream before a head-slice is taken, so the facade accumulates the
+    head as the text arrives instead, and capture is turned off here.
+
+    Returns
+    -------
+    bool
+        :data:`True` when cuprum should capture, :data:`False` when the facade
+        does.
+    """
+    return context.max_capture_chars is None
 
 
 def _execution_context(
@@ -281,25 +305,6 @@ def _refuse_binding(program: Program) -> None:
     raise CommandPreparationError(program, RuntimeError(message))
 
 
-def _head_capped(text: str, max_chars: int | None) -> str:
-    """Return the first ``max_chars`` characters of ``text``, when capped.
-
-    The cap bounds what is *retained*, from the head, rather than what the
-    child may emit. That is the contract the release-provenance probe relies
-    on: it treats a capture that reached the cap as truncated and fails closed
-    rather than trusting a record cut at an unlucky offset.
-
-    Returns
-    -------
-    str
-        ``text`` unchanged when there is no cap, otherwise its first
-        ``max_chars`` characters.
-    """
-    if max_chars is None or len(text) <= max_chars:
-        return text
-    return text[:max_chars]
-
-
 def invoke_via_subprocess(
     program: str,
     args: tuple[str, ...],
@@ -329,11 +334,18 @@ def invoke_via_subprocess(
     """
     registered = Program(program)
     catalogue = catalogue_for(registered)
+    cap = context.max_capture_chars
     stdout_sink = EchoFacade(
-        sys.stdout if context.echo_stdout else None, "stdout", context.secrets
+        sys.stdout if context.echo_stdout else None,
+        "stdout",
+        context.secrets,
+        max_capture_chars=cap,
     )
     stderr_sink = EchoFacade(
-        sys.stderr if context.echo_stderr else None, "stderr", context.secrets
+        sys.stderr if context.echo_stderr else None,
+        "stderr",
+        context.secrets,
+        max_capture_chars=cap,
     )
     started = time.monotonic()
     try:
@@ -365,18 +377,27 @@ def invoke_via_subprocess(
         # one, and ``ExecutableResolutionError`` is a ``RuntimeError`` that a
         # blanket handler would miss entirely.
         raise CommandPreparationError(program, exc) from exc
-    except (FileNotFoundError, NotADirectoryError, PermissionError) as exc:
+    except OSError as exc:
+        # Every remaining launch failure is a spawn failure: absent or
+        # non-executable files (``FileNotFoundError``/``PermissionError``), a
+        # bad ``cwd``, and the exec-time errors such as ``ENOEXEC``,
+        # ``E2BIG`` and ``EMFILE`` that a narrower clause would miss. The
+        # preparation errors above are not ``OSError`` subclasses except
+        # ``ForbiddenProgramError``, which is already caught and never reaches
+        # here.
         error = _spawn_error(program, exc, context.secrets)
         raise error from (exc if error.reason is exc else None)
     finally:
         stdout_sink.close()
         stderr_sink.close()
-    captured = result.require_captured()
-    return (
-        captured.exit_code,
-        _head_capped(captured.stdout, context.max_capture_chars),
-        _head_capped(captured.stderr, context.max_capture_chars),
-    )
+    if _captures_in_cuprum(context):
+        captured = result.require_captured()
+        stdout_text, stderr_text = captured.stdout, captured.stderr
+    else:
+        # The facade accumulated the head while the stream drained, so its
+        # capture is already bounded and needs no post-run slice.
+        stdout_text, stderr_text = stdout_sink.captured, stderr_sink.captured
+    return result.exit_code, stdout_text, stderr_text
 
 
 def subprocess_runner(

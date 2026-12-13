@@ -21,6 +21,15 @@ caller parses what it captured, so a secret that happens to coincide with, say,
 begin a longer match, so :meth:`EchoFacade.close` flushes it once cuprum has
 finished with the stream.
 
+When a caller bounds capture with ``max_capture_chars``, the facade is also
+where that bound is *enforced during the drain*. Cuprum captures a full stream
+in memory when asked to, so a bounded capture chosen there would keep every byte
+of a chatty child. The adapter therefore turns cuprum capture off for a capped
+invocation and asks the facade to accumulate the head up to the cap as the text
+arrives: the retained text is bounded while the run proceeds, the fail-closed
+provenance check still reads the head, and the child is still drained to
+completion so it cannot block on a full pipe.
+
 Examples
 --------
 >>> import io
@@ -30,6 +39,7 @@ Examples
 >>> facade.close()
 """
 
+import threading
 import typing as typ
 
 from lading.utils.redaction import SecretRedactor
@@ -38,6 +48,13 @@ from .stream_relay import TextSink, write_to_relay_sink
 
 if typ.TYPE_CHECKING:
     from .relay_events import StreamName
+
+#: Grace to let the final redaction-tail write finish before its blocked writer
+#: is abandoned as a daemon thread, mirroring the grace cuprum's bounded
+#: delivery worker uses. The tail is a handful of characters, so a responsive
+#: console consumes it almost instantly; a stalled one is abandoned rather than
+#: allowed to block the caller after the run has already finished.
+_TAIL_DRAIN_GRACE_SECONDS: typ.Final[float] = 1.0
 
 
 class EchoFacade:
@@ -53,6 +70,11 @@ class EchoFacade:
         ``"stdout"`` or ``"stderr"`` label for the relayed child stream.
     secrets : tuple[str, ...]
         Exact values to replace in the *mirrored* text only.
+    max_capture_chars : int | None
+        Maximum characters of the child's decoded text the facade retains, from
+        the head, or :data:`None` to retain everything. The cap is enforced as
+        the text arrives, so a chatty child cannot grow the retained text past
+        it even though its pipe is still drained.
     """
 
     def __init__(
@@ -60,12 +82,28 @@ class EchoFacade:
         sink: TextSink | None,
         stream: StreamName,
         secrets: tuple[str, ...] = (),
+        max_capture_chars: int | None = None,
     ) -> None:
         """Remember the parent stream and start with nothing held back."""
         self._sink = sink
         self._binary_sink: typ.BinaryIO | None = None
         self._stream = stream
         self._redactor = SecretRedactor(secrets) if secrets else None
+        self._max_capture_chars = max_capture_chars
+        self._captured: list[str] = []
+        self._captured_chars = 0
+
+    @property
+    def captured(self) -> str:
+        """The retained head of the child's decoded text.
+
+        Returns
+        -------
+        str
+            Every character the child wrote, or its first
+            ``max_capture_chars`` characters when that bound is set.
+        """
+        return "".join(self._captured)
 
     def write(self, payload: str, /) -> int:
         """Mirror ``payload`` and report the characters cuprum handed over.
@@ -76,12 +114,27 @@ class EchoFacade:
             ``len(payload)``, which cuprum ignores; returning it keeps the
             sink conforming to the text-stream protocol.
         """
+        self._retain(payload)
         redactor = self._redactor
         shown = payload if redactor is None else redactor.feed(payload)
         self._sink, self._binary_sink = write_to_relay_sink(
             self._sink, self._binary_sink, self._stream, shown
         )
         return len(payload)
+
+    def _retain(self, payload: str) -> None:
+        """Append as much of ``payload`` as still fits the capture bound."""
+        cap = self._max_capture_chars
+        if cap is None:
+            self._captured.append(payload)
+            self._captured_chars += len(payload)
+            return
+        remaining = cap - self._captured_chars
+        if remaining <= 0:
+            return
+        kept = payload if len(payload) <= remaining else payload[:remaining]
+        self._captured.append(kept)
+        self._captured_chars += len(kept)
 
     def flush(self, /) -> None:
         """Accept cuprum's per-chunk flush.
@@ -93,11 +146,28 @@ class EchoFacade:
         """
 
     def close(self) -> None:
-        """Emit the redactor's held-back tail once the stream has ended."""
+        """Emit the redactor's held-back tail once the stream has ended.
+
+        Cuprum has already torn down its delivery worker by the time this runs,
+        so the tail write is bounded here instead: it runs on a daemon thread
+        and is abandoned after :data:`_TAIL_DRAIN_GRACE_SECONDS` if the console
+        is stalled. That keeps a blocked reader from holding the caller after
+        the child has already finished, which is what a synchronous tail write
+        would do.
+        """
         if self._redactor is None:
             return
+        tail = self._redactor.flush()
+        if not tail:
+            return
+        writer = threading.Thread(target=self._write_tail, args=(tail,), daemon=True)
+        writer.start()
+        writer.join(timeout=_TAIL_DRAIN_GRACE_SECONDS)
+
+    def _write_tail(self, tail: str) -> None:
+        """Mirror the final redaction tail to the parent stream."""
         self._sink, self._binary_sink = write_to_relay_sink(
-            self._sink, self._binary_sink, self._stream, self._redactor.flush()
+            self._sink, self._binary_sink, self._stream, tail
         )
 
 

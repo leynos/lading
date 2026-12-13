@@ -183,3 +183,25 @@ def test_forbidden_program_is_a_preparation_error(
         "a scope denial must be retained as the reason, not treated as a spawn "
         "failure that a caller would report as a missing binary"
     )
+
+
+def test_facade_enforces_the_capture_cap_while_draining() -> None:
+    """The head is retained only up to the cap, so a chatty child is bounded."""
+    facade = EchoFacade(io.StringIO(), "stdout", max_capture_chars=4)
+
+    for _ in range(1000):
+        facade.write("x" * 100)
+
+    assert facade.captured == "x" * 4, (
+        "the facade must retain only the capped head, not the whole stream"
+    )
+
+
+def test_facade_without_a_cap_retains_everything() -> None:
+    """An uncapped facade keeps the complete stream."""
+    facade = EchoFacade(io.StringIO(), "stdout")
+
+    facade.write("abc")
+    facade.write("def")
+
+    assert facade.captured == "abcdef", "an uncapped facade retains the whole stream"

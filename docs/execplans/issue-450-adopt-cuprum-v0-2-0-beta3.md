@@ -237,10 +237,11 @@ implements phases 5.2 to 5.4, which the earlier plans explicitly deferred.
   the realistic case, because every production invocation that could hang (the
   remote probe) sets one. Recorded in the postmortem as a cuprum gap.
 - D4 (2026-12-13): `max_capture_chars` keeps its head-capped, fail-closed
-  meaning, applied to cuprum's full capture after the run. The during-drain
-  memory bound the old backend provided is not reproduced, because cuprum's
-  `BoundedCapture` is a tail policy; this is recorded in design §7.6.4 and goes
-  to the postmortem as an upstream feature request.
+  meaning *and* its during-drain memory bound. A capped call turns cuprum
+  capture off and the `EchoFacade` accumulates the head up to the cap as chunks
+  arrive, so the drain retains at most the cap. Cuprum's `BoundedCapture` is a
+  tail policy, so a native `HeadBoundedCapture` is still the requested upstream
+  capability (cuprum#825); the local facade is the interim expression.
 - D6 (2026-12-13): The remaining `subprocess` calls under `tests/` are
   fixture setup that spawns `git`, `make`, `gh`, `bash`, or the interpreter to
   exercise *lading's* behaviour, not lading's runner. They are intentionally

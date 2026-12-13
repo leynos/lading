@@ -76,11 +76,12 @@ non-obvious internal rule, and it is documented, which is to the guide's credit.
   *tail*. Nothing in the guide discusses a caller who needs to bound memory
   while retaining the *head*. The previous lading runner stopped appending at a
   character cap, keeping the first N characters as a fail-closed truncation
-  signal. The adapter reproduces the observable contract (first N characters,
-  fail closed on a full capture) but not the memory bound, because cuprum has
-  no head-bounded capture policy. This is a documentation gap only in the sense
-  that the guide does not say a head bound is unavailable; it is primarily an
-  API gap, recorded in section 6.
+  signal. cuprum has no head-bounded capture policy, so the adapter turns
+  cuprum's capture off for a capped call and lets its own `EchoFacade`
+  accumulate the head as cuprum echoes each chunk; the drain retains at most
+  the cap (measured: 1.7 MB peak for a 2 MB child capped at 4 KiB, versus 6.8
+  MB uncapped) and the provenance probe still reads the head it needs. The
+  missing native policy is recorded as an API gap in section 6.
 - **`EnvMode` import path.** `EnvMode` lives only in `cuprum.context` and is
   not re-exported from `cuprum` or `cuprum.sh`. The users' guide shows the mode
   in examples but the import path is easy to miss when the rest of the adapter
@@ -151,7 +152,7 @@ teardown after 1.0s deadline: median 1.020s (overhead +0.020s)
   few tens of milliseconds of the deadline, which is the behaviour the deadline
   contract asks for.
 - **Concurrency is unchanged in this measurement.** Eight quick commands in
-  threads cost the same as eight in sequence; `run_sync` does not serialise
+  threads cost the same as eight in sequence; `run_sync` does not serialize
   across threads.
 
 ### Unmeasured
@@ -294,8 +295,7 @@ reproduction, impact, and a proposed direction.
   destination that can block.
 - **Filed:** [leynos/cuprum#826](https://github.com/leynos/cuprum/issues/826).
 
-### 7.3 Warn that an enclosing executable binding defeats exact-path
-authorization (documentation)
+### 7.3 Warn that a binding defeats exact-path authorization (documentation)
 
 - **Evidence.** Design §7.6.3 measured that an enclosing `bind_executable` of
   the same `Program` runs the bound file while the allowlist authorizes the
@@ -320,8 +320,7 @@ authorization (documentation)
 - **Direction.** Re-export it beside its siblings.
 - **Filed:** [leynos/cuprum#827](https://github.com/leynos/cuprum/issues/827).
 
-### 7.5 Bounded drain for an untimed run whose descendant holds the pipe
-(investigation)
+### 7.5 Bounded drain for an untimed run holding a pipe (investigation)
 
 - **Evidence.** Without a `timeout`, `run_sync` waits for ever when a grandchild
   keeps an inherited pipe open. The previous runner raised `CommandDrainError`
