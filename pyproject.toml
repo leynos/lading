@@ -697,6 +697,13 @@ strict = true
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
 full_name = [
+    "lading.runtime.subprocess_runner._Relay.close",
+]
+reason = "invoke_via_subprocess calls relay.close() in the finally block that flushes both facades' redaction tails; the dead-code scan does not resolve the call on the locally constructed _Relay."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+full_name = [
     "lading.commands.publish_archive_outcomes.ArchiveRecorder.record",
     "lading.commands.publish_archive_outcomes.ArchiveRecorder.outcome_of",
 ]

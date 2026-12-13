@@ -37,6 +37,7 @@ reported as a missing binary.
 """
 
 import collections.abc as cabc
+import dataclasses as dc
 import logging
 import os
 import sys
@@ -47,6 +48,7 @@ from pathlib import Path
 from cuprum import (
     BoundedDelivery,
     BrokenPipePolicy,
+    CommandResult,
     ExecutionContext,
     ForbiddenProgramError,
     ProcessGroupPolicy,
@@ -239,6 +241,50 @@ def _captures_in_cuprum(context: CommandContext) -> bool:
     return context.max_capture_chars is None
 
 
+@dc.dataclass(frozen=True, slots=True)
+class _Relay:
+    """The two echo facades one invocation relays through.
+
+    Bundling them keeps the adapter's helpers within the argument count a
+    reviewer can hold, and names the pair as one thing: both facades serve the
+    same run and are closed together.
+    """
+
+    stdout: EchoFacade
+    stderr: EchoFacade
+
+    def close(self) -> None:
+        """Flush both facades' held-back redaction tails."""
+        self.stdout.close()
+        self.stderr.close()
+
+
+def _relay_for(context: CommandContext) -> _Relay:
+    """Return the two echo facades for one invocation.
+
+    Returns
+    -------
+    _Relay
+        A facade per stream, each mirroring only when the caller asked and each
+        capped at the caller's ``max_capture_chars``.
+    """
+    cap = context.max_capture_chars
+    return _Relay(
+        EchoFacade(
+            sys.stdout if context.echo_stdout else None,
+            "stdout",
+            context.secrets,
+            max_capture_chars=cap,
+        ),
+        EchoFacade(
+            sys.stderr if context.echo_stderr else None,
+            "stderr",
+            context.secrets,
+            max_capture_chars=cap,
+        ),
+    )
+
+
 def _execution_context(
     context: CommandContext,
     *,
@@ -333,37 +379,56 @@ def invoke_via_subprocess(
         pipe after the child exited.
     """
     registered = Program(program)
+    relay = _relay_for(context)
+    try:
+        result = _run_through_cuprum(registered, args, context, relay)
+    finally:
+        relay.close()
+    stdout_text, stderr_text = _decoded_streams(context, result, relay)
+    return result.exit_code, stdout_text, stderr_text
+
+
+def _run_through_cuprum(
+    registered: Program,
+    args: tuple[str, ...],
+    context: CommandContext,
+    relay: _Relay,
+) -> CommandResult:
+    """Run one command through cuprum, translating every failure to a lading one.
+
+    Returns
+    -------
+    CommandResult
+        The finished run's result, whose capture may be cuprum's or the
+        facade's depending on the caller's cap.
+
+    Raises
+    ------
+    CommandPreparationError
+        If the catalogue, the active scope, or a binding refuses the program.
+    CommandSpawnError
+        If the program cannot be started.
+    CommandTimeoutError
+        If the deadline expires.
+    """
     catalogue = catalogue_for(registered)
-    cap = context.max_capture_chars
-    stdout_sink = EchoFacade(
-        sys.stdout if context.echo_stdout else None,
-        "stdout",
-        context.secrets,
-        max_capture_chars=cap,
-    )
-    stderr_sink = EchoFacade(
-        sys.stderr if context.echo_stderr else None,
-        "stderr",
-        context.secrets,
-        max_capture_chars=cap,
-    )
     started = time.monotonic()
     try:
         with scoped(catalogue=catalogue):
             _refuse_binding(registered)
             command = sh.make(registered, catalogue=catalogue)(*args)
-            result = command.run_sync(
+            return command.run_sync(
                 output=_output_options(context),
                 timeout=context.timeout,
                 context=_execution_context(
-                    context, stdout_sink=stdout_sink, stderr_sink=stderr_sink
+                    context, stdout_sink=relay.stdout, stderr_sink=relay.stderr
                 ),
                 stdin=_stdin_source(context),
             )
     except TimeoutExpired as exc:
         elapsed = time.monotonic() - started
         raise CommandTimeoutError(
-            program,
+            str(registered),
             exc.timeout,
             termination_seconds=max(0.0, elapsed - exc.timeout),
         ) from exc
@@ -376,7 +441,7 @@ def invoke_via_subprocess(
         # subclasses ``PermissionError``, so this clause must precede the spawn
         # one, and ``ExecutableResolutionError`` is a ``RuntimeError`` that a
         # blanket handler would miss entirely.
-        raise CommandPreparationError(program, exc) from exc
+        raise CommandPreparationError(str(registered), exc) from exc
     except OSError as exc:
         # Every remaining launch failure is a spawn failure: absent or
         # non-executable files (``FileNotFoundError``/``PermissionError``), a
@@ -385,19 +450,29 @@ def invoke_via_subprocess(
         # preparation errors above are not ``OSError`` subclasses except
         # ``ForbiddenProgramError``, which is already caught and never reaches
         # here.
-        error = _spawn_error(program, exc, context.secrets)
+        error = _spawn_error(str(registered), exc, context.secrets)
         raise error from (exc if error.reason is exc else None)
-    finally:
-        stdout_sink.close()
-        stderr_sink.close()
+
+
+def _decoded_streams(
+    context: CommandContext,
+    result: CommandResult,
+    relay: _Relay,
+) -> tuple[str, str]:
+    """Return the decoded stdout and stderr for a finished run.
+
+    Returns
+    -------
+    tuple[str, str]
+        The captured streams, from cuprum when it captured and from the facade
+        when the facade accumulated a bounded head.
+    """
     if _captures_in_cuprum(context):
         captured = result.require_captured()
-        stdout_text, stderr_text = captured.stdout, captured.stderr
-    else:
-        # The facade accumulated the head while the stream drained, so its
-        # capture is already bounded and needs no post-run slice.
-        stdout_text, stderr_text = stdout_sink.captured, stderr_sink.captured
-    return result.exit_code, stdout_text, stderr_text
+        return captured.stdout, captured.stderr
+    # The facade accumulated the head while the stream drained, so its capture
+    # is already bounded and needs no post-run slice.
+    return relay.stdout.captured, relay.stderr.captured
 
 
 def subprocess_runner(
