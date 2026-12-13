@@ -5,19 +5,12 @@ external executables permitted within the lading package. Using a
 centralized catalogue ensures consistent allowlist enforcement across
 the codebase.
 
-Migration context: This is Step 5.1 of the Cuprum migration. Subsequent
-steps will migrate existing plumbum and subprocess code to use this
-catalogue via ``scoped(catalogue=LADING_CATALOGUE)``.
-
-The catalogue is staged but intentionally not yet wired into the execution
-path: every production invocation still goes through
-``lading.runtime.subprocess_runner``, which spawns processes directly. The
-wiring lands with the Phase 5.2 production migration in ``docs/roadmap.md``,
-which rewires the spawning backend behind the ``CommandRunner`` protocol onto
-``scoped(catalogue=LADING_CATALOGUE)``; do not mistake this module for live
-enforcement in the meantime. Task 5.1.4 selected the cuprum 0.2.0 beta, so the
-keyword form above is the one that holds; the interface reference is §7 of
-``docs/lading-design.md``.
+The catalogue is live enforcement. ``lading.runtime.subprocess_runner`` is the
+one production spawn site behind the ``CommandRunner`` port, and it runs every
+invocation through ``scoped(catalogue=...)`` with a per-invocation catalogue
+derived from :data:`LADING_CATALOGUE` by :func:`catalogue_for`. A program the
+catalogue does not name is refused before anything is spawned. The interface
+reference is §7 of ``docs/lading-design.md``.
 """
 
 from cuprum import Program, ProgramCatalogue

@@ -1,10 +1,15 @@
-"""Real Git helpers for end-to-end tests."""
+"""Real Git helpers for end-to-end tests.
+
+Git runs through the test-only cuprum catalogue in
+:mod:`tests.helpers.test_commands`, so fixture setup shares the boundary
+production uses without adding ``git`` to lading's own catalogue.
+"""
 
 import shutil
 import typing as typ
 from contextlib import suppress
 
-from plumbum import local
+from tests.helpers import test_commands
 
 if typ.TYPE_CHECKING:  # pragma: no cover
     from pathlib import Path
@@ -35,8 +40,7 @@ class GitCommandError(RuntimeError):
 
 def _run_git(repo_path: Path, *args: str) -> tuple[int, str, str]:
     """Run ``git`` in *repo_path* and return ``(exit_code, stdout, stderr)``."""
-    with local.cwd(str(repo_path)):
-        return local["git"].run(args, retcode=None)
+    return test_commands.run(["git", *args], cwd=repo_path)
 
 
 def _run_git_checked(repo_path: Path, *args: str) -> tuple[str, str]:

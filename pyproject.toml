@@ -46,9 +46,6 @@ dev = [
     # The suite-wide profile in tests/conftest.py reads
     # settings.get_current_profile_name(), which Hypothesis 6.139.0 introduced.
     "hypothesis>=6.139.0,<7",
-    # Test-only: the end-to-end helpers shell out via plumbum; production
-    # code is pathlib + cuprum only (docs/roadmap.md Phase 5).
-    "plumbum>=1.8",
     "pyyaml>=6.0.3",
     "crosshair-tool>=0.0.107",
     # Pinned to a commit, not a tag: the lint result must not move under an
