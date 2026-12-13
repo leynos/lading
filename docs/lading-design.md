@@ -2088,6 +2088,28 @@ policy makes no bounded-memory claim and adds no truncation limit. It also
 promises no ordering between stdout and stderr; each stream is ordered with
 itself, and the two are relayed concurrently.
 
+Echo delivery runs off the run's event loop through
+`BoundedDelivery(max_queued_bytes=1 MiB, drain_grace_s=1 s)`. A console whose
+reader stops draining therefore cannot block the loop: the write happens on a
+worker, a chunk that does not fit the queue is dropped from presentation and
+reported through `relay_fallbacks`, and a writer still blocked at shutdown is
+abandoned as a daemon thread after the grace. This is what keeps a timed-out or
+cancelled run bounded even when the console has stalled, which synchronous sink
+delivery would not.
+
+`max_capture_chars` is applied to the retained text after the run, not during
+the drain: cuprum captures a full stream and the adapter keeps its first
+`max_capture_chars` characters. The provenance probe that set this bound still
+reads the head it needs and still fails closed on a capture that reached the
+cap, so the operator-facing contract is unchanged, but the retained bytes
+during the run are the full stream rather than the capped prefix. Cuprum's
+`BoundedCapture` is a tail policy and cannot express a head bound, so the
+during-drain memory bound the previous backend provided is not reproduced here.
+It is recorded as a residual gap rather than hidden: the probe's 60-second
+deadline bounds how much a stalled remote can write. A future cuprum head-bound
+capture policy would close it; until then this is the one place the migration
+retains more memory than its predecessor for a given `max_capture_chars`.
+
 #### 7.6.5. Caller and cmd-mox boundary (R5)
 
 Arguments stay positional. Command-specific construction stays in the caller;

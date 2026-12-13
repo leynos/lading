@@ -217,13 +217,21 @@ def test_a_short_deadline_bounds_cleanup_rather_than_multiplying_it() -> None:
 
 def test_only_a_timed_posix_invocation_owns_its_process_group() -> None:
     """The process-group policy follows the deadline, exactly as before."""
+    import os
+
     from cuprum import ProcessGroupPolicy
 
     assert _process_group_policy(None) is ProcessGroupPolicy.INHERIT, (
         "an untimed invocation must stay in the caller's group"
     )
-    assert _process_group_policy(30.0) is ProcessGroupPolicy.OWN_GROUP, (
-        "a timed invocation must own a group so the deadline reaches descendants"
+    expected = (
+        ProcessGroupPolicy.OWN_GROUP
+        if os.name == "posix"
+        else ProcessGroupPolicy.INHERIT
+    )
+    assert _process_group_policy(30.0) is expected, (
+        "a timed invocation must own a group on POSIX so the deadline reaches "
+        "descendants, and fall back to the parent's group elsewhere"
     )
 
 
@@ -321,3 +329,44 @@ def test_timeout_terminates_the_whole_process_group(
     while time.monotonic() < deadline and _pid_is_alive(pid):
         time.sleep(0.05)
     assert not _pid_is_alive(pid), reason
+
+
+def test_a_blocked_console_reader_cannot_stall_a_timed_call() -> None:
+    """Echo is delivered off the loop, so a stalled reader cannot hold teardown.
+
+    Cuprum's synchronous sink path lets a parent stream that stops reading
+    block the event loop, which postpones cancellation and teardown of a
+    timed-out child. The adapter selects bounded off-loop delivery so a blocked
+    ``write`` is abandoned as a daemon thread rather than stalling the run.
+    """
+    import io
+    import threading
+
+    release = threading.Event()
+
+    class _BlockingSink(io.TextIOBase):
+        """Mirror sink whose first write blocks until the test releases it."""
+
+        def write(self, payload: str, /) -> int:
+            """Block the delivering thread, modelling a stalled console."""
+            release.wait(30)
+            return len(payload)
+
+    sink = _BlockingSink()
+    original_stdout = sys.stdout
+    sys.stdout = sink
+    try:
+        started = time.monotonic()
+        exit_code, _stdout, _stderr = subprocess_runner(
+            (sys.executable, "-c", "print('x'); import time; time.sleep(0.05)"),
+            controls=CaptureControls(timeout=2.0),
+        )
+        elapsed = time.monotonic() - started
+    finally:
+        sys.stdout = original_stdout
+        release.set()
+
+    assert exit_code == 0, "the child exits successfully"
+    assert elapsed < 5.0, (
+        "a blocked console reader must not stall the run past its deadline"
+    )

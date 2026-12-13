@@ -45,6 +45,7 @@ import typing as typ
 from pathlib import Path
 
 from cuprum import (
+    BoundedDelivery,
     BrokenPipePolicy,
     ExecutionContext,
     ForbiddenProgramError,
@@ -167,20 +168,39 @@ def _composed_environment(
     return c_locale_env(normalize_environment(env))
 
 
+#: Byte bound for cuprum's off-loop delivery queue. It only has to hold the
+#: chunks a momentarily blocked console cannot take; it is not a capture bound,
+#: and a chunk larger than it is dropped from presentation rather than stalling
+#: the run.
+_DELIVERY_QUEUE_BYTES: typ.Final[int] = 1 << 20
+#: Grace to let the delivery worker drain at shutdown before its blocked writer
+#: is abandoned as a daemon thread.
+_DELIVERY_DRAIN_GRACE_SECONDS: typ.Final[float] = 1.0
+
+
 def _output_options(context: CommandContext) -> RunOutputOptions:
     """Return the capture and echo policy for one invocation.
 
-    Both streams are captured in full, and the caller's ``echo_*`` flags select
-    which are mirrored. ``max_echo_line_bytes=None`` restores lading's
-    unbounded, chunk-for-chunk mirroring, because cuprum's default truncates
-    each echoed line at 64 KiB. ``BEST_EFFORT`` is a second-line guard: the
-    facade absorbs ``BrokenPipeError`` itself, so this should stay unfired.
+    Both streams are captured, and the caller's ``echo_*`` flags select which
+    are mirrored. ``max_echo_line_bytes=None`` restores lading's unbounded,
+    chunk-for-chunk mirroring, because cuprum's default truncates each echoed
+    line at 64 KiB. ``BEST_EFFORT`` is a second-line guard: the facade absorbs
+    ``BrokenPipeError`` itself, so this should stay unfired.
+
+    Echo is delivered to the facade off the run's event loop through a bounded
+    queue, so a console reader that stops draining cannot block the loop and
+    hold cancellation or teardown open past the deadline.
+
+    Both streams are captured in full by cuprum. A caller's
+    ``max_capture_chars`` is applied to the retained text afterwards by
+    :func:`_head_capped`; see that function and design §7.6.4 for why the bound
+    is on retained characters rather than on memory during the drain.
 
     Returns
     -------
     RunOutputOptions
-        Capture on, echo per stream, unbounded mirroring, and broken-pipe
-        tolerance.
+        Full capture, echo per stream, unbounded mirroring, bounded delivery,
+        and broken-pipe tolerance.
     """
     return RunOutputOptions(
         capture=True,
@@ -188,6 +208,10 @@ def _output_options(context: CommandContext) -> RunOutputOptions:
         echo_stderr=context.echo_stderr,
         max_echo_line_bytes=None,
         broken_pipe_policy=BrokenPipePolicy.BEST_EFFORT,
+        delivery=BoundedDelivery(
+            max_queued_bytes=_DELIVERY_QUEUE_BYTES,
+            drain_grace_s=_DELIVERY_DRAIN_GRACE_SECONDS,
+        ),
     )
 
 

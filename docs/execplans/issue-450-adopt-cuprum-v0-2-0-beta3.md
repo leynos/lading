@@ -190,8 +190,7 @@ implements phases 5.2 to 5.4, which the earlier plans explicitly deferred.
   helper, and the environment and process-group policies. The old wait and
   deadline machinery, `SubprocessContext`, and the unused relay/`RelayCapture`
   path are retired. Full suite green at 2977 passed; `make lint` (all stages),
-  `make typecheck`, `make check-fmt`, `make markdownlint` and `make nixie`
-  pass.
+  `make typecheck`, `make check-fmt`, `make markdownlint` and `make nixie` pass.
 - [ ] Stage M4: migrate test-side process spawns off `subprocess`/`plumbum`.
 - [ ] Stage M5: remove `plumbum`; finish dependency and code cleanup.
 - [ ] Stage M6: post-adoption benchmark and postmortem.
@@ -226,9 +225,20 @@ implements phases 5.2 to 5.4, which the earlier plans explicitly deferred.
 - D2 (2026-12-13): Keep the adapter in `lading/runtime/` and keep the
   `CommandRunner` port. Rationale: hexagonal boundary already exists; the
   adapter is an infrastructure detail behind a domain-owned port.
-- D3: Drain semantics for a descendant holding a pipe need a decision (in
-  progress; see M2).
-- D4: `max_capture_chars` mapping needs a decision (in progress; see M2).
+- D3 (2026-12-13): A descendant holding an inherited pipe on an untimed run
+  waits for ever, as `cuprum.run_sync` does, so `CommandDrainError` is retained
+  in the error surface but the adapter no longer raises it; the deadline covers
+  the realistic case, because every production invocation that could hang (the
+  remote probe) sets one. Recorded in the postmortem as a cuprum gap.
+- D4 (2026-12-13): `max_capture_chars` keeps its head-capped, fail-closed
+  meaning, applied to cuprum's full capture after the run. The during-drain
+  memory bound the old backend provided is not reproduced, because cuprum's
+  `BoundedCapture` is a tail policy; this is recorded in design §7.6.4 and goes
+  to the postmortem as an upstream feature request.
+- D5 (2026-12-13, after CodeRabbit review): Echo delivery moved to
+  `BoundedDelivery`, because synchronous sink delivery let a stalled console
+  block the loop and hold a timed run open. A regression test now drives a
+  blocking sink through a timed call.
 
 ## Conformance basis
 

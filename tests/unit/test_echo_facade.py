@@ -151,3 +151,35 @@ def test_catalogue_rejection_would_be_a_preparation_error(
     assert isinstance(excinfo.value.reason, cuprum.UnknownProgramError), (
         "the catalogue error must be retained as the reason"
     )
+
+
+def test_forbidden_program_is_a_preparation_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scope denial surfaces as a preparation error, not a spawn error.
+
+    ``ForbiddenProgramError`` subclasses ``PermissionError``, so a later
+    ``OSError`` clause would catch it if the preparation clause were removed.
+    Injecting it at the command-construction boundary proves the adapter's
+    clause ordering, which the inheritance assertion alone cannot.
+    """
+    import importlib
+
+    import cuprum
+
+    adapter = importlib.import_module("lading.runtime.subprocess_runner")
+
+    def _forbid(*_args: object, **_kwargs: object) -> typ.NoReturn:
+        """Raise the scope denial cuprum raises for a forbidden program."""
+        denied = cuprum.Program("git")
+        raise cuprum.ForbiddenProgramError(denied, restricted_state=True)
+
+    monkeypatch.setattr(adapter.sh, "make", _forbid)
+
+    with pytest.raises(CommandPreparationError) as excinfo:
+        subprocess_runner(["git", "status"])
+
+    assert isinstance(excinfo.value.reason, cuprum.ForbiddenProgramError), (
+        "a scope denial must be retained as the reason, not treated as a spawn "
+        "failure that a caller would report as a missing binary"
+    )
