@@ -212,15 +212,15 @@ handles broad style and correctness checks, and imports the stricter lint
 policy used by `leynos/episodic`. If Ruff passes, the target runs the
 `lint-docstrings` target to enforce **100% docstring coverage**: one
 `interrogate` run with `--fail-under 100` across `DOCSTRING_TARGETS` (`lading`,
-`tests`, `scripts` and `docs`). The command line carries no nested-definition
-exemption. The target prints every scanned definition (`-vv`) and also fails on
-any `MISSED` row, because Interrogate rounds its percentage to one decimal and
-the threshold alone can pass a lone gap. If it passes, the third stage runs the
-pinned Pylint release under managed CPython at the project baseline through
-`uv tool run`. That stage is focused on rule families that complement Ruff,
-especially logging format safety, pattern matching checks, selected
-simplification checks, deprecated standard-library usage, file hygiene, and
-design-size limits. The fourth stage runs a selected allow-list of
+`tests`, `scripts`, `docs` and `benchmarks`). The command line carries no
+nested-definition exemption. The target prints every scanned definition (`-vv`)
+and also fails on any `MISSED` row, because Interrogate rounds its percentage
+to one decimal and the threshold alone can pass a lone gap. If it passes, the
+third stage runs the pinned Pylint release under managed CPython at the project
+baseline through `uv tool run`. That stage is focused on rule families that
+complement Ruff, especially logging format safety, pattern matching checks,
+selected simplification checks, deprecated standard-library usage, file
+hygiene, and design-size limits. The fourth stage runs a selected allow-list of
 `df12-python-lints` checks under CPython at the baseline, evaluating
 version-gated diagnostics against that same baseline. The fifth stage runs
 `ambrleaks`, which scans Syrupy snapshots under `tests` for values that should

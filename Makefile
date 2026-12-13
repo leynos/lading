@@ -279,7 +279,7 @@ check-fmt: $(UV) ## Verify formatting
 	$(MARKDOWN_FORMATTER) --mode check -- $(MDTABLEFIX_RULES)
 
 # Interrogate scans these targets recursively, subject to its default exclusions.
-DOCSTRING_TARGETS ?= lading tests scripts docs
+DOCSTRING_TARGETS ?= lading tests scripts docs benchmarks
 # Level 2 prints a MISSED row per undocumented definition, which the
 # `lint-docstrings` target fails on: the rounded percentage alone can pass a
 # lone gap. The flags carry no nested-definition exemption.
