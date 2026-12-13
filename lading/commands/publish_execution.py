@@ -28,6 +28,7 @@ from lading.commands.publish_metrics import PublishMetrics
 from lading.runtime import (
     CaptureControls,
     CommandDrainError,
+    CommandPreparationError,
     CommandSpawnError,
     CommandTimeoutError,
 )
@@ -62,7 +63,12 @@ def _map_errors(runner: CommandRunner) -> CommandRunner:
             return runner(command, cwd=cwd, env=env, controls=controls)
         except ValueError as exc:
             raise _publish_error(str(exc)) from exc
-        except (CommandDrainError, CommandSpawnError, CommandTimeoutError) as exc:
+        except (
+            CommandDrainError,
+            CommandPreparationError,
+            CommandSpawnError,
+            CommandTimeoutError,
+        ) as exc:
             raise _publish_error(str(exc)) from exc
 
     return invoke

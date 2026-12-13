@@ -1,33 +1,92 @@
-"""Subprocess-backed implementation of the command runner port."""
+"""Cuprum-backed implementation of the command runner port.
+
+This module is lading's single production process edge. Everything lading runs
+-- ``cargo``, ``git``, the configured ``sccache`` wrapper, and any executable a
+test names through the same port -- is spawned here, through cuprum's public
+API, and every result and failure leaves through the ``CommandRunner`` port's
+``(exit_code, stdout, stderr)`` tuple or a
+:mod:`lading.runtime.command_errors` type. No caller sees a cuprum object.
+
+The behaviour reproduced here is recorded as requirements R1 to R5 in
+``docs/lading-design.md`` §7.6 and in
+[ADR-015](../../docs/adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md).
+Three of them shape the code below more than the rest.
+
+* **Environment (R2).** A caller's ``env=None`` means "inherit the parent
+  environment with the C locale pinned"; a supplied mapping means "replace it
+  exactly". Cuprum's ``EnvMode.REPLACE`` starts from an empty environment, so
+  the adapter composes the parent environment itself before the call and never
+  mutates ``os.environ``.
+* **Authorization and resolution (R3).** Cuprum authorizes a *program* and
+  resolves it separately. The adapter builds one per-invocation catalogue that
+  carries :data:`~lading.utils.commands.LADING_CATALOGUE`'s programmes plus the
+  exact program this call named, activates that same catalogue, and refuses to
+  run a program an enclosing scope has bound to another file.
+* **Echo (R4).** Cuprum prefers a sink attribute named ``buffer`` and writes
+  raw bytes to it, which would bypass lading's encoding-fallback decision and
+  its ADR-007 event. The adapter therefore hands cuprum
+  :class:`~lading.runtime.echo_facade.EchoFacade` objects, which expose only
+  ``write`` and ``flush`` and delegate to
+  :func:`lading.runtime.stream_relay.write_to_relay_sink`.
+
+A failed launch is still :class:`CommandSpawnError`, because existing callers
+translate one naming ``cargo`` into ``CargoExecutableNotFoundError``. A
+catalogue, scope, resolver, or binding rejection is the new
+:class:`CommandPreparationError` instead, so a policy decision is never
+reported as a missing binary.
+"""
 
 import collections.abc as cabc
 import logging
-import subprocess
+import os
 import sys
-import threading
+import time
 import typing as typ
 from pathlib import Path
 
-from lading.runtime.command_errors import CommandSpawnError
+from cuprum import (
+    BrokenPipePolicy,
+    ExecutionContext,
+    ForbiddenProgramError,
+    ProcessGroupPolicy,
+    Program,
+    RunOutputOptions,
+    StdinInput,
+    TimeoutExpired,
+    UnknownProgramError,
+    current_context,
+    scoped,
+    sh,
+)
+from cuprum.context import EnvMode
+from cuprum.executable_binding import ExecutableResolutionError
+
+from lading.runtime.command_context import CommandContext
+from lading.runtime.command_errors import (
+    CommandPreparationError,
+    CommandSpawnError,
+    CommandTimeoutError,
+)
+from lading.runtime.echo_facade import EchoFacade
 from lading.runtime.process_env import log_subprocess_environment, normalize_environment
 from lading.runtime.runner import CaptureControls
-from lading.runtime.subprocess_types import SubprocessContext
-from lading.runtime.subprocess_wait import (
-    _drain_stdin_and_wait,
-    _isolates_process_group,
-)
+from lading.utils.commands import catalogue_for
 from lading.utils.process import c_locale_env, log_command_invocation
 from lading.utils.redaction import redact_text
 
-from .stream_relay import RelayCapture, relay_decoded
-from .stream_relay import TextSink as _TextSink
-from .stream_relay import format_thread_name as _format_thread_name
+from .stream_relay import TextSink
 from .stream_relay import write_to_relay_sink as _write_to_relay_sink
 
 if typ.TYPE_CHECKING:
     from .relay_events import StreamName
 
 _LOGGER = logging.getLogger(__name__)
+
+#: Grace between SIGTERM and SIGKILL when a deadline expires, so a timed-out
+#: invocation does not turn into an unbounded wait of its own.
+TERMINATE_GRACE_SECONDS: typ.Final[float] = 2.0
+#: Shortest usable escalation window; a sub-second deadline still gets one.
+_MINIMUM_GRACE_SECONDS: typ.Final[float] = 0.1
 
 
 def _spawn_error(
@@ -46,6 +105,256 @@ def _spawn_error(
     return CommandSpawnError(shown[1], OSError(shown[0]))
 
 
+def granted_grace(timeout: float | None) -> float:
+    """Return how long a timed-out child gets between ``SIGTERM`` and ``SIGKILL``.
+
+    The invocation deadline bounds delivering stdin and waiting, not the
+    cleanup that follows it. A caller that asked for a sub-second deadline
+    still gets a usable escalation window, but cleanup never turns a short
+    deadline into a long one: the child is granted a share of what it was
+    asked to wait, capped by the standard grace.
+
+    Returns
+    -------
+    float
+        Seconds to allow between ``SIGTERM`` and ``SIGKILL``.
+
+    Examples
+    --------
+    >>> granted_grace(None)
+    2.0
+    >>> granted_grace(0.5) < 0.5
+    True
+    """
+    if timeout is None:
+        return TERMINATE_GRACE_SECONDS
+    return min(TERMINATE_GRACE_SECONDS, max(timeout / 5, _MINIMUM_GRACE_SECONDS))
+
+
+def _process_group_policy(timeout: float | None) -> ProcessGroupPolicy:
+    """Return whether one invocation owns a process group.
+
+    Only a timed invocation owns one, and only on POSIX, exactly as before:
+    the deadline has to reach descendants that inherited the child's pipes,
+    while an untimed invocation leaves the child in the caller's group so a
+    terminal signal reaches it as it always has.
+
+    Returns
+    -------
+    ProcessGroupPolicy
+        ``OWN_GROUP`` for a timed POSIX invocation, otherwise ``INHERIT``.
+    """
+    if timeout is not None and os.name == "posix":
+        return ProcessGroupPolicy.OWN_GROUP
+    return ProcessGroupPolicy.INHERIT
+
+
+def _composed_environment(
+    env: cabc.Mapping[str, object] | None,
+) -> dict[str, str]:
+    """Return the exact child environment for one invocation.
+
+    ``env=None`` copies the parent environment so the child inherits it; a
+    supplied mapping replaces it. Either way the C locale is pinned, so a
+    failure classified by matching English output is not defeated by the
+    operator's language.
+
+    Returns
+    -------
+    dict[str, str]
+        The environment the child receives, with no unlisted parent variable.
+    """
+    return c_locale_env(normalize_environment(env))
+
+
+def _output_options(context: CommandContext) -> RunOutputOptions:
+    """Return the capture and echo policy for one invocation.
+
+    Both streams are captured in full, and the caller's ``echo_*`` flags select
+    which are mirrored. ``max_echo_line_bytes=None`` restores lading's
+    unbounded, chunk-for-chunk mirroring, because cuprum's default truncates
+    each echoed line at 64 KiB. ``BEST_EFFORT`` is a second-line guard: the
+    facade absorbs ``BrokenPipeError`` itself, so this should stay unfired.
+
+    Returns
+    -------
+    RunOutputOptions
+        Capture on, echo per stream, unbounded mirroring, and broken-pipe
+        tolerance.
+    """
+    return RunOutputOptions(
+        capture=True,
+        echo_stdout=context.echo_stdout,
+        echo_stderr=context.echo_stderr,
+        max_echo_line_bytes=None,
+        broken_pipe_policy=BrokenPipePolicy.BEST_EFFORT,
+    )
+
+
+def _execution_context(
+    context: CommandContext,
+    *,
+    stdout_sink: EchoFacade,
+    stderr_sink: EchoFacade,
+) -> ExecutionContext:
+    """Return cuprum's execution settings for one invocation.
+
+    Returns
+    -------
+    ExecutionContext
+        Exact-replacement environment, working directory, process-group
+        policy, escalation grace, and the two relay facades.
+    """
+    return ExecutionContext(
+        env=_composed_environment(context.env),
+        env_mode=EnvMode.REPLACE,
+        cwd=context.cwd,
+        process_group=_process_group_policy(context.timeout),
+        cancel_grace=granted_grace(context.timeout),
+        # The facade implements the only two methods cuprum calls on a sink
+        # (``write`` and ``flush``), but it is deliberately not an
+        # ``io.TextIOBase`` and exposes no ``.buffer``. Typing it as ``IO[str]``
+        # at this one boundary keeps the sink honest where it matters.
+        stdout_sink=typ.cast("typ.IO[str]", stdout_sink),
+        stderr_sink=typ.cast("typ.IO[str]", stderr_sink),
+    )
+
+
+def _stdin_source(context: CommandContext) -> StdinInput | None:
+    """Return the stdin payload cuprum should deliver, if any.
+
+    Returns
+    -------
+    StdinInput | None
+        The caller's text payload, or :data:`None` to inherit the parent's
+        standard input.
+    """
+    if context.stdin_data is None:
+        return None
+    return StdinInput(text=context.stdin_data)
+
+
+def _refuse_binding(program: Program) -> None:
+    """Refuse to run ``program`` when an enclosing scope has bound it.
+
+    Authorization names a program and resolution names a file, and cuprum's
+    bindings keep the two apart. An enclosing ``bind_executable`` for the same
+    program is inherited by this scope, so the run would execute the bound file
+    while the allowlist still authorized the registered one. Refusing every
+    binding keeps the decision with registration.
+
+    Raises
+    ------
+    CommandPreparationError
+        If the program is bound by an enclosing scope.
+    """
+    if current_context().executable_binding(program) is None:
+        return
+    message = (
+        f"{program!r} is bound by an enclosing scope; refusing to run an "
+        "executable the catalogue did not authorize"
+    )
+    raise CommandPreparationError(program, RuntimeError(message))
+
+
+def _head_capped(text: str, max_chars: int | None) -> str:
+    """Return the first ``max_chars`` characters of ``text``, when capped.
+
+    The cap bounds what is *retained*, from the head, rather than what the
+    child may emit. That is the contract the release-provenance probe relies
+    on: it treats a capture that reached the cap as truncated and fails closed
+    rather than trusting a record cut at an unlucky offset.
+
+    Returns
+    -------
+    str
+        ``text`` unchanged when there is no cap, otherwise its first
+        ``max_chars`` characters.
+    """
+    if max_chars is None or len(text) <= max_chars:
+        return text
+    return text[:max_chars]
+
+
+def invoke_via_subprocess(
+    program: str,
+    args: tuple[str, ...],
+    context: CommandContext,
+) -> tuple[int, str, str]:
+    """Run one command through cuprum and classify every failure.
+
+    The caller owns the invocation record: :func:`run_logged` logs once and then
+    calls this, and the cmd-mox passthrough calls it directly because it emits
+    its own record.
+
+    Returns
+    -------
+    tuple[int, str, str]
+        Exit code, captured stdout, and captured stderr.
+
+    Raises
+    ------
+    CommandPreparationError
+        If the catalogue, the active scope, or an executable binding refuses
+        the program.
+    CommandSpawnError
+        If the program cannot be started.
+    CommandTimeoutError
+        If the deadline expires, including while a descendant still holds a
+        pipe after the child exited.
+    """
+    registered = Program(program)
+    catalogue = catalogue_for(registered)
+    stdout_sink = EchoFacade(
+        sys.stdout if context.echo_stdout else None, "stdout", context.secrets
+    )
+    stderr_sink = EchoFacade(
+        sys.stderr if context.echo_stderr else None, "stderr", context.secrets
+    )
+    started = time.monotonic()
+    try:
+        with scoped(catalogue=catalogue):
+            _refuse_binding(registered)
+            command = sh.make(registered, catalogue=catalogue)(*args)
+            result = command.run_sync(
+                output=_output_options(context),
+                timeout=context.timeout,
+                context=_execution_context(
+                    context, stdout_sink=stdout_sink, stderr_sink=stderr_sink
+                ),
+                stdin=_stdin_source(context),
+            )
+    except TimeoutExpired as exc:
+        elapsed = time.monotonic() - started
+        raise CommandTimeoutError(
+            program,
+            exc.timeout,
+            termination_seconds=max(0.0, elapsed - exc.timeout),
+        ) from exc
+    except (
+        UnknownProgramError,
+        ForbiddenProgramError,
+        ExecutableResolutionError,
+    ) as exc:
+        # A policy rejection is not a missing binary. ``ForbiddenProgramError``
+        # subclasses ``PermissionError``, so this clause must precede the spawn
+        # one, and ``ExecutableResolutionError`` is a ``RuntimeError`` that a
+        # blanket handler would miss entirely.
+        raise CommandPreparationError(program, exc) from exc
+    except (FileNotFoundError, NotADirectoryError, PermissionError) as exc:
+        error = _spawn_error(program, exc, context.secrets)
+        raise error from (exc if error.reason is exc else None)
+    finally:
+        stdout_sink.close()
+        stderr_sink.close()
+    captured = result.require_captured()
+    return (
+        captured.exit_code,
+        _head_capped(captured.stdout, context.max_capture_chars),
+        _head_capped(captured.stderr, context.max_capture_chars),
+    )
+
+
 def subprocess_runner(
     command: cabc.Sequence[str],
     *,
@@ -53,18 +362,19 @@ def subprocess_runner(
     env: cabc.Mapping[str, object] | None = None,
     controls: CaptureControls | None = None,
 ) -> tuple[int, str, str]:
-    r"""Execute ``command`` in a subprocess.
+    r"""Execute ``command`` through cuprum.
 
     Parameters
     ----------
     command : cabc.Sequence[str]
         Program and arguments to execute.
     cwd : Path | None
-        Optional working directory for the subprocess.
+        Optional working directory for the child.
     env : cabc.Mapping[str, object] | None
         Optional environment mapping. Non-string values (``int``, ``Path``)
         become ``str()``; :func:`lading.utils.process.c_locale_env` then pins
         the C locale so failure classification ignores the operator's language.
+        :data:`None` inherits the parent environment with those pins.
     controls : CaptureControls | None
         Optional stream and deadline controls; :data:`None` mirrors both
         streams and waits indefinitely.
@@ -78,6 +388,9 @@ def subprocess_runner(
     ------
     ValueError
         If ``command`` is empty.
+    CommandPreparationError
+        If the program is refused by the catalogue, the active scope, or an
+        executable binding.
     CommandSpawnError
         If the program cannot be spawned.
     CommandTimeoutError
@@ -89,7 +402,7 @@ def subprocess_runner(
     (0, 'hello\n', '')
     """
     active_controls = controls or CaptureControls()
-    context = SubprocessContext(
+    context = CommandContext(
         cwd=cwd,
         env=env,
         echo_stdout=active_controls.echo_stdout,
@@ -101,7 +414,7 @@ def subprocess_runner(
 
 
 def run_logged(
-    command: cabc.Sequence[str], context: SubprocessContext
+    command: cabc.Sequence[str], context: CommandContext
 ) -> tuple[int, str, str]:
     """Log ``command`` as an external invocation, then run it under ``context``.
 
@@ -117,6 +430,9 @@ def run_logged(
     ------
     ValueError
         If ``command`` is empty.
+    CommandPreparationError
+        If the program is refused by the catalogue, the active scope, or an
+        executable binding.
     CommandSpawnError
         If the program cannot be spawned.
     CommandTimeoutError
@@ -132,6 +448,9 @@ def run_logged(
         else Path(redact_text(str(context.cwd), context.secrets))
     )
     log_command_invocation(_LOGGER, shown, cwd)
+    # The command line itself is logged once, above; only the environment
+    # overrides are worth an extra DEBUG record here.
+    log_subprocess_environment(context.env)
     program, args = split_command(command)
     return invoke_via_subprocess(program, args, context)
 
@@ -167,146 +486,16 @@ def split_command(command: cabc.Sequence[str]) -> tuple[str, tuple[str, ...]]:
     return program, args
 
 
-def _spawn_process(
-    program: str,
-    command: tuple[str, ...],
-    context: SubprocessContext,
-    normalized_env: dict[str, str] | None,
-) -> subprocess.Popen[bytes]:
-    """Create a ``Popen`` instance, mapping ``OSError`` to ``CommandSpawnError``.
-
-    A timed invocation starts in its own process group on POSIX, so the
-    deadline can terminate descendants that inherited its pipes as well as the
-    immediate child. Untimed invocations keep the default process group, so
-    terminal signals reach the child exactly as before.
-
-    Returns
-    -------
-    subprocess.Popen[bytes]
-        The spawned process.
-
-    Raises
-    ------
-    CommandSpawnError
-        If the program cannot be started.
-    """
-    isolate_group = _isolates_process_group(context)
-    try:
-        # This path owns `Popen` directly so relay threads can drain both pipes
-        # before the function returns. S603 is mitigated because `command` is a
-        # pre-split sequence and the default `shell=False` is used.
-        return subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] # pylint: disable=consider-using-with
-            command,
-            cwd=None if context.cwd is None else str(context.cwd),
-            env=normalized_env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            stdin=subprocess.PIPE if context.stdin_data is not None else None,
-            start_new_session=isolate_group,
-        )
-    except OSError as exc:
-        error = _spawn_error(program, exc, context.secrets)
-        raise error from (exc if error.reason is exc else None)
-
-
-def invoke_via_subprocess(
-    program: str,
-    args: tuple[str, ...],
-    context: SubprocessContext,
-) -> tuple[int, str, str]:
-    r"""Spawn ``program`` with ``args`` while proxying its output streams.
-
-    Parameters
-    ----------
-    program : str
-        Program to execute.
-    args : tuple[str, ...]
-        Arguments to pass to ``program``.
-    context : SubprocessContext
-        Working directory, environment, and optional stdin payload.
-
-    Returns
-    -------
-    tuple[int, str, str]
-        Exit code, captured stdout, and captured stderr.
-
-    Raises
-    ------
-    CommandSpawnError
-        If ``program`` cannot be spawned.
-    CommandTimeoutError
-        If ``context.timeout`` expires; the child is terminated and reaped.
-
-    Examples
-    --------
-    >>> context = SubprocessContext()
-    >>> invoke_via_subprocess("echo", ("hello",), context)  # doctest: +SKIP
-    (0, 'hello\n', '')
-    """
-    command = (program, *args)
-    # The command line itself is logged once, at INFO, by
-    # ``subprocess_runner`` via ``log_command_invocation``; only the
-    # environment overrides are worth an extra DEBUG record here.
-    log_subprocess_environment(context.env)
-    normalized_env = c_locale_env(normalize_environment(context.env))
-    process = _spawn_process(program, command, context, normalized_env)
-    stdout_chunks: list[str] = []
-    stderr_chunks: list[str] = []
-    threads = [
-        _start_relay(
-            program,
-            process.stdout,
-            sys.stdout if context.echo_stdout else None,
-            RelayCapture(
-                stdout_chunks, "stdout", context.secrets, context.max_capture_chars
-            ),
-        ),
-        _start_relay(
-            program,
-            process.stderr,
-            sys.stderr if context.echo_stderr else None,
-            RelayCapture(
-                stderr_chunks, "stderr", context.secrets, context.max_capture_chars
-            ),
-        ),
-    ]
-    exit_code = _drain_stdin_and_wait(process, context, threads, program=program)
-    return exit_code, "".join(stdout_chunks), "".join(stderr_chunks)
-
-
-def _start_relay(
-    program: str,
-    source: typ.IO[bytes] | None,
-    sink: _TextSink | None,
-    capture: RelayCapture,
-) -> threading.Thread:
-    """Start the daemon thread that relays and captures one stream.
-
-    Returns
-    -------
-    threading.Thread
-        The started relay thread.
-    """
-    thread = threading.Thread(
-        target=relay_decoded,
-        args=(source, sink, capture),
-        name=_format_thread_name(program, capture.stream),
-        daemon=True,
-    )
-    thread.start()
-    return thread
-
-
 def write_to_sink(
-    sink: _TextSink | None,
+    sink: TextSink | None,
     payload: str,
     stream: StreamName,
-) -> _TextSink | None:
+) -> TextSink | None:
     """Write ``payload`` to ``sink`` without corrupting Unicode output.
 
     Parameters
     ----------
-    sink : _TextSink | None
+    sink : TextSink | None
         Text stream to write to, or :data:`None`.
     payload : str
         Text to write.
@@ -315,7 +504,7 @@ def write_to_sink(
 
     Returns
     -------
-    TextIO | None
+    TextSink | None
         The original sink when it remains usable, otherwise :data:`None`.
 
     Raises
@@ -337,3 +526,14 @@ def write_to_sink(
     """
     active_sink, _binary_sink = _write_to_relay_sink(sink, None, stream, payload)
     return active_sink
+
+
+__all__ = [
+    "TERMINATE_GRACE_SECONDS",
+    "granted_grace",
+    "invoke_via_subprocess",
+    "run_logged",
+    "split_command",
+    "subprocess_runner",
+    "write_to_sink",
+]

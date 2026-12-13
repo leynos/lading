@@ -13,7 +13,6 @@ from cmd_mox import ipc as cmd_mox_ipc
 from lading.commands import publish_execution
 from lading.commands.publish import PublishPreflightError
 from lading.runtime import CaptureControls
-from lading.runtime.stream_relay import RelayCapture, relay_decoded
 from lading.testing import cmd_mox_runner
 
 subprocess_runner = importlib.import_module("lading.runtime.subprocess_runner")
@@ -348,7 +347,7 @@ def test_handle_cmd_mox_passthrough_uses_pwd_for_cwd(
     def _fake_invoke_via_subprocess(
         program: str,
         args: tuple[str, ...],
-        context: subprocess_runner.SubprocessContext,
+        context: subprocess_runner.CommandContext,
     ) -> tuple[int, str, str]:
         """Record the requested cwd and report success without spawning."""
         del program, args
@@ -385,9 +384,7 @@ def test_invoke_via_subprocess_surfaces_spawn_errors() -> None:
 
 def test_invoke_via_subprocess_writes_stdin() -> None:
     """Successful invocations should write provided stdin data."""
-    context = subprocess_runner.SubprocessContext(
-        cwd=None, env=None, stdin_data="payload"
-    )
+    context = subprocess_runner.CommandContext(cwd=None, env=None, stdin_data="payload")
     script = "import sys; data=sys.stdin.read(); sys.stdout.write(data)"
 
     exit_code, stdout, stderr = subprocess_runner.invoke_via_subprocess(
@@ -432,22 +429,6 @@ def test_merge_cmd_mox_path_entries_filters_shim(
     )
     assert "/opt/tools" in merged, (
         "entries from the lookup path must be appended to the merged PATH"
-    )
-
-
-def test_relay_decoded_decodes_and_buffers_text() -> None:
-    """Stream relaying should buffer decoded text and write to sinks."""
-    source = io.BytesIO("hello\nworld\u20ac".encode()[:-1])
-    sink = io.StringIO()
-    buffer: list[str] = []
-
-    relay_decoded(source, sink, RelayCapture(buffer, "stdout"))
-
-    assert "".join(buffer).startswith("hello\nworld"), (
-        "decoded text must be accumulated into the capture buffer"
-    )
-    assert sink.getvalue().startswith("hello\nworld"), (
-        "decoded text must also be mirrored to the sink"
     )
 
 

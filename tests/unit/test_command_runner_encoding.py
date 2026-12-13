@@ -1,6 +1,13 @@
-"""Regression tests for subprocess output encoding boundaries."""
+"""Regression tests for the adapter's output encoding boundaries.
 
-import io
+The adapter now hands cuprum an :class:`~lading.runtime.echo_facade.EchoFacade`
+that delegates every mirroring decision to
+:func:`lading.runtime.stream_relay.write_to_relay_sink`. These tests pin the
+two things that delegation has to preserve: a payload the parent stream cannot
+encode falls back to that stream's UTF-8 binary buffer for the rest of the
+stream, and capture stays raw whatever the mirror does.
+"""
+
 import sys
 import typing as typ
 from importlib import import_module
@@ -8,8 +15,7 @@ from importlib import import_module
 from hypothesis import given
 from hypothesis import strategies as st
 
-from lading.runtime import stream_relay
-from lading.runtime.stream_relay import RelayCapture, relay_decoded
+from lading.runtime.echo_facade import EchoFacade
 from lading.runtime.subprocess_runner import write_to_sink
 from tests.helpers.relay_sinks import _Cp1252Sink, _TextOnlyCp1252Sink
 
@@ -23,8 +29,15 @@ _UNICODE_TEXT = st.text(
 )
 
 
+def _mirror_through_facade(sink: _Cp1252Sink, payload: str) -> None:
+    """Mirror ``payload`` through a facade wrapping ``sink`` and close it."""
+    facade = EchoFacade(sink, "stdout")
+    facade.write(payload)
+    facade.close()
+
+
 class TestSubprocessRunnerEncoding:
-    """Regression coverage for subprocess relay encoding boundaries."""
+    """Regression coverage for the adapter's relay encoding boundaries."""
 
     def test_write_to_sink_falls_back_to_utf8_bytes(self) -> None:
         """Unicode rejected by a text sink should reach its binary buffer intact."""
@@ -53,53 +66,41 @@ class TestSubprocessRunnerEncoding:
             is None
         ), "text-only sink should disable mirroring"
 
-    def test_relay_decoded_preserves_unicode_capture_after_binary_fallback(
-        self,
-    ) -> None:
-        """Mirroring through a binary fallback must not truncate captured output."""
+    def test_facade_mirrors_unicode_through_binary_fallback(self) -> None:
+        """The facade reaches the binary buffer when text encoding fails."""
         payload = "Cargo metadata: ś ń\n"
-        source = io.BytesIO(payload.encode("utf-8"))
         sink = _Cp1252Sink()
-        captured: list[str] = []
 
-        relay_decoded(source, sink, RelayCapture(captured, "stdout"))
+        _mirror_through_facade(sink, payload)
 
-        assert "".join(captured) == payload, (
-            "relay capture should preserve the complete Unicode payload"
-        )
         assert sink.buffer.getvalue() == payload.encode("utf-8"), (
-            "relay should mirror exact UTF-8 bytes"
+            "the facade should mirror exact UTF-8 bytes after the fallback"
         )
 
-    def test_relay_decoded_keeps_binary_mode_after_encoding_fallback(self) -> None:
-        """Relay chunks after fallback should bypass the text sink."""
-        initial_prefix = "initial é\n"
-        initial_chunk = initial_prefix + "a" * (
-            stream_relay._STREAM_CHUNK_SIZE - len(initial_prefix.encode("utf-8"))
-        )
-        fallback_prefix = "ś\n"
-        fallback_chunk = fallback_prefix + "b" * (
-            stream_relay._STREAM_CHUNK_SIZE - len(fallback_prefix.encode("utf-8"))
-        )
-        final_chunk = "later é\n"
-        payload = initial_chunk + fallback_chunk + final_chunk
-        source = io.BytesIO(payload.encode("utf-8"))
+    def test_facade_keeps_binary_mode_after_encoding_fallback(self) -> None:
+        """A chunk after the fallback bypasses the text sink entirely."""
         sink = _Cp1252Sink()
-        captured: list[str] = []
+        facade = EchoFacade(sink, "stdout")
 
-        relay_decoded(source, sink, RelayCapture(captured, "stdout"))
+        # ``ś`` is outside CP1252, so this chunk selects the binary fallback.
+        facade.write("ś\n")
+        event_count = len(sink.events)
+        facade.write("more\n")
+        facade.close()
 
-        expected_bytes = (
-            initial_chunk.encode("cp1252")
-            + fallback_chunk.encode("utf-8")
-            + final_chunk.encode("utf-8")
-        )
-        assert "".join(captured) == payload, (
-            "relay capture should preserve chunks across the encoding transition"
-        )
-        assert sink.buffer.getvalue() == expected_bytes, (
+        # The next chunk must not attempt another text write: the fallback is
+        # sticky for the rest of the stream.
+        assert sink.events[event_count:] == ["binary_write", "binary_flush"], (
             "chunks after fallback should remain UTF-8 rather than return to CP1252"
         )
+
+    def test_facade_disables_a_text_only_sink_and_keeps_writing(self) -> None:
+        """A text-only sink is disabled without raising into the adapter."""
+        facade = EchoFacade(_TextOnlyCp1252Sink(), "stdout")
+
+        assert facade.write("ś\n") == 2, "write reports the characters handed over"
+        facade.write("more\n")
+        facade.close()
 
     def test_invoke_via_subprocess_preserves_unicode_with_narrow_stdout(
         self,
@@ -116,7 +117,7 @@ class TestSubprocessRunnerEncoding:
         exit_code, stdout, stderr = subprocess_runner_module.invoke_via_subprocess(
             sys.executable,
             ("-c", child_script),
-            subprocess_runner_module.SubprocessContext(),
+            subprocess_runner_module.CommandContext(),
         )
 
         assert exit_code == 0, "child process should exit successfully"
@@ -143,23 +144,23 @@ class TestSubprocessRunnerEncoding:
         )
 
     @given(payload=_UNICODE_TEXT)
-    def test_relay_decoded_preserves_unicode_across_binary_transition(
+    def test_facade_preserves_arbitrary_unicode_across_binary_transition(
         self,
         payload: str,
     ) -> None:
-        """Large relay input should capture and mirror arbitrary Unicode exactly."""
-        initial_chunk = "a" * stream_relay._STREAM_CHUNK_SIZE
+        """The facade mirrors arbitrary Unicode exactly across the transition."""
+        initial = "initial é\n"
         remainder = f"{payload}ślater é\n"
-        expected_payload = initial_chunk + remainder
-        source = io.BytesIO(expected_payload.encode("utf-8"))
         sink = _Cp1252Sink()
-        captured: list[str] = []
+        facade = EchoFacade(sink, "stdout")
 
-        relay_decoded(source, sink, RelayCapture(captured, "stdout"))
+        facade.write(initial)
+        facade.write(remainder)
+        facade.close()
 
-        assert "".join(captured) == expected_payload, (
-            "relay capture should preserve arbitrary Unicode across chunks"
-        )
-        assert sink.buffer.getvalue() == expected_payload.encode("utf-8"), (
-            "binary mode should preserve UTF-8 output after the transition"
+        # The first chunk is CP1252-encodable and stays text; from the fallback
+        # onward the bytes are exact UTF-8.
+        expected = initial.encode("cp1252") + remainder.encode("utf-8")
+        assert sink.buffer.getvalue() == expected, (
+            "the binary buffer must hold the post-transition payload as UTF-8"
         )

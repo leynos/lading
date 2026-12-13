@@ -16,7 +16,7 @@ Roadmap item: 5.2, 5.3, and 5.4 in [the roadmap](../roadmap.md), step 5
 
 `lading` is a Python command-line tool that manages Rust workspaces. Its
 production code today spawns every external programme (`cargo`, `git`,
-`sccache`) through one hand-written `subprocess.Popen` adapter,
+`sccache`) through one handwritten `subprocess.Popen` adapter,
 `lading/runtime/subprocess_runner.py`, with a daemon relay thread per stream,
 `waitid(WNOWAIT)`/`os.killpg` deadline handling, and five bespoke failure
 types. The third-party library `cuprum` exists to do exactly this, and lading
@@ -182,9 +182,16 @@ implements phases 5.2 to 5.4, which the earlier plans explicitly deferred.
 - [x] (2026-12-13T00:00Z) Baseline benchmark of the current subprocess runner
   recorded (see `Artefacts and notes`).
 - [ ] DRAFT: this plan.
-- [ ] Stage M1: pin b3 on all six sites and regenerate lockfiles.
-- [ ] Stage M2: implement the cuprum production adapter behind `CommandRunner`.
-- [ ] Stage M3: route every production caller and remove the old backend.
+- [x] (2026-12-13) Stage M1: pin b3 on all six sites and regenerate
+  lockfiles; selection contract green.
+- [x] (2026-12-13) Stage M2 and part of M3: the production adapter now runs
+  through cuprum in `lading/runtime/subprocess_runner.py`, with the echo facade
+  in `lading/runtime/echo_facade.py`, `CommandPreparationError`, the head-cap
+  helper, and the environment and process-group policies. The old wait and
+  deadline machinery, `SubprocessContext`, and the unused relay/`RelayCapture`
+  path are retired. Full suite green at 2977 passed; `make lint` (all stages),
+  `make typecheck`, `make check-fmt`, `make markdownlint` and `make nixie`
+  pass.
 - [ ] Stage M4: migrate test-side process spawns off `subprocess`/`plumbum`.
 - [ ] Stage M5: remove `plumbum`; finish dependency and code cleanup.
 - [ ] Stage M6: post-adoption benchmark and postmortem.

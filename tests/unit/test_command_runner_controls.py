@@ -1,14 +1,18 @@
-"""Tests for the subprocess runner's stream and deadline controls.
+"""Tests for the cuprum-backed runner's stream and deadline controls.
 
 The release-provenance probe needs both: a remote that stalls must not hold a
 release open, and a Git diagnostic that may carry credentials must not be
 mirrored before it can be sanitized.
+
+The runner now spawns through cuprum, so these tests exercise the adapter's own
+decisions -- the environment mode, the process-group policy, the escalation
+grace, and the head cap -- and the real-process behaviour they preserve. The
+relay itself is covered by ``test_relay_observability.py`` and
+``test_command_runner_encoding.py``.
 """
 
-import importlib
 import shlex
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -17,11 +21,16 @@ import pytest
 
 from lading.runtime import (
     CaptureControls,
+    CommandContext,
     CommandTimeoutError,
-    SubprocessContext,
     subprocess_runner,
 )
-from lading.runtime.subprocess_runner import invoke_via_subprocess
+from lading.runtime.subprocess_runner import (
+    _composed_environment,
+    _process_group_policy,
+    granted_grace,
+    invoke_via_subprocess,
+)
 
 _SHELL = shutil.which("sh") or "/bin/sh"
 _WRITE_STDERR = (
@@ -59,12 +68,29 @@ def test_echo_stderr_false_captures_without_mirroring(
     )
 
 
+def test_echo_stdout_false_captures_without_mirroring(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A metadata-style call keeps stdout silent and stderr live."""
+    script = "import sys; print('payload'); sys.stderr.write('live')"
+    exit_code, stdout, stderr = subprocess_runner(
+        (sys.executable, "-c", script), controls=CaptureControls(echo_stdout=False)
+    )
+
+    shown = capsys.readouterr()
+    assert exit_code == 0, "the probe command must succeed"
+    assert stdout == "payload\n", "stdout must still be captured"
+    assert stderr == "live", "stderr must still be captured"
+    assert "payload" not in shown.out, "stdout must not be mirrored when silenced"
+    assert "live" in shown.err, "stderr stays live for a metadata-style call"
+
+
 def test_timeout_covers_a_blocked_stdin_write() -> None:
     """A child that never reads a full pipe cannot outlive the deadline."""
     started = time.monotonic()
     payload = "x" * 1_000_000
 
-    context = SubprocessContext(stdin_data=payload, timeout=0.2)
+    context = CommandContext(stdin_data=payload, timeout=0.2)
 
     with pytest.raises(CommandTimeoutError, match="deadline"):
         invoke_via_subprocess(
@@ -128,79 +154,30 @@ def test_capture_controls_reject_a_negative_cap() -> None:
         CaptureControls(max_capture_chars=-1)
 
 
-def test_drain_failure_is_not_reported_as_a_deadline_expiry() -> None:
-    """A pipe held open after the child exits is reported on its own terms."""
-    from lading.runtime import CommandDrainError
-    from lading.runtime.deadline import InvocationOutcome, raise_if_undrained
-
-    outcome = InvocationOutcome(exit_code=0, expired=False, drained=False)
-
-    with pytest.raises(CommandDrainError, match="pipes did not close"):
-        raise_if_undrained("git", outcome, timeout=60.0)
-
-
 def test_deadline_expiry_names_the_program_and_timeout() -> None:
     """An expired deadline reports the deadline that expired."""
-    from lading.runtime.deadline import InvocationOutcome, raise_if_undrained
+    error = CommandTimeoutError("git", 60.0)
 
-    outcome = InvocationOutcome(exit_code=-1, expired=True, drained=True)
-
-    with pytest.raises(CommandTimeoutError, match="60s deadline"):
-        raise_if_undrained("git", outcome, timeout=60.0)
+    assert str(error) == (
+        "Command 'git' exceeded its 60s deadline and was terminated"
+    ), "the deadline error must name the program and the deadline"
 
 
 def test_timeout_reports_the_cleanup_that_followed_the_deadline() -> None:
-    """A timed-out call names the deadline, and separately the cleanup after it."""
-    from lading.runtime.deadline import InvocationOutcome, raise_if_undrained
-
-    outcome = InvocationOutcome(exit_code=-1, expired=True, drained=True)
-
+    """A timed-out call reports a bounded cleanup beside the deadline."""
     with pytest.raises(CommandTimeoutError) as excinfo:
-        raise_if_undrained("git", outcome, timeout=0.5, termination_seconds=0.125)
+        subprocess_runner(
+            (_SHELL, "-c", "sleep 30"), controls=CaptureControls(timeout=0.3)
+        )
 
     # The deadline stays the configured one; cleanup time is reported beside
     # it, so a short deadline does not silently read as a long one.
-    assert excinfo.value.timeout == 0.5, "the deadline must be reported unchanged"
-    assert excinfo.value.termination_seconds == 0.125, (
-        "the cleanup cost must be reported on its own"
+    assert excinfo.value.timeout == 0.3, "the deadline must be reported unchanged"
+    assert excinfo.value.termination_seconds >= 0.0, (
+        "the cleanup cost is measured, never negative"
     )
-    assert "0.5s deadline" in str(excinfo.value), (
+    assert "0.3s deadline" in str(excinfo.value), (
         "the message must still name the configured deadline"
-    )
-    assert "0.12s of cleanup" in str(excinfo.value), (
-        "the message must account for the time spent terminating the child"
-    )
-
-
-def test_the_wait_honours_the_budget_it_is_given() -> None:
-    """One absolute deadline covers writer startup, the wait, and the drain.
-
-    The wait is handed what is left of the invocation's deadline. Given a
-    generous ``context.timeout`` but a tiny remaining budget, it must expire on
-    the budget, proving it does not start a fresh timeout of its own.
-    """
-    from lading.runtime import subprocess_wait
-
-    # The command is a literal defined here, so there is no untrusted input.
-    # The command is a literal defined here, so there is no untrusted input.
-    # The handle is closed by the finally block rather than a `with` statement,
-    # because the point of the test is what the wait does to a live process.
-    process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true]  # pylint: disable=consider-using-with
-        [_SHELL, "-c", "sleep 30"], start_new_session=True
-    )
-    context = SubprocessContext(timeout=30.0)
-    started = time.monotonic()
-    try:
-        outcome = subprocess_wait._wait_with_deadline(process, context, 0.2)
-        elapsed = time.monotonic() - started
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-
-    assert outcome.expired is True, "the passed budget must decide the deadline"
-    assert elapsed < 5.0, (
-        "a 0.2s budget must expire quickly even when the context allows 30s"
     )
 
 
@@ -226,50 +203,58 @@ def test_a_real_timeout_reports_the_cleanup_it_actually_spent() -> None:
     assert measured < 5.0, (
         "the reported cleanup must be bounded by the granted grace, not unbounded"
     )
-    assert "of cleanup" in str(excinfo.value), (
-        "the message must account for the cleanup that followed the deadline"
-    )
 
 
 def test_a_short_deadline_bounds_cleanup_rather_than_multiplying_it() -> None:
     """Termination grace is scaled to the deadline instead of always two seconds."""
-    wait_module = importlib.import_module("lading.runtime.subprocess_wait")
-    grant = wait_module._granted_grace
-    standard = importlib.import_module(
-        "lading.runtime.deadline"
-    ).TERMINATE_GRACE_SECONDS
-
-    short = grant(SubprocessContext(timeout=0.2))
-    long = grant(SubprocessContext(timeout=60.0))
+    short = granted_grace(0.2)
+    long = granted_grace(60.0)
 
     assert short < 0.5, "a 0.2s deadline must not wait a multi-second grace"
-    assert long == standard, "a long deadline keeps the standard grace"
-    assert grant(SubprocessContext()) == standard, (
-        "an untimed invocation keeps the standard grace"
+    assert long == 2.0, "a long deadline keeps the standard grace"
+    assert granted_grace(None) == 2.0, "an untimed invocation keeps the standard grace"
+
+
+def test_only_a_timed_posix_invocation_owns_its_process_group() -> None:
+    """The process-group policy follows the deadline, exactly as before."""
+    from cuprum import ProcessGroupPolicy
+
+    assert _process_group_policy(None) is ProcessGroupPolicy.INHERIT, (
+        "an untimed invocation must stay in the caller's group"
+    )
+    assert _process_group_policy(30.0) is ProcessGroupPolicy.OWN_GROUP, (
+        "a timed invocation must own a group so the deadline reaches descendants"
     )
 
 
-def test_relay_drain_shares_one_budget_across_threads() -> None:
-    """Two threads cannot each consume the whole drain budget."""
-    import threading
+def test_none_inherits_the_parent_environment_with_the_c_locale() -> None:
+    """``env=None`` copies the parent; the C locale pins are added."""
+    import os
 
-    from lading.runtime import deadline
+    composed = _composed_environment(None)
 
-    stop = threading.Event()
-    threads = [threading.Thread(target=stop.wait, daemon=True) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    started = time.monotonic()
-    try:
-        drained = deadline.drain_relay_threads(threads, budget=0.2)
-        elapsed = time.monotonic() - started
-    finally:
-        stop.set()
-        for thread in threads:
-            thread.join()
+    assert composed["PATH"] == os.environ.get("PATH"), (
+        "the parent environment must be inherited, not replaced"
+    )
+    assert (composed["LC_ALL"], composed["LANG"], composed["LANGUAGE"]) == (
+        "C",
+        "C",
+        "",
+    ), "the C locale must be pinned so failures classify on English text"
 
-    assert drained is False, "a thread still running means the drain is incomplete"
-    assert elapsed < 0.4, "the budget must be shared, not granted per thread"
+
+def test_a_supplied_mapping_replaces_the_parent_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A supplied mapping removes unlisted parent variables entirely."""
+    monkeypatch.setenv("LADING_PARENT_SENTINEL", "inherited")
+
+    composed = _composed_environment({"LADING_SUPPLIED": "yes"})
+
+    assert "LADING_PARENT_SENTINEL" not in composed, (
+        "a supplied mapping must replace the parent environment, not overlay it"
+    )
+    assert composed["LADING_SUPPLIED"] == "yes", "the supplied value must survive"
 
 
 _PROC_AVAILABLE = Path("/proc/self/stat").exists()

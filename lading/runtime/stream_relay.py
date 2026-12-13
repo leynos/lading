@@ -1,30 +1,23 @@
-"""Mirror decoded subprocess output through text or binary parent streams.
+"""Mirror decoded child output through text or binary parent streams.
 
-The helpers keep subprocess capture independent of output mirroring when a
-parent text stream cannot encode decoded UTF-8. Relay callers retain the sink
-state returned by :func:`write_to_relay_sink` for each successive output chunk,
+Cuprum hands each decoded chunk of a child's output to a sink's ``write``. The
+facade in :mod:`lading.runtime.echo_facade` keeps capture independent of that
+mirroring when a parent text stream cannot encode decoded UTF-8: it retains the
+sink state returned by :func:`write_to_relay_sink` for each successive chunk,
 which preserves normal text writes until a Unicode encoding failure selects the
 parent stream's UTF-8 binary buffer.
 
-Typical use is to derive deterministic thread names with
-:func:`format_thread_name`, then pass the active text and binary sinks through
-:func:`write_to_relay_sink` while relaying a subprocess stream.
+:func:`format_thread_name` derives the deterministic thread names the runtime
+still uses for its stdin writer and the cmd-mox relay test double.
 """
 
-import codecs
-import dataclasses as dc
-import logging
 import re
 import typing as typ
 from pathlib import Path
 
-from lading.utils.redaction import SecretRedactor
-
 from .relay_events import StreamName, emit_relay_event
 
 _THREAD_NAME_PATTERN = re.compile(r"[^A-Za-z0-9_.-]+")
-_LOGGER = logging.getLogger(__name__)
-_STREAM_CHUNK_SIZE = 4096
 
 
 class TextSink(typ.Protocol):
@@ -171,111 +164,8 @@ def _write_to_text_sink(
     return sink, None
 
 
-@dc.dataclass(frozen=True, slots=True)
-class RelayCapture:
-    """Where a relayed stream's text is captured, and what is hidden from view.
-
-    Attributes
-    ----------
-    buffer : list[str]
-        Receives every decoded chunk exactly as the child wrote it. Callers
-        parse this, so it is never redacted.
-    stream : StreamName
-        ``"stdout"`` or ``"stderr"`` label for the relayed child stream.
-    secrets : tuple[str, ...]
-        Exact values to replace in the *mirrored* text only.
-    max_chars : int | None
-        Maximum characters appended to ``buffer``, or :data:`None` for no
-        limit. The mirror is never truncated, and the source is still read to
-        its end so a chatty child cannot block on a full pipe.
-    """
-
-    buffer: list[str]
-    stream: StreamName
-    secrets: tuple[str, ...] = ()
-    max_chars: int | None = None
-
-
-@dc.dataclass(slots=True)
-class _CaptureBudget:
-    """Append decoded text to a capture buffer while a character budget remains."""
-
-    buffer: list[str]
-    max_chars: int | None = None
-    captured: int = 0
-
-    def add(self, text: str) -> None:
-        """Append as much of ``text`` as still fits, never exceeding the cap."""
-        if self.max_chars is None:
-            self.buffer.append(text)
-            self.captured += len(text)
-            return
-        remaining = self.max_chars - self.captured
-        if remaining <= 0:
-            return
-        kept = text if len(text) <= remaining else text[:remaining]
-        self.buffer.append(kept)
-        self.captured += len(kept)
-
-
-def _shown(redactor: SecretRedactor | None, text: str, *, final: bool = False) -> str:
-    """Return the part of ``text`` safe to mirror, flushing the tail when ``final``."""
-    if redactor is None:
-        return text
-    return redactor.feed(text) + (redactor.flush() if final else "")
-
-
-def relay_decoded(
-    source: typ.IO[bytes] | None, sink: TextSink | None, capture: RelayCapture
-) -> None:
-    """Forward ``source`` into ``sink`` while capturing it unchanged.
-
-    Captured text is raw; only the mirrored text has ``capture.secrets``
-    replaced, so lading can parse what it captured and still never show a
-    credential.
-
-    Raises
-    ------
-    OSError
-        If reading or closing the source stream fails.
-    ValueError
-        If a stream operation occurs on a closed stream.
-    """  # ruff: ignore[docstring-extraneous-exception] -- raised by _relay_open
-    if source is not None:
-        _relay_open(source, sink, capture)
-
-
-def _relay_open(
-    source: typ.IO[bytes], sink: TextSink | None, capture: RelayCapture
-) -> None:
-    """Relay one open stream; see :func:`relay_decoded`."""
-    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-    redactor = SecretRedactor(capture.secrets) if capture.secrets else None
-    budget = _CaptureBudget(capture.buffer, capture.max_chars)
-    active_sink = sink
-    binary_sink: typ.BinaryIO | None = None
-    try:
-        try:
-            while chunk := source.read(_STREAM_CHUNK_SIZE):
-                text = decoder.decode(chunk)
-                if text:
-                    budget.add(text)
-                active_sink, binary_sink = write_to_relay_sink(
-                    active_sink, binary_sink, capture.stream, _shown(redactor, text)
-                )
-            tail = decoder.decode(b"", final=True)
-            if tail:
-                budget.add(tail)
-            active_sink, binary_sink = write_to_relay_sink(
-                active_sink,
-                binary_sink,
-                capture.stream,
-                _shown(redactor, tail, final=True),
-            )
-        finally:
-            source.close()
-    except OSError, ValueError:  # pragma: no cover - defensive logging guard
-        # Log first, then re-raise into threading.excepthook; join() may still
-        # leave a partial buffer, which is preferable to hiding stream corruption.
-        _LOGGER.exception("Stream relay thread failed")
-        raise
+__all__ = [
+    "TextSink",
+    "format_thread_name",
+    "write_to_relay_sink",
+]

@@ -47,4 +47,47 @@ LADING_CATALOGUE = ProgramCatalogue.from_programs(
     documentation_locations=("docs/lading-design.md#command-execution-migration",),
 )
 
-__all__ = ["CARGO", "GIT", "LADING_CATALOGUE", "SCCACHE"]
+
+def catalogue_for(program: Program) -> ProgramCatalogue:
+    """Return the per-invocation catalogue authorizing ``program``.
+
+    Cuprum authorizes a *program* and resolves it separately, so a run needs a
+    catalogue that names exactly the program it is about to execute. The
+    shared catalogue covers ``cargo``, ``git``, and ``sccache``, but not the
+    absolute path a configured ``RUSTC_WRAPPER`` may name, and not the
+    executables a test puts on ``PATH``. Deriving a catalogue from
+    ``LADING_CATALOGUE`` keeps every shared program's project metadata while
+    adding exactly the one program this invocation asked for -- it never
+    permits "all programs".
+
+    Parameters
+    ----------
+    program : Program
+        The program this invocation will run, as the adapter registered it.
+
+    Returns
+    -------
+    ProgramCatalogue
+        A single-project catalogue covering the shared programmes and
+        ``program``.
+
+    Examples
+    --------
+    >>> catalogue_for(CARGO) is LADING_CATALOGUE
+    True
+    >>> sorted(catalogue_for(Program("/opt/bin/sccache")).allowlist) == sorted(
+    ...     [*LADING_CATALOGUE.allowlist, "/opt/bin/sccache"]
+    ... )
+    True
+    """
+    members = frozenset(LADING_CATALOGUE.allowlist)
+    if program in members:
+        return LADING_CATALOGUE
+    return ProgramCatalogue.from_programs(
+        *sorted(members | {program}),
+        name="lading",
+        documentation_locations=("docs/lading-design.md#command-execution-migration",),
+    )
+
+
+__all__ = ["CARGO", "GIT", "LADING_CATALOGUE", "SCCACHE", "catalogue_for"]

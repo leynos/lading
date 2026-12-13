@@ -17,7 +17,7 @@ from lading.utils.secret_scope import SecretScope
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-    from lading.runtime.subprocess_runner import SubprocessContext
+    from lading.runtime import CommandContext
 
 
 @pytest.mark.parametrize(
@@ -75,7 +75,7 @@ def test_runner_loads_selected_credentials_before_start(
         return CredentialFileRead((marker,))
 
     def run_logged(
-        command: cabc.Sequence[str], context: SubprocessContext
+        command: cabc.Sequence[str], context: CommandContext
     ) -> tuple[int, str, str]:
         """Check the relay's redaction set before returning normal output."""
         assert context.secrets == (marker,), "the relay should receive the file value"

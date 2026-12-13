@@ -686,9 +686,7 @@ reason = "Import preamble only: both modules import the same runner controls and
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/publish.py", "lading/config_validation.py"]
 reason = "Two-line absence guards only: each helper returns early when the input it needs is absent, and the two publish helpers guard unrelated stages (the advisory crate-version check and the last-moment HEAD guard) that run at different points in the workflow. The two guards sit in one module but prove different things at different times, and the other module validates unrelated input (TOML mapping keys). Extracting a shared guard would couple independent publish stages and an unrelated module for two lines."
-[[tool.duplication_gate.allow]]
-members = ["lading/runtime/subprocess_wait.py", "lading/runtime/deadline.py"]
-reason = "Import preamble only: both modules are subprocess-lifetime machinery and open with the same stdlib block (dataclasses, os, signal, subprocess, threading, time, typing). Their responsibilities differ — deadline.py owns the timeout, drain-budget and terminate-and-reap primitives, while subprocess_wait.py orchestrates one invocation's wait, group ownership and drain — and their functions and imports from lading.runtime differ. Sharing the preamble would need a common imports module for no behavioural gain."
+
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"
@@ -800,9 +798,10 @@ reason = "The verifier and the target locator raise ArchiveUnavailableError when
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
 full_name = [
+    "lading.utils.redaction.SecretRedactor.feed",
     "lading.utils.redaction.SecretRedactor.flush",
 ]
-reason = "relay_decoded flushes the held-back tail through its optional redactor at end of stream, which the dead-code scan does not resolve."
+reason = "EchoFacade.write masks each mirrored chunk through the optional redactor's feed, and EchoFacade.close flushes its held-back tail at end of stream; the dead-code scan does not resolve either call through the optional `_redactor` attribute."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
