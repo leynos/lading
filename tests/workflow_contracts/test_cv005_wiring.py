@@ -16,7 +16,8 @@ import tomllib
 from pathlib import Path
 
 import yaml
-from plumbum import local
+
+from tests.helpers import test_commands
 
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = "leynos/lading"
@@ -44,8 +45,9 @@ def _make_n(target: str) -> str:
     pytest contracts.
 
     """
-    with local.cwd(ROOT):
-        return local["make"]("-n", target)
+    exit_code, stdout, stderr = test_commands.run(["make", "-n", target], cwd=ROOT)
+    assert exit_code == 0, stderr
+    return stdout
 
 
 def _pinned_commit() -> str:

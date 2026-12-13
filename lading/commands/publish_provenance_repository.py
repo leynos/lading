@@ -72,6 +72,7 @@ from lading.commands.publish_provenance_remote import (
 from lading.runtime import (
     CaptureControls,
     CommandDrainError,
+    CommandPreparationError,
     CommandSpawnError,
     CommandTimeoutError,
 )
@@ -406,6 +407,7 @@ class CargoReleaseProvenanceRepository:
             )
         except (
             CommandDrainError,
+            CommandPreparationError,
             CommandSpawnError,
             CommandTimeoutError,
             ValueError,

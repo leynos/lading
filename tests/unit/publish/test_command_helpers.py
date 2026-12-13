@@ -8,7 +8,7 @@ import pytest
 
 from lading import cli
 from lading.runtime import subprocess_runner
-from lading.runtime.stream_relay import RelayCapture, relay_decoded
+from lading.runtime.stream_relay import format_thread_name
 from lading.testing import cmd_mox_runner
 from lading.testing.cmd_mox_runner import normalize_cmd_mox_command
 
@@ -28,21 +28,9 @@ def test_normalize_environment_handles_none_and_values() -> None:
 
 def test_format_thread_name_sanitises_paths() -> None:
     """Thread names derived from program paths drop separators."""
-    name = execution._format_thread_name(str(Path("foo") / "tools" / "cargo"), "stdout")
+    name = format_thread_name(str(Path("foo") / "tools" / "cargo"), "stdout")
     assert "stdout" in name, "the thread name must identify the captured stream"
     assert "/" not in name, "path separators must be stripped from thread names"
-
-
-def test_relay_decoded_forwards_and_decodes_bytes() -> None:
-    """Relay helper should decode bytes and echo them into sinks."""
-    source = io.BytesIO(b"alpha")
-    sink = io.StringIO()
-    buffer: list[str] = []
-
-    relay_decoded(source, sink, RelayCapture(buffer, "stdout"))
-
-    assert buffer == ["alpha"], "decoded lines must be appended to the buffer"
-    assert sink.getvalue() == "alpha", "relayed bytes must reach the sink verbatim"
 
 
 def test_write_to_sink_handles_broken_pipe() -> None:

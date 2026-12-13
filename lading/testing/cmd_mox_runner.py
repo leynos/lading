@@ -36,8 +36,8 @@ from cmd_mox import environment as env_mod
 
 from lading.runtime import (
     CaptureControls,
+    CommandContext,
     LadingError,
-    SubprocessContext,
     coerce_text,
 )
 from lading.runtime.subprocess_runner import (
@@ -307,7 +307,7 @@ def _handle_cmd_mox_passthrough(
 
     cwd_value = passthrough_env.get("PWD")
     cwd = None if not cwd_value else Path(cwd_value)
-    context = SubprocessContext(
+    context = CommandContext(
         cwd=cwd,
         env=passthrough_env,
         stdin_data=invocation.stdin or None,

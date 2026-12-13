@@ -31,7 +31,12 @@ from lading.commands.bump_lockfile_paths import (
     LockfileRegenerationError,
     resolve_manifest_paths,
 )
-from lading.runtime import CommandRunner, CommandSpawnError, subprocess_runner
+from lading.runtime import (
+    CommandPreparationError,
+    CommandRunner,
+    CommandSpawnError,
+    subprocess_runner,
+)
 from lading.utils import metrics
 from lading.utils.process import with_detail
 
@@ -286,6 +291,8 @@ def _record_regeneration_results(
 def _regeneration_failure_cause(error: LockfileRegenerationError) -> str:
     """Return the bounded operational cause label for a regeneration error."""
     match error.__cause__:
+        case CommandPreparationError():
+            return "command_preparation"
         case CommandSpawnError():
             return "command_spawn"
         case ValueError():
@@ -393,7 +400,7 @@ def _run_workspace_lockfile_update(
             cwd=regeneration.workspace_root,
             env=regeneration.environ,
         )
-    except (CommandSpawnError, ValueError) as exc:
+    except (CommandPreparationError, CommandSpawnError, ValueError) as exc:
         message = f"Cargo lockfile regeneration failed for {manifest_path}: {exc}"
         raise LockfileRegenerationError(message) from exc
     if exit_code != 0:

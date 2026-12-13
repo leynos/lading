@@ -27,6 +27,10 @@ looking for project guidance, then follow the link that matches the task.
   and the beta2 follow-up: it retires the environment shim, and records a
   broken-pipe policy whose text facade is still to be built in 5.2, with
   `BEST_EFFORT` as that future facade's guard.
+- [Cuprum v0.2.0-beta3 adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md)
+  - the completed phase 5 adoption on `cuprum==0.2.0b3`: before-and-after
+    performance, documentation gaps, API flexibility and ergonomics, and the
+    upstream findings filed as cuprum issues.
 
 ## Migration guides
 
@@ -135,10 +139,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 - [cmd-mox usage guide](cmd-mox-usage-guide.md) - testing guidance for command
   spies, fixtures, and process-boundary assertions.
 - [cuprum users' guide](cuprum-users-guide.md) - vendored reference copy of
-  the `cuprum` 0.2.0-beta2 guide to catalogues, program allowlists, execution
+  the `cuprum` 0.2.0-beta3 guide to catalogues, program allowlists, execution
   scopes, output options, and hooks.
 - [cuprum 0.2.0 migration guide](cuprum-v0-2-0-migration-guide.md) - vendored
-  reference copy of the `cuprum` 0.2.0-beta2 guide to the API changes from
+  reference copy of the `cuprum` 0.2.0-beta3 guide to the API changes from
   0.1.x, including `ScopeConfig` and `RunOutputOptions`.
 - [Lading 0.4.0 migration guide](v0-4-0-migration-guide.md) - the interpreter
   floor moving to CPython 3.14, PyPI publication, the command-line stream

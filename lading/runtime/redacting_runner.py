@@ -34,12 +34,13 @@ from pathlib import Path
 if os.name != "nt":
     import pwd
 
+from lading.runtime.command_context import CommandContext
 from lading.runtime.credentials import (
     read_credential_files,
     warn_about_credential_files,
 )
 from lading.runtime.runner import CaptureControls
-from lading.runtime.subprocess_runner import SubprocessContext, run_logged
+from lading.runtime.subprocess_runner import run_logged
 from lading.utils.redaction import registry_token_values
 
 if typ.TYPE_CHECKING:
@@ -234,7 +235,7 @@ def redacting_runner(
         found = read_credential_files(homes.for_command(cwd, env))
         scope.hide(found.tokens)
         warn_about_credential_files(found.failures, secrets=scope.secrets)
-        context = SubprocessContext(
+        context = CommandContext(
             cwd=cwd,
             env=env,
             echo_stdout=active_controls.echo_stdout,

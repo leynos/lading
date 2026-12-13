@@ -32,7 +32,7 @@ from tests.helpers.publish_digests import (
 from .index_missing_outputs import INDEX_MISSING_STDERR_BETA
 
 if typ.TYPE_CHECKING:
-    from lading.runtime.subprocess_runner import SubprocessContext
+    from lading.runtime import CommandContext
 
 _ALREADY_EXISTS = "error: crate alpha@0.1.0 already exists on crates.io index"
 
@@ -297,7 +297,7 @@ def test_programmatic_discovery_runs_through_the_redacting_runner(
     caplog.set_level(logging.DEBUG)
 
     def child_prints_the_token(
-        command: cabc.Sequence[str], context: SubprocessContext
+        command: cabc.Sequence[str], context: CommandContext
     ) -> tuple[int, str, str]:
         """Run a child that fails printing the token, whatever was asked."""
         del command

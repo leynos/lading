@@ -1387,6 +1387,20 @@ utilities to the highest-level user-facing commands.
 
 ## 7. Command Execution Migration (Phase 5)
 
+**Implementation status (issue #450).** Phase 5 is implemented on cuprum
+`0.2.0b3`. §7.1 through §7.5 are the rationale and the migration plan as they
+were written before the adoption; §7.6 is the policy that was implemented. The
+one production spawn site, `lading/runtime/subprocess_runner.py`, now runs
+through cuprum, the previous wait/deadline/relay machinery is removed, and
+`plumbum` is no longer a dependency. Where the plan below and the
+implementation differ, §7.6 and the
+[adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md) are
+authoritative. Two points are recorded there: `max_capture_chars` is enforced
+during the drain through the echo facade rather than by a native cuprum policy
+(cuprum has no head-bounded capture), and the direct-`subprocess` test fixtures
+are intentionally retained as independent operating-system crosses rather than
+migrated.
+
 ### 7.1. Rationale for Cuprum Adoption
 
 Production command execution is standard-library `subprocess`, centralized in
@@ -2087,6 +2101,28 @@ until a line ending or end of stream, unbounded by `max_echo_line_bytes`. This
 policy makes no bounded-memory claim and adds no truncation limit. It also
 promises no ordering between stdout and stderr; each stream is ordered with
 itself, and the two are relayed concurrently.
+
+Echo delivery runs off the run's event loop through
+`BoundedDelivery(max_queued_bytes=1 MiB, drain_grace_s=1 s)`. A console whose
+reader stops draining therefore cannot block the loop: the write happens on a
+worker, a chunk that does not fit the queue is dropped from presentation and
+reported through `relay_fallbacks`, and a writer still blocked at shutdown is
+abandoned as a daemon thread after the grace. This is what keeps a timed-out or
+cancelled run bounded even when the console has stalled, which synchronous sink
+delivery would not.
+
+`max_capture_chars` is enforced during the drain, not after it. A capped call
+turns cuprum's own capture off and lets the `EchoFacade` accumulate the head up
+to the cap as cuprum echoes each chunk, so the retained text is bounded while
+the child runs: cuprum would otherwise keep the whole stream in memory before a
+head-slice could be taken, and a chatty remote helper could exhaust process
+memory before the provenance probe checked for truncation. The probe still
+reads the head it needs and still fails closed on a capture that reached the
+cap, so its operator-facing contract is unchanged, and the memory the drain
+retains is now bounded by the cap rather than by the child's output. Cuprum's
+`BoundedCapture` is a tail policy and cannot express this head bound, so the
+facade is where the bound lives; see design §7.6.4 and the postmortem's
+upstream finding.
 
 #### 7.6.5. Caller and cmd-mox boundary (R5)
 

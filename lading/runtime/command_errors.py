@@ -15,6 +15,8 @@ Examples
 'git'
 """
 
+import typing as typ
+
 from lading.exceptions import LadingError
 
 # Cleanup taking less than a twentieth of a second is noise in a diagnostic;
@@ -37,7 +39,32 @@ class CommandError(LadingError):
         super().__init__(message)
 
 
-class CommandSpawnError(CommandError):
+class _CausedCommandError(CommandError):
+    """Base for a failure explained by an underlying cause and an action.
+
+    The two subclasses differ only in the verb that names what failed --
+    ``execute`` for a launch that could not start the program, ``prepare`` for
+    a policy that refused to. The verb belongs to the class rather than to the
+    call, so each subclass states it once and the shared reason and message
+    shape live here.
+
+    Attributes
+    ----------
+    program : str
+        Program whose invocation failed.
+    reason : BaseException
+        The underlying failure.
+    """
+
+    _ACTION: typ.ClassVar[str]
+
+    def __init__(self, program: str, reason: BaseException) -> None:
+        """Capture the failed program and the underlying cause."""
+        self.reason = reason
+        super().__init__(program, f"Failed to {self._ACTION} {program!r}: {reason}")
+
+
+class CommandSpawnError(_CausedCommandError):
     """Raised when a command cannot be spawned.
 
     Attributes
@@ -48,10 +75,28 @@ class CommandSpawnError(CommandError):
         The underlying failure raised while spawning.
     """
 
-    def __init__(self, program: str, reason: BaseException) -> None:
-        """Capture the failed program and underlying spawn failure."""
-        self.reason = reason
-        super().__init__(program, f"Failed to execute {program!r}: {reason}")
+    _ACTION = "execute"
+
+
+class CommandPreparationError(_CausedCommandError):
+    """Raised when a command is refused before it is spawned.
+
+    A catalogue rejection, a scope denial, a failed executable resolver, and an
+    enclosing executable binding all report here. They are deliberately not
+    :class:`CommandSpawnError`: a caller that treats a spawn failure as a
+    missing binary -- ``lading.workspace.metadata`` turns one naming ``cargo``
+    into ``CargoExecutableNotFoundError`` -- would otherwise report a policy
+    decision as an absent tool.
+
+    Attributes
+    ----------
+    program : str
+        Program that was refused.
+    reason : BaseException
+        The preparation failure that caused the refusal.
+    """
+
+    _ACTION = "prepare"
 
 
 class CommandTimeoutError(CommandError):
@@ -111,6 +156,7 @@ class CommandDrainError(CommandError):
 __all__ = [
     "CommandDrainError",
     "CommandError",
+    "CommandPreparationError",
     "CommandSpawnError",
     "CommandTimeoutError",
 ]

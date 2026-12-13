@@ -13,7 +13,7 @@ if typ.TYPE_CHECKING:
     import pytest
     from cmd_mox.controller import CmdMox
 
-    from lading.runtime import SubprocessContext
+    from lading.runtime import CommandContext
     from lading.runtime.relay_events import StreamName
 
 
@@ -104,7 +104,7 @@ class _PassthroughProbe:
         self,
         program: str,
         args: tuple[str, ...],
-        context: SubprocessContext,
+        context: CommandContext,
     ) -> tuple[int, str, str]:
         """Stand in for ``invoke_via_subprocess``, relaying the child's output."""
         self.calls.append((program, args, context.stdin_data))
