@@ -236,9 +236,7 @@ def _hidden_end(
     content = strip_quotes(raw, depth) or ""
     if _advance_comment(cursor.comment, depth, list_indent, content):
         return index + 1
-    if unmarked_fence_end(lines, index, list_indent) is not None:
-        return unmarked_fence_end(lines, index, list_indent)
-    return None
+    return unmarked_fence_end(lines, index, list_indent)
 
 
 def _is_violation(lines: cabc.Sequence[str], index: int, text: str) -> bool:
