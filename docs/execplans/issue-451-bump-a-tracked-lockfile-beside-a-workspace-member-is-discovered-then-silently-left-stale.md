@@ -180,6 +180,12 @@ every size count below.
 - Decision: do not add `bump.lockfile_ignore` and do not rewrite the bypassed
   file in place. Rationale: both are larger behavioural changes the issue lists
   as alternatives, not requirements; they would need their own design pass.
+- Decision: name the workspace lockfile Cargo actually reads, rather than
+  hardcoding "the root workspace" and `Cargo.lock`. Rationale: a CodeRabbit
+  review found that planning also accepts a member of a nested workspace, whose
+  effective lockfile is the nested one. `BumpChanges` now carries the
+  `BypassedLockfile` records, so the formatter names the resolved destination
+  for the root case and for a nested member alike.
 
 ## Outcomes & retrospective
 
