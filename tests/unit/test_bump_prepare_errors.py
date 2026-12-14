@@ -92,9 +92,7 @@ def test_prepare_documentation_reports_a_missing_selected_file(
         request.read_source(missing)
         return ()
 
-    monkeypatch.setattr(
-        bump_docs, "_prepare_documentation_updates_with_sources", fake_updates
-    )
+    monkeypatch.setattr(bump_docs, "prepare_documentation_pass", fake_updates)
     builder = PlanBuilder(root=root)
 
     with pytest.raises(BumpTargetExaminationError) as excinfo:

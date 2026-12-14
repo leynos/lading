@@ -48,7 +48,7 @@ def test_the_pass_reports_every_selected_file(
         previous_versions=("0.1.0",),
     )
 
-    result = bump_docs._prepare_documentation_updates_with_sources(
+    result = bump_docs.prepare_documentation_pass(
         tmp_path,
         config_module.DocumentationConfig(globs=("README.md",)),
         request,
@@ -71,7 +71,7 @@ def test_the_pass_reports_references_for_unchanged_files(tmp_path: Path) -> None
         previous_versions=("0.1.0",),
     )
 
-    result = bump_docs._prepare_documentation_updates_with_sources(
+    result = bump_docs.prepare_documentation_pass(
         tmp_path,
         config_module.DocumentationConfig(globs=("README.md",)),
         request,
@@ -128,9 +128,21 @@ def test_prepare_plan_carries_the_checked_count_and_references(
 
 
 def test_excluded_crates_are_not_previous_versions(tmp_path: Path) -> None:
-    """An excluded crate keeps its version, so it is not a previous version."""
-    workspace = workspace_builders._make_workspace(tmp_path)
-    (tmp_path / "README.md").write_text("Nothing relevant.\n", encoding="utf-8")
+    """An excluded crate keeps its version, so it is not a previous version.
+
+    The excluded crate's version is distinct from every updated crate's version
+    and from the target, so the target subtraction cannot mask an excluded-crate
+    leak. The README names that version, so a regression that seeds the advisory
+    from excluded crates would report a hit here.
+    """
+    workspace, _manifests = workspace_builders._build_workspace_with_internal_deps(
+        tmp_path,
+        specs=(
+            workspace_builders._CrateSpec(name="alpha", version="9.9.9"),
+            workspace_builders._CrateSpec(name="beta", version="0.1.0"),
+        ),
+    )
+    (tmp_path / "README.md").write_text("Pinned at 9.9.9.\n", encoding="utf-8")
     configuration = workspace_builders._make_config(
         exclude=("alpha",), documentation_globs=("README.md",)
     )
@@ -143,7 +155,7 @@ def test_excluded_crates_are_not_previous_versions(tmp_path: Path) -> None:
         ),
     )
 
-    plan = bump_pipeline._prepare_plan(context, "0.1.0")
+    plan = bump_pipeline._prepare_plan(context, "2.0.0")
 
     assert not plan.remaining_references, (
         "an excluded crate's version must not be treated as a previous version"

@@ -118,18 +118,20 @@ def test_the_no_change_message_reports_the_checked_count() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("stage", "expected"),
-    [
-        pytest.param(LockfileStage.SKIPPED, "skipped because", id="skipped"),
-        pytest.param(LockfileStage.DISABLED, "disabled", id="disabled"),
-        pytest.param(LockfileStage.REGENERATED, "lockfile", id="regenerated"),
-    ],
-)
+_STAGE_CLAUSES = {
+    LockfileStage.SKIPPED: (
+        "lockfile regeneration skipped because no manifest changed."
+    ),
+    LockfileStage.DISABLED: "lockfile regeneration disabled.",
+    LockfileStage.REGENERATED: "lockfile regeneration reported destinations.",
+}
+
+
+@pytest.mark.parametrize("stage", list(_STAGE_CLAUSES))
 def test_the_no_change_message_reports_the_lockfile_stage(
-    stage: LockfileStage, expected: str
+    stage: LockfileStage,
 ) -> None:
-    """Each stage renders a distinct, accurate clause."""
+    """Each stage renders its own exact clause and no other stage's."""
     message = bump_output._format_no_changes_message(
         "1.2.3",
         dry_run=True,
@@ -140,7 +142,10 @@ def test_the_no_change_message_reports_the_lockfile_stage(
     assert message.startswith("Dry run; no manifest changes required"), (
         f"the dry-run prefix must be kept; got {message!r}"
     )
-    assert expected in message, f"the stage clause must mention {expected!r}"
+    for other, clause in _STAGE_CLAUSES.items():
+        assert (clause in message) is (other is stage), (
+            f"stage {stage.name} must render only its own clause; got {message!r}"
+        )
 
 
 def test_the_no_change_defaults_keep_the_old_sentence() -> None:

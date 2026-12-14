@@ -96,8 +96,12 @@ genuine survivors are reported.
 The previous versions are the distinct `package.version` values of every
 non-excluded workspace crate in the graph loaded before the bump, minus the
 target version. An excluded crate keeps its version, so its version is not a
-previous version. A same-version re-run has no previous version and reports
-nothing, which is correct: there is nothing left to look for.
+previous version. A same-version re-run therefore has no previous version and
+reports nothing. That is a real limitation rather than a clean bill of health:
+after a live bump the manifests carry the target, so a surviving prose
+reference can no longer be recovered by a re-run. Retain the first report, or
+search the selected files for the old version by hand, when a bump is reviewed
+after the fact.
 
 Matching is whole-token. A `v` or `V` prefix is accepted; a longer version, a
 pre-release or build-metadata suffix, and a fourth numeric component are not.
@@ -119,14 +123,20 @@ Remaining references to 0.1.0-beta4 (review by hand):
 - README.md:5
 ```
 
-Line numbers describe the proposed text, which is what a dry run's `--diff`
-already shows. A dry run therefore reports prospective line numbers; a live run
-reports the numbers a reader will find.
+Line numbers describe the documentation pass's own proposal, which is what a
+dry run's `--diff` already shows. A dry run therefore reports prospective line
+numbers. A live run reports the numbers in that proposal too, and a later stage
+that replaces the same path — a transposed crate README, for example — can
+shift them or remove the text they pointed at, so the advisory always describes
+the documentation pass's proposal rather than the file's final contents.
 
 The no-diff sentence becomes
 `No TOML fence or Cargo command needed updating in N documentation file(s).` It
-is accurate whether or not `command_languages` is configured: when it is empty,
-no Cargo command could have required updating.
+names only the checks the pass actually performs: TOML fences are always
+scanned, and Cargo commands only for the configured `command_languages`. When
+`command_languages` is empty, a selected file can still hold a command naming
+the previous version; the advisory reports it through the same scan instead of
+the sentence claiming otherwise.
 
 The no-change message gains the stage disclosure a re-run needs:
 

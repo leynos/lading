@@ -406,8 +406,10 @@ REQ-preserve -> EP-M2, EP-M3 -> existing bump suites and snapshots
 For one selected documentation file the pass produces a proposal `P` (the
 source text after the TOML and command rewrites). Let `V` be the finite set of
 previous versions and `X` the set of 0-based line indices the marker exempts:
-every index inside a fence whose pre-fence comment run contains the marker,
-plus every index whose line text contains the marker.
+
+- every index whose line text contains the marker;
+- every index immediately after a marker-only line; and
+- every index inside a fence whose pre-fence comment run contains the marker.
 
 The scanner returns the ordered set
 
@@ -434,10 +436,12 @@ yields no hits.
 - `INV-preserve`: files whose only changes are rewritten fences still produce
   the same previews, proposals, and summary categories as before.
 
-`L-exempt`: `X` as computed from the proposal equals the set of lines the
-rewrite itself would protect, so a protected fence is never reported. `L-count`:
-`documentation_checked` equals the number of selected files, which is the
-number of files read, independent of how many changed.
+`L-exempt`: every fence the rewrite protects is inside `X`, so a protected
+fence is never reported. The converse does not hold and is not required: a
+prose line can be exempt from the advisory without being protected from
+rewriting, because the marker's advisory form is broader than its rewrite form.
+`L-count`: `documentation_checked` equals the number of selected files, which
+is the number of files read, independent of how many changed.
 
 ### Axioms (trusted, not verified here)
 

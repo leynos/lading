@@ -211,6 +211,12 @@ def _format_no_changes_message(
 def _lockfile_clause(stage: LockfileStage) -> str:
     """Return the no-change sentence's lockfile-stage clause.
 
+    ``REGENERATED`` is named explicitly even though the no-change path cannot
+    reach it today: a manifest change is what makes the plan carry lockfile
+    destinations, and a manifest change means the caller does not take the
+    no-change path. Naming it keeps a future stage from falling through a
+    wildcard and silently borrowing another stage's wording.
+
     Returns
     -------
     str
@@ -221,7 +227,7 @@ def _lockfile_clause(stage: LockfileStage) -> str:
             return "lockfile regeneration skipped because no manifest changed."
         case LockfileStage.DISABLED:
             return "lockfile regeneration disabled."
-        case _:
+        case LockfileStage.REGENERATED:
             return "lockfile regeneration reported destinations."
 
 

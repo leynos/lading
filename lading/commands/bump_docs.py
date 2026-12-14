@@ -6,9 +6,9 @@ snippets in README files) and rewrites version entries to match the target
 workspace version. When ``bump.documentation.command_languages`` is set, it
 also rewrites versions in ``cargo add``, ``cargo install``, and
 ``cargo binstall`` commands inside fences of those languages. The exported
-``prepare_documentation_updates`` returns ``(path, text)`` rows;
-``_prepare_documentation_updates_with_sources`` is the private worker that also
-returns the source text it read, so the documentation preview and the write
+``prepare_documentation_updates`` returns ``(path, text)`` rows.
+``prepare_documentation_pass`` is the public worker that also returns every
+selected file's source and proposal, so the documentation preview and the write
 share one snapshot. The rewriting helpers ``rewrite_markdown_toml_fences`` and
 ``update_toml_snippet_versions`` remain independently testable.
 
@@ -62,6 +62,7 @@ __all__ = [
     "DocumentationPass",
     "DocumentationUpdate",
     "DocumentationUpdateRequest",
+    "prepare_documentation_pass",
     "prepare_documentation_updates",
     "rewrite_markdown_toml_fences",
     "update_toml_snippet_dependencies",
@@ -188,15 +189,13 @@ def prepare_documentation_updates(
     BumpTargetExaminationError
         If a directory or selected file cannot be examined.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by expand_confined_glob
-    result = _prepare_documentation_updates_with_sources(
-        workspace_root, documentation, request
-    )
+    result = prepare_documentation_pass(workspace_root, documentation, request)
     return tuple(
         (update.path, update.proposed) for update in result.updates if update.changed
     )
 
 
-def _prepare_documentation_updates_with_sources(
+def prepare_documentation_pass(
     workspace_root: Path,
     documentation: config_module.DocumentationConfig,
     request: DocumentationUpdateRequest,

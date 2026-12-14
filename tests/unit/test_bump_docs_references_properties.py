@@ -111,6 +111,9 @@ def test_an_acknowledging_marker_silences_every_hit(
         f"<!-- lading: no-bump --> {line}\n" for line in text.split("\n") if line
     )
 
+    assert bump_docs_references.remaining_references(text, (_PREVIOUS,)), (
+        "the unacknowledged control must report a hit, or the result is vacuous"
+    )
     assert not bump_docs_references.remaining_references(acknowledged, (_PREVIOUS,)), (
         "every acknowledged line must be exempt"
     )

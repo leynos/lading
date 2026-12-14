@@ -184,6 +184,14 @@ of this decision are unchanged. The accompanying advisory for references the
 pass leaves behind is
 [ADR-018](adr-0018-report-documentation-references-left-behind.md).
 
+This amendment also supersedes the claim in Option B and in the Decision that
+the default output stays byte-for-byte identical. The advisory ADR-018 adds — a
+`Remaining references to <version> (review by hand):` block — is rendered
+whenever the pass leaves a reference behind, in live and dry runs, so it
+appears in the default output without `--diff`. The `Documentation diff:`
+section itself keeps its established wording and triggering rules, and a run
+with no surviving reference keeps the byte-identical summary.
+
 ## References
 
 - [Issue #373: show what `--dry-run` would change in documentation][issue-373]

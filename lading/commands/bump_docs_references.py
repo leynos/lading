@@ -22,9 +22,13 @@ Examples
 import collections.abc as cabc
 import dataclasses as dc
 import re
+import typing as typ
 
-from lading.commands.bump_docs_markdown import source_lines
 from lading.commands.bump_docs_markers import exempt_line_numbers
+from lading.utils.text import source_lines
+
+if typ.TYPE_CHECKING:  # pragma: no cover - typing helpers only
+    from markdown_it.token import Token
 
 __all__ = ["LineReference", "remaining_references"]
 
@@ -69,6 +73,7 @@ def _version_pattern(version: str) -> re.Pattern[str]:
 def remaining_references(
     markdown_text: str,
     previous_versions: cabc.Iterable[str],
+    tokens: cabc.Sequence[Token] | None = None,
 ) -> tuple[LineReference, ...]:
     r"""Return the surviving references to ``previous_versions``.
 
@@ -79,6 +84,9 @@ def remaining_references(
     previous_versions
         Version strings to look for. An empty string is ignored because it
         would match every position.
+    tokens
+        The document's MarkdownIt tokens, when the caller already parsed it.
+        Supplying them avoids a second parse of the same text.
 
     Returns
     -------
@@ -94,7 +102,7 @@ def remaining_references(
     """
     versions = sorted({version for version in previous_versions if version})
     patterns = tuple((version, _version_pattern(version)) for version in versions)
-    exempt = exempt_line_numbers(markdown_text)
+    exempt = exempt_line_numbers(markdown_text, tokens)
     references: list[LineReference] = []
     for index, line in enumerate(source_lines(markdown_text)):
         if index in exempt:

@@ -206,7 +206,7 @@ def prepare_documentation(
         read_source=read_selected,
         previous_versions=_previous_versions(context, target_version),
     )
-    result = bump_docs._prepare_documentation_updates_with_sources(
+    result = bump_docs.prepare_documentation_pass(
         context.root_path,
         context.configuration.bump.documentation,
         request,

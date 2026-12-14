@@ -60,7 +60,7 @@ def test_prepare_documentation_updates_reads_each_source_once(
         read_source=read_source,
     )
 
-    result = bump_docs._prepare_documentation_updates_with_sources(
+    result = bump_docs.prepare_documentation_pass(
         tmp_path,
         config_module.DocumentationConfig(globs=("README.md",)),
         request,
@@ -117,7 +117,7 @@ def test_prepare_documentation_records_no_preview_without_a_write(
 
     monkeypatch.setattr(
         bump_docs,
-        "_prepare_documentation_updates_with_sources",
+        "prepare_documentation_pass",
         lambda *_args: bump_docs.DocumentationPass(
             updates=(
                 bump_docs.DocumentationUpdate(
@@ -275,7 +275,7 @@ def test_prepare_documentation_updates_propagates_reader_failure(
     )
 
     with pytest.raises(BumpTargetExaminationError, match="boom"):
-        bump_docs._prepare_documentation_updates_with_sources(
+        bump_docs.prepare_documentation_pass(
             tmp_path,
             config_module.DocumentationConfig(globs=("README.md",)),
             request,

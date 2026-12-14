@@ -105,7 +105,10 @@ def is_fence_protected(tokens: cabc.Sequence[Token], fence_index: int) -> bool:
     return False
 
 
-def exempt_line_numbers(markdown_text: str) -> frozenset[int]:
+def exempt_line_numbers(
+    markdown_text: str,
+    tokens: cabc.Sequence[Token] | None = None,
+) -> frozenset[int]:
     r"""Return the 0-based line indices a reader has acknowledged.
 
     A line is exempt when it carries the marker itself, when it immediately
@@ -120,6 +123,9 @@ def exempt_line_numbers(markdown_text: str) -> frozenset[int]:
     ----------
     markdown_text
         The complete Markdown document.
+    tokens
+        The document's MarkdownIt tokens, when the caller already parsed it.
+        Supplying them avoids a second parse of the same text.
 
     Returns
     -------
@@ -137,7 +143,8 @@ def exempt_line_numbers(markdown_text: str) -> frozenset[int]:
     """
     lines = source_lines(markdown_text)
     exempt = _marker_lines(lines)
-    tokens = MarkdownIt("commonmark").parse(markdown_text)
+    if tokens is None:
+        tokens = MarkdownIt("commonmark").parse(markdown_text)
     for index, token in enumerate(tokens):
         if token.type != "fence" or token.map is None:
             continue

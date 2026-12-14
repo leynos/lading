@@ -231,7 +231,7 @@ def test_live_write_matches_proposal_bytes(
         read_source=lambda path: path.path.read_text(encoding="utf-8"),
     )
 
-    result = bump_docs._prepare_documentation_updates_with_sources(
+    result = bump_docs.prepare_documentation_pass(
         tmp_path,
         config_module.DocumentationConfig(globs=("README.md",)),
         request,

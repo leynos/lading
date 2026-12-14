@@ -22,34 +22,83 @@ def _report(text: str, *versions: str) -> list[tuple[int, str]]:
 
 
 @pytest.mark.parametrize(
-    ("line", "reported"),
+    ("line", "reported", "versions"),
     [
-        pytest.param(f"This guide documents Netsuke v{_PREVIOUS}", True, id="prose-v"),
         pytest.param(
-            f"This guide documents Netsuke {_PREVIOUS}", True, id="prose-bare"
+            f"This guide documents Netsuke v{_PREVIOUS}",
+            True,
+            (_PREVIOUS,),
+            id="prose-v",
         ),
         pytest.param(
-            f"See https://example.test/releases/tag/v{_PREVIOUS}", True, id="url"
+            f"This guide documents Netsuke {_PREVIOUS}",
+            True,
+            (_PREVIOUS,),
+            id="prose-bare",
         ),
-        pytest.param(f"expected-version: {_PREVIOUS}", True, id="yaml"),
-        pytest.param(f'"version": "{_PREVIOUS}"', True, id="json"),
-        pytest.param(f"The v{_PREVIOUS} MSI installed to C:", True, id="history"),
-        pytest.param(f"We shipped {_PREVIOUS}.", True, id="sentence-final-period"),
-        pytest.param("Nothing here mentions a version.", False, id="no-version"),
-        pytest.param("The 0.1.0-beta45 build is unrelated.", False, id="longer-token"),
-        pytest.param("The 10.1.0-beta4 build is unrelated.", False, id="longer-prefix"),
         pytest.param(
-            f"We moved from {_PREVIOUS}-rc1 later.", False, id="prefixed-suffix"
+            f"See https://example.test/releases/tag/v{_PREVIOUS}",
+            True,
+            (_PREVIOUS,),
+            id="url",
         ),
-        pytest.param(f"We moved to {_PREVIOUS}+local.", False, id="build-metadata"),
+        pytest.param(f"expected-version: {_PREVIOUS}", True, (_PREVIOUS,), id="yaml"),
+        pytest.param(f'"version": "{_PREVIOUS}"', True, (_PREVIOUS,), id="json"),
         pytest.param(
-            "A version-shaped word 1.2.3.4 stays put.", False, id="four-parts"
+            f"The v{_PREVIOUS} MSI installed to C:",
+            True,
+            (_PREVIOUS,),
+            id="history",
+        ),
+        pytest.param(
+            f"We shipped {_PREVIOUS}.",
+            True,
+            (_PREVIOUS,),
+            id="sentence-final-period",
+        ),
+        pytest.param(
+            "Nothing here mentions a version.",
+            False,
+            (_PREVIOUS,),
+            id="no-version",
+        ),
+        pytest.param(
+            "The 0.1.0-beta45 build is unrelated.",
+            False,
+            (_PREVIOUS,),
+            id="longer-token",
+        ),
+        pytest.param(
+            "The 10.1.0-beta4 build is unrelated.",
+            False,
+            (_PREVIOUS,),
+            id="longer-prefix",
+        ),
+        pytest.param(
+            f"We moved from {_PREVIOUS}-rc1 later.",
+            False,
+            (_PREVIOUS,),
+            id="prefixed-suffix",
+        ),
+        pytest.param(
+            f"We moved to {_PREVIOUS}+local.",
+            False,
+            (_PREVIOUS,),
+            id="build-metadata",
+        ),
+        pytest.param(
+            "A version-shaped word 1.2.3.4 stays put.",
+            False,
+            ("1.2.3",),
+            id="four-parts",
         ),
     ],
 )
-def test_match_boundaries(line: str, *, reported: bool) -> None:
+def test_match_boundaries(
+    line: str, *, reported: bool, versions: tuple[str, ...]
+) -> None:
     """A version token matches whole, never as part of a longer token."""
-    hits = _report(f"{line}\n")
+    hits = _report(f"{line}\n", *versions)
 
     assert bool(hits) is reported, (
         f"{line!r} must be {'reported' if reported else 'ignored'}; got {hits!r}"
