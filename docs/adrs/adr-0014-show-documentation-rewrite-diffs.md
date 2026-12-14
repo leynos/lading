@@ -172,7 +172,7 @@ Each remains listed in the summary as before.
 
 The Decision above specifies that, with no changed documentation, the appended
 text is `No documentation changes.` so the reader can distinguish "nothing
-changed" from a rendering failure. Issue #452[^452] showed that the sentence is
+changed" from a rendering failure. Issue #452[^1] showed that the sentence is
 ambiguous: it is true of the fences the pass scans and false of the document as
 a whole, and it read as "the documentation is up to date".
 
@@ -181,7 +181,7 @@ The sentence is now
 where `N` is the number of documentation files the pass examined. The diff
 rendering, the preview record, the `--diff` requirement, and every other part
 of this decision are unchanged. The accompanying advisory for references the
-pass leaves behind is ADR-018.[^adr-018]
+pass leaves behind is ADR-018.[^2]
 
 This amendment also supersedes the claim in Option B and in the Decision that
 the default output stays byte-for-byte identical. The advisory ADR-018 adds — a
@@ -205,5 +205,5 @@ examines at least one file: the no-change message gains a
 [issue-368]: https://github.com/leynos/lading/issues/368
 [issue-373]: https://github.com/leynos/lading/issues/373
 
-[^452]: <https://github.com/leynos/lading/issues/452>
-[^adr-018]: [adr-0018-report-documentation-references-left-behind.md](adr-0018-report-documentation-references-left-behind.md)
+[^1]: <https://github.com/leynos/lading/issues/452>
+[^2]: [adr-0018-report-documentation-references-left-behind.md](adr-0018-report-documentation-references-left-behind.md)

@@ -30,7 +30,7 @@ No documentation changes.
 
 Both sentences are true of the fences the pass scans. Together they read as
 "the documentation is up to date", which was false: 27 lines still needed a
-human decision. Issue #452[^452] records the reproduction.
+human decision. Issue #452[^1] records the reproduction.
 
 A second reporting gap appeared in the same run. When a bump finds every
 manifest already at the target version, it prints
@@ -200,4 +200,4 @@ plan-before-mutation guarantee.
 
 None.
 
-[^452]: <https://github.com/leynos/lading/issues/452>
+[^1]: <https://github.com/leynos/lading/issues/452>
