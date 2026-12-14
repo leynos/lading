@@ -8,7 +8,10 @@ be kept up to date as work proceeds.
 Status: IN PROGRESS
 
 Branch:
-`issue-451-bump-a-tracked-lockfile-beside-a-workspace-member-is-discovered-then-silently-left-stale`
+
+```plaintext
+issue-451-bump-a-tracked-lockfile-beside-a-workspace-member-is-discovered-then-silently-left-stale
+```
 
 Roadmap item: none. The work closes this issue.[^1]
 
@@ -187,6 +190,12 @@ every size count below.
   effective lockfile is the nested one. `BumpChanges` now carries the
   `BypassedLockfile` records, so the formatter names the resolved destination
   for the root case and for a nested member alike.
+- Decision: a same-version no-op run reports no bypassed file, and the users'
+  guide says so. Rationale: a later CodeRabbit review claimed the formatter
+  drops a bypassed entry when no manifest changes. `_plan_lockfiles` returns
+  ``None`` unless a manifest changes, so the plan carries no bypassed entry on
+  such a run; there is nothing to drop. The guide wording now ties the report
+  to a run that changes a manifest rather than to any run.
 
 ## Outcomes & retrospective
 

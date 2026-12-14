@@ -499,22 +499,23 @@ adjacent `Cargo.toml`, plus any additional manifests listed in
 lockfiles when the workspace is outside a Git repository. A tracked lockfile
 that sits beside a workspace **member** is discovered too, but Cargo reports
 the outer workspace root for that manifest, so the member's own file is not the
-lockfile Cargo writes. When lockfile regeneration is enabled, `lading bump`
-lists such a file in the result body without refreshing it, annotated as not
-regenerated, to say which lockfile Cargo reads instead. A committed snapshot
-beside a member is therefore never left stale without comment. The report
-covers git-discovered files only; a member manifest listed in
-`bump.lockfile_manifests` is an explicit request and is not reported this way.
-`--no-rebuild-lockfiles` plans no lockfiles and reports no such files. The
-result header counts each changed category, e.g. "N manifest(s)", "N
-documentation file(s)", "N readme file(s)", "N lockfile(s)", joined with
-Oxford-comma grammar; a not-regenerated file does not count as a changed
-lockfile. In the per-file body list, manifest paths carry no suffix; the other
-categories carry a parenthetical suffix: `(documentation)` for Markdown docs
-whose TOML code fences were updated, `(readme)` for crate READMEs adopted from
-the workspace README, and `(lockfile)` for regenerated `Cargo.lock` files. In
-dry-run mode, every file is listed, but none are modified (lockfile discovery
-still runs `git ls-files`, which is read-only).
+lockfile Cargo writes. When lockfile regeneration is enabled and the run
+changes a manifest, `lading bump` lists such a file in the result body without
+refreshing it, annotated as not regenerated, to say which lockfile Cargo reads
+instead. A committed snapshot beside a member is therefore never left stale
+without comment. The report covers git-discovered files only; a member manifest
+listed in `bump.lockfile_manifests` is an explicit request and is not reported
+this way. `--no-rebuild-lockfiles`, and a run that changes no manifest, plan no
+lockfiles and report no such files. The result header counts each changed
+category, e.g. "N manifest(s)", "N documentation file(s)", "N readme file(s)",
+"N lockfile(s)", joined with Oxford-comma grammar; a not-regenerated file does
+not count as a changed lockfile. In the per-file body list, manifest paths
+carry no suffix; the other categories carry a parenthetical suffix:
+`(documentation)` for Markdown docs whose TOML code fences were updated,
+`(readme)` for crate READMEs adopted from the workspace README, and
+`(lockfile)` for regenerated `Cargo.lock` files. In dry-run mode, every file is
+listed, but none are modified (lockfile discovery still runs `git ls-files`,
+which is read-only).
 
 Where a member crate sets `readme.workspace = true`, `lading bump` also adopts
 the workspace `README.md` into that crate's directory and rewrites relative
