@@ -183,7 +183,12 @@ budget is set slightly above those plans.
       rendered output against a realistic README.
 - [x] (2026-12-14 04:10Z) `EP-M4` BDD scenarios, documentation, ADR-018,
       ADR-014 amendment, CHANGELOG, roadmap, contents index.
-- [ ] Full gate sequence and hosted review.
+- [x] (2026-12-14 05:00Z) Full gate sequence green locally: `make check-fmt`,
+      `make lint`, `make test` (3281 passed, 31 skipped), `make typecheck`,
+      `make markdownlint`, `make nixie`, `make spelling`; BDD and e2e 203
+      passed. Draft PR
+      [#457](https://github.com/leynos/lading/pull/457) opened.
+- [ ] CodeRabbit review cleared and required checks green.
 
 ## Surprises & discoveries
 
