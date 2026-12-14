@@ -63,6 +63,8 @@ def _mock_cargo_metadata(
     workspace_directory: Path,
     packages: cabc.Sequence[dict[str, typ.Any]],
     member_ids: cabc.Sequence[str],
+    *,
+    tracked_lockfiles: str = "",
 ) -> None:
     """Register a ``cargo metadata`` stub response for behavioural tests.
 
@@ -79,6 +81,9 @@ def _mock_cargo_metadata(
     member_ids:
         Identifiers of workspace members included in ``workspace_members`` of
         the mocked payload.
+    tracked_lockfiles:
+        Newline-terminated ``git ls-files`` output naming the tracked
+        ``Cargo.lock`` files. Empty means no tracked lockfiles.
 
     """
     payload = {
@@ -88,7 +93,7 @@ def _mock_cargo_metadata(
     }
     stub_cargo_metadata(cmd_mox, json.dumps(payload))
     cmd_mox.stub("git").with_args("ls-files", "**/Cargo.lock", "Cargo.lock").returns(
-        exit_code=0, stdout="", stderr=""
+        exit_code=0, stdout=tracked_lockfiles, stderr=""
     ).any_order()
     cmd_mox.stub("cargo::update").with_args(
         "--workspace",
@@ -156,22 +161,13 @@ def given_cargo_metadata_with_member_lockfile(
     )
     (crate_dir / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
     _write_workspace_manifest(workspace_directory, ["crates/alpha"])
-    payload = {
-        "workspace_root": str(workspace_directory),
-        "packages": [_build_package_metadata("alpha", manifest_path, version="0.1.0")],
-        "workspace_members": ["alpha-id"],
-    }
-    stub_cargo_metadata(cmd_mox, json.dumps(payload))
-    cmd_mox.stub("git").with_args("ls-files", "**/Cargo.lock", "Cargo.lock").returns(
-        exit_code=0,
-        stdout="Cargo.lock\ncrates/alpha/Cargo.lock\n",
-        stderr="",
+    _mock_cargo_metadata(
+        cmd_mox,
+        workspace_directory,
+        packages=[_build_package_metadata("alpha", manifest_path, version="0.1.0")],
+        member_ids=["alpha-id"],
+        tracked_lockfiles="Cargo.lock\ncrates/alpha/Cargo.lock\n",
     )
-    cmd_mox.stub("cargo::update").with_args(
-        "--workspace",
-        "--manifest-path",
-        str(workspace_directory / "Cargo.toml"),
-    ).returns(exit_code=0, stdout="", stderr="")
 
 
 @given("the workspace README is removed")

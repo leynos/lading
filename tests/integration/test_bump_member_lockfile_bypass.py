@@ -8,6 +8,7 @@ isolated ``CARGO_HOME`` and offline networking, and pin the resulting bump
 output.
 """
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,9 +44,13 @@ def _isolated_cargo(
 
 
 def _git(repo: Path, *args: str) -> None:
-    """Run a git command in ``repo`` with a fixed test identity."""
-    # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, test fixture setup
-    subprocess.run(
+    """Run a git command in ``repo`` with a fixed test identity.
+
+    ``PATH`` is inherited so a git installed outside ``/usr/bin`` (a Nix
+    profile, for example) still resolves its helpers and hooks. ``HOME`` is
+    pinned to ``repo`` so git cannot read the developer's configuration.
+    """
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, fixture setup
         (_GIT_EXECUTABLE, *args),
         cwd=repo,
         check=True,
@@ -55,7 +60,7 @@ def _git(repo: Path, *args: str) -> None:
             "GIT_AUTHOR_EMAIL": "test@example.com",
             "GIT_COMMITTER_NAME": "test",
             "GIT_COMMITTER_EMAIL": "test@example.com",
-            "PATH": "/usr/bin:/bin",
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(repo),
         },
     )
