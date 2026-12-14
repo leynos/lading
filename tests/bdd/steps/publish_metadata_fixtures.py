@@ -63,7 +63,6 @@ def _install_publish_filter_metadata(
         cmd_mox,
         workspace_directory,
         packages=packages,
-        member_ids=[f"{name}-id" for name, _ in crate_specs],
     )
 
 
@@ -156,5 +155,4 @@ def given_cargo_metadata_with_dependency_chain(
         cmd_mox,
         workspace_directory,
         packages=packages,
-        member_ids=["alpha-id", "beta-id", "gamma-id"],
     )

@@ -62,11 +62,14 @@ def _mock_cargo_metadata(
     cmd_mox: CmdMox,
     workspace_directory: Path,
     packages: cabc.Sequence[dict[str, typ.Any]],
-    member_ids: cabc.Sequence[str],
     *,
     tracked_lockfiles: str = "",
 ) -> None:
     """Register a ``cargo metadata`` stub response for behavioural tests.
+
+    Every package in ``packages`` is a workspace member: the member identifiers
+    are derived from each package's name using the ``<name>-id`` convention the
+    fixtures share, so a caller cannot name a member that has no package.
 
     Parameters
     ----------
@@ -77,10 +80,7 @@ def _mock_cargo_metadata(
         consider when producing metadata.
     packages:
         Sequence of package dictionaries to include in the mocked metadata
-        payload.
-    member_ids:
-        Identifiers of workspace members included in ``workspace_members`` of
-        the mocked payload.
+        payload; each is also listed in ``workspace_members``.
     tracked_lockfiles:
         Newline-terminated ``git ls-files`` output naming the tracked
         ``Cargo.lock`` files. Empty means no tracked lockfiles.
@@ -89,7 +89,7 @@ def _mock_cargo_metadata(
     payload = {
         "workspace_root": str(workspace_directory),
         "packages": list(packages),
-        "workspace_members": list(member_ids),
+        "workspace_members": [f"{package['name']}-id" for package in packages],
     }
     stub_cargo_metadata(cmd_mox, json.dumps(payload))
     cmd_mox.stub("git").with_args("ls-files", "**/Cargo.lock", "Cargo.lock").returns(
@@ -134,7 +134,6 @@ def given_cargo_metadata_sample(
                 version="0.1.0",
             )
         ],
-        member_ids=["alpha-id"],
     )
 
 
@@ -165,7 +164,6 @@ def given_cargo_metadata_with_member_lockfile(
         cmd_mox,
         workspace_directory,
         packages=[_build_package_metadata("alpha", manifest_path, version="0.1.0")],
-        member_ids=["alpha-id"],
         tracked_lockfiles="Cargo.lock\ncrates/alpha/Cargo.lock\n",
     )
 
@@ -238,7 +236,6 @@ def given_cargo_metadata_with_dev_dependency_cycle(
         cmd_mox,
         workspace_directory,
         packages=packages,
-        member_ids=["alpha-id", "beta-id"],
     )
 
 
@@ -291,7 +288,6 @@ def given_cargo_metadata_with_dependency_cycle(
         cmd_mox,
         workspace_directory,
         packages=packages,
-        member_ids=["alpha-id", "beta-id"],
     )
 
 
@@ -337,7 +333,6 @@ def given_cargo_metadata_two_crates(
         cmd_mox,
         workspace_directory,
         packages=crate_entries,
-        member_ids=[f"{name}-id" for name in crate_names],
     )
 
 
@@ -384,5 +379,4 @@ def given_cargo_metadata_with_internal_dependencies(
         cmd_mox,
         workspace_directory,
         packages=packages,
-        member_ids=["alpha-id", "beta-id"],
     )
