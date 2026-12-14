@@ -36,6 +36,7 @@ from lading.utils.confinement import (
 from lading.workspace.graph_paths import graph_relative_manifest
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
+    from lading.commands.bump_docs import DocumentationPass
     from lading.commands.bump_manifests import _BumpContext
     from lading.commands.bump_plan_builder import PlanBuilder
     from lading.workspace import WorkspaceCrate
@@ -173,7 +174,7 @@ def prepare_documentation(
     context: _BumpContext,
     target_version: str,
     builder: PlanBuilder,
-) -> None:
+) -> DocumentationPass:
     """Prepare configured documentation rewrites.
 
     Parameters
@@ -184,6 +185,12 @@ def prepare_documentation(
         Version to apply inside TOML fences.
     builder : PlanBuilder
         Proposal sink.
+
+    Returns
+    -------
+    DocumentationPass
+        The prepared updates, the surviving previous-version references, and
+        the number of files the pass examined.
     """
 
     def read_selected(path: ConfinedPath) -> str:
@@ -198,19 +205,57 @@ def prepare_documentation(
         target_version=target_version,
         updated_crates=context.updated_crate_names,
         read_source=read_selected,
+        previous_versions=_previous_versions(context, target_version),
     )
-    updates = bump_docs._prepare_documentation_updates_with_sources(
+    result = bump_docs._prepare_documentation_updates_with_sources(
         context.root_path,
         context.configuration.bump.documentation,
         request,
     )
-    for path, source, content in updates:
-        if builder.propose(path, content, WriteCategory.DOCUMENTATION, observed=source):
+    for update in result.updates:
+        if not update.changed:
+            continue
+        if builder.propose(
+            update.path,
+            update.proposed,
+            WriteCategory.DOCUMENTATION,
+            observed=update.source,
+        ):
             builder.record_documentation_preview(
-                path,
-                DocumentationPreview(path=path.path, original=source, proposed=content),
+                update.path,
+                DocumentationPreview(
+                    path=update.path.path,
+                    original=update.source,
+                    proposed=update.proposed,
+                ),
             )
-    _log.debug("Prepared %d documentation write(s)", len(updates))
+    _log.debug(
+        "Prepared %d documentation write(s) from %d file(s)",
+        sum(1 for update in result.updates if update.changed),
+        result.checked,
+    )
+    return result
+
+
+def _previous_versions(context: _BumpContext, target_version: str) -> tuple[str, ...]:
+    """Return the versions the workspace recorded before this bump.
+
+    An excluded crate keeps its version, so its version is not a previous
+    version and must not seed the advisory. The target is subtracted for the
+    same reason: a same-version rerun has nothing left to look for.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Distinct, sorted previous versions.
+    """
+    return tuple(
+        sorted({
+            crate.version
+            for crate in context.workspace.crates
+            if crate.name not in context.excluded and crate.version != target_version
+        })
+    )
 
 
 def prepare_readmes(context: _BumpContext, builder: PlanBuilder) -> None:

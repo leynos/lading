@@ -174,14 +174,38 @@ budget is set slightly above those plans.
 - [x] (2026-12-14 01:10Z) `EP-M1` Advisory matcher and marker module
       extracted; unit and property tests green. `source_lines` moved to
       `lading/utils/text.py` to break a markdown/references import cycle.
-- [ ] `EP-M2` Documentation pass reports checked count and remaining
-      references; plan and changes carry them.
-- [ ] `EP-M3` Output rendering: advisory block, reworded no-diff and no-change
-      messages; snapshots updated.
+- [x] (2026-12-14 02:40Z) `EP-M2` Documentation pass reports checked count
+      and remaining references; plan and changes carry them. `LockfileStage`
+      distinguishes a skip from a disabled configuration.
+- [x] (2026-12-14 03:05Z) `EP-M3` Output rendering: advisory block, reworded
+      no-diff and no-change messages; snapshots updated. A marker on its own
+      line also exempts the line below it, discovered while validating the
+      rendered output against a realistic README.
 - [ ] `EP-M4` BDD scenarios, documentation, ADR, CHANGELOG, roadmap.
 - [ ] Full gate sequence and hosted review.
 
 ## Surprises & discoveries
+
+- Observation: an own-line marker did not exempt the paragraph beneath it, so a
+  README written with `<!-- lading: no-bump -->` on its own line above a
+  historical sentence still reported that sentence.
+  Evidence: a temporary workspace showed `- README.md:14` for the line after a
+  marker-only line.
+  Impact: `_marker_lines` now also exempts the line immediately after a
+  marker-only line, which matches how the fence convention is written. Decision
+  D10 records it.
+- Observation: the `sample workspace` BDD fixture rewrites `README.md` after a
+  `Given the workspace file ... contains ...` step placed before it.
+  Evidence: the first draft of the new scenarios lost its README content.
+  Impact: documentation-content steps must follow the metadata fixture, or use
+  the docstring form after it.
+- Observation: `ty check lading` reports one diagnostic in
+  `lading/utils/exception_redaction.py`, a file this work does not touch and
+  which is unchanged from `origin/main`.
+  Evidence: `git log -1 -- lading/utils/exception_redaction.py` and an empty
+  `git diff origin/main --` for the file.
+  Impact: record it as a pre-existing baseline finding; the touched modules
+  typecheck cleanly.
 
 - Observation: `bump_docs_markdown.py` is 427 lines, already above the 400-line
   guideline, and the marker association logic it owns is the only thing the new
@@ -272,6 +296,15 @@ budget is set slightly above those plans.
   marker module, and the renderer's `source_lines` created an import cycle.
   The extraction also matches the 400-line rule, because the renderer was 427
   lines before this change. `utils.text` already owned the shared newline model.
+  Date/Author: 2026-12-14, implementation agent.
+- D10. Decision: a marker-only line also exempts the line immediately after it.
+  Rationale: the documented fence convention writes the marker on its own
+  line, so requiring the marker to share a line with prose would make the
+  advisory unusable for exactly the historical paragraphs it exists to
+  acknowledge. Exempting one line, not a block, keeps the acknowledgement
+  explicit. The alternative — requiring an inline marker on every historical
+  line — was rejected because it rewrites the prose a maintainer is trying to
+  preserve.
   Date/Author: 2026-12-14, implementation agent.
 
 ## Outcomes & retrospective

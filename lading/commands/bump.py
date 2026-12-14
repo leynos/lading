@@ -170,7 +170,9 @@ def _run_initialised(
     if not context.base_options.diff:
         return summary
     diff_text = bump_diff.format_documentation_diff(
-        changes.document_previews, context.root_path
+        changes.document_previews,
+        context.root_path,
+        checked=changes.documentation_checked,
     )
     return f"{summary}\n\nDocumentation diff:\n{diff_text}"
 

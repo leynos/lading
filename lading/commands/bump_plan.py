@@ -15,12 +15,15 @@ from pathlib import Path
 
 from lading.commands import bump_toml
 from lading.commands.bump_manifest_rewrite_model import ManifestRewriteWriteError
-from lading.commands.bump_output import BumpChanges
+from lading.commands.bump_output import BumpChanges, LockfileStage
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from lading.commands.bump_lockfile_bypass import BypassedLockfile
     from lading.commands.bump_lockfile_planning import LockfilePlan
-    from lading.commands.bump_preview import DocumentationPreview
+    from lading.commands.bump_preview import (
+        DocumentationPreview,
+        RemainingReference,
+    )
     from lading.utils.confinement import ConfinedPath
 
 __all__ = [
@@ -78,12 +81,19 @@ class BumpPlan:
     document_previews : tuple[DocumentationPreview, ...]
         Exact original and proposed text for each documentation rewrite, in
         preparation order.
+    documentation_checked : int
+        Number of documentation files the pass examined, whether or not they
+        changed.
+    remaining_references : tuple[RemainingReference, ...]
+        Previous-version references the documentation pass left behind.
     """
 
     target_version: str
     proposals: tuple[PlannedWrite, ...]
     lockfiles: LockfilePlan | None = None
     document_previews: tuple[DocumentationPreview, ...] = ()
+    documentation_checked: int = 0
+    remaining_references: tuple[RemainingReference, ...] = ()
 
     @property
     def manifest_changed(self) -> bool:
@@ -165,6 +175,7 @@ def changes_from_plan(
     *,
     lockfiles: cabc.Sequence[Path] = (),
     bypassed: cabc.Sequence[BypassedLockfile] = (),
+    lockfile_stage: LockfileStage = LockfileStage.DISABLED,
 ) -> BumpChanges:
     """Return the change report for ``plan``.
 
@@ -177,11 +188,15 @@ def changes_from_plan(
     bypassed : cabc.Sequence[BypassedLockfile]
         Discovered tracked lockfiles Cargo does not regenerate, each paired
         with the lockfile Cargo reads instead. Reported, not changed.
+    lockfile_stage : LockfileStage
+        What the lockfile stage did, or would do. Defaults to ``DISABLED`` so a
+        caller that never consults it keeps its current meaning.
 
     Returns
     -------
     BumpChanges
-        Paths grouped by category in the established report order.
+        Paths grouped by category in the established report order, plus the
+        documentation count, the surviving references, and the lockfile stage.
     """
     return BumpChanges(
         manifests=_manifest_paths_for(plan),
@@ -190,6 +205,9 @@ def changes_from_plan(
         lockfiles=_root_first(lockfiles),
         document_previews=plan.document_previews,
         bypassed=tuple(bypassed),
+        documentation_checked=plan.documentation_checked,
+        remaining_references=plan.remaining_references,
+        lockfile_stage=lockfile_stage,
     )
 
 

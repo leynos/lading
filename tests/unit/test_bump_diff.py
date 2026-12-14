@@ -23,7 +23,7 @@ def test_single_fence_diff_snapshot(snapshot: SnapshotAssertion) -> None:
     proposed = original.replace('"0.1.0"', '"1.2.3"')
 
     rendered = bump_diff.format_documentation_diff(
-        [_preview("README.md", original, proposed)], _ROOT
+        [_preview("README.md", original, proposed)], _ROOT, checked=1
     )
 
     assert rendered == snapshot, "the single-fence diff drifted from its snapshot"
@@ -39,7 +39,7 @@ def test_multiple_fences_diff_snapshot(snapshot: SnapshotAssertion) -> None:
     proposed = original.replace('"0.1.0"', '"1.2.3"')
 
     rendered = bump_diff.format_documentation_diff(
-        [_preview("README.md", original, proposed)], _ROOT
+        [_preview("README.md", original, proposed)], _ROOT, checked=1
     )
 
     assert rendered == snapshot, "the multi-fence diff drifted from its snapshot"
@@ -56,6 +56,7 @@ def test_files_are_sorted_in_diff_snapshot(snapshot: SnapshotAssertion) -> None:
             _preview("a-guide.md", original, proposed),
         ],
         _ROOT,
+        checked=2,
     )
 
     assert rendered == snapshot, "the sorted multi-file diff drifted from its snapshot"
@@ -69,6 +70,7 @@ def test_crlf_normalization_notice_snapshot(snapshot: SnapshotAssertion) -> None
     rendered = bump_diff.format_documentation_diff(
         [_preview("README.md", 'alpha = "0.1.0"\r\n', 'alpha = "1.2.3"\n')],
         _ROOT,
+        checked=1,
     )
 
     assert rendered == snapshot, "the CRLF notice drifted from its snapshot"
@@ -81,7 +83,7 @@ def test_missing_final_newline_marker_snapshot(snapshot: SnapshotAssertion) -> N
     proposed = original.replace('"0.1.0"', '"1.2.3"')
 
     rendered = bump_diff.format_documentation_diff(
-        [_preview("README.md", original, proposed)], _ROOT
+        [_preview("README.md", original, proposed)], _ROOT, checked=1
     )
 
     assert rendered == snapshot, "the end-of-file marker drifted from its snapshot"
@@ -91,15 +93,15 @@ def test_missing_final_newline_marker_snapshot(snapshot: SnapshotAssertion) -> N
 
 
 def test_no_documentation_changes() -> None:
-    """An empty or unchanged preview set renders the explicit no-change text."""
+    """An empty or unchanged preview set states what was checked and where."""
     unchanged = _preview("README.md", 'alpha = "0.1.0"\n', 'alpha = "0.1.0"\n')
 
-    assert bump_diff.format_documentation_diff([], _ROOT) == (
-        "No documentation changes."
-    ), "an empty preview set must state that no documentation changes"
-    assert bump_diff.format_documentation_diff([unchanged], _ROOT) == (
-        "No documentation changes."
-    ), "a preview without a textual change must render the same message"
+    assert bump_diff.format_documentation_diff([], _ROOT, checked=0) == (
+        "No TOML fence or Cargo command needed updating in 0 documentation file(s)."
+    ), "an empty preview set must state that nothing needed rewriting"
+    assert bump_diff.format_documentation_diff([unchanged], _ROOT, checked=1) == (
+        "No TOML fence or Cargo command needed updating in 1 documentation file(s)."
+    ), "a preview without a textual change must render the same sentence"
 
 
 def test_only_cr_and_lf_split_file_lines() -> None:
@@ -109,7 +111,7 @@ def test_only_cr_and_lf_split_file_lines() -> None:
     proposed = f"{shared}\nnew\n"
 
     rendered = bump_diff.format_documentation_diff(
-        [_preview("README.md", original, proposed)], _ROOT
+        [_preview("README.md", original, proposed)], _ROOT, checked=1
     )
 
     assert rendered.split("\n") == [
@@ -130,6 +132,7 @@ def test_cr_only_normalization_notice_snapshot(snapshot: SnapshotAssertion) -> N
     rendered = bump_diff.format_documentation_diff(
         [_preview("README.md", 'alpha = "0.1.0"\r', 'alpha = "1.2.3"\n')],
         _ROOT,
+        checked=1,
     )
 
     assert rendered == snapshot, "the CR notice drifted from its snapshot"

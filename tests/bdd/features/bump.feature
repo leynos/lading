@@ -154,3 +154,63 @@ Feature: Lading bump behaviour
     Then the bump command reports manifest updates for "1.2.3"
     And the workspace manifest version is "1.2.3"
     And the crate "alpha" manifest version is "1.2.3"
+
+  Scenario: Bump reports documentation references left behind
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace file "README.md" contains:
+    """
+    # Alpha v0.1.0
+    See https://example.test/releases/tag/v0.1.0
+    """
+    And bump.documentation.globs contains "README.md"
+    When I invoke lading bump 1.2.3 with that workspace using --dry-run
+    Then the CLI output contains "Remaining references to 0.1.0 (review by hand):"
+    And the CLI output contains "- README.md:1"
+    And the CLI output contains "- README.md:2"
+
+  Scenario: A no-bump marker on its own line silences a historical reference
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace file "README.md" contains:
+    """
+    <!-- lading: no-bump -->
+    The v0.1.0 MSI installed.
+
+    Still v0.1.0 here.
+    """
+    And bump.documentation.globs contains "README.md"
+    When I invoke lading bump 1.2.3 with that workspace using --dry-run
+    Then the CLI output contains "- README.md:4"
+    And the CLI output does not contain "- README.md:2"
+
+  Scenario: A same-version rerun states which stages ran
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace file "README.md" contains:
+    """
+    # Alpha
+
+    Only prose about v0.1.0 here.
+    """
+    And bump.documentation.globs contains "README.md"
+    And the workspace manifests record version "1.2.3"
+    And the crate "alpha" README already matches the workspace README
+    When I invoke lading bump 1.2.3 with that workspace
+    Then the CLI output contains "No manifest changes required"
+    And the CLI output contains "Documentation pass checked 1 file(s)"
+    And the CLI output contains "lockfile regeneration skipped because no manifest changed."
+
+  Scenario: A dry run with no rewritable fence states what was checked
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace file "README.md" contains:
+    """
+    # Alpha
+
+    Only prose here.
+    """
+    And bump.documentation.globs contains "README.md"
+    When I invoke lading bump 1.2.3 with that workspace using --dry-run and --diff
+    Then the CLI output contains "Documentation diff:"
+    And the CLI output contains "No TOML fence or Cargo command needed updating in 1 documentation file(s)."

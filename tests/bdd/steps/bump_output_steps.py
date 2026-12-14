@@ -146,3 +146,29 @@ def then_crate_readme_contains(
     assert normalized_expected in contents, (
         f"the {crate_name!r} crate README must contain {expected!r} after the bump"
     )
+
+
+@then(parsers.parse('the CLI output contains "{expected}"'))
+def then_cli_output_contains(cli_run: dict[str, typ.Any], expected: str) -> None:
+    """Assert that the bump output contains ``expected``."""
+    assert cli_run["returncode"] == 0, (
+        f"the output assertion requires a successful bump run; "
+        f"stderr:\n{cli_run['stderr']}"
+    )
+    assert expected in cli_run["stdout"], (
+        f"the output must contain {expected!r}; got:\n{cli_run['stdout']}"
+    )
+
+
+@then(parsers.parse('the CLI output does not contain "{unexpected}"'))
+def then_cli_output_does_not_contain(
+    cli_run: dict[str, typ.Any], unexpected: str
+) -> None:
+    """Assert that the bump output omits ``unexpected``."""
+    assert cli_run["returncode"] == 0, (
+        f"the output assertion requires a successful bump run; "
+        f"stderr:\n{cli_run['stderr']}"
+    )
+    assert unexpected not in cli_run["stdout"], (
+        f"the output must not contain {unexpected!r}; got:\n{cli_run['stdout']}"
+    )

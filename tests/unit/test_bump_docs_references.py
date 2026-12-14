@@ -99,6 +99,27 @@ def test_a_marker_on_the_line_exempts_that_line() -> None:
     assert _report(text) == [(2, _PREVIOUS)], "only the unmarked line may be reported"
 
 
+def test_a_marker_only_line_exempts_the_line_below_it() -> None:
+    """The fence convention's own-line marker acknowledges the next line."""
+    text = (
+        "<!-- lading: no-bump -->\n"
+        f"The v{_PREVIOUS} MSI installed here.\n"
+        "\n"
+        f"Still at v{_PREVIOUS}.\n"
+    )
+
+    assert _report(text) == [(4, _PREVIOUS)], (
+        "only the line below the blank line may be reported"
+    )
+
+
+def test_a_marker_only_line_exempts_only_one_following_line() -> None:
+    """The own-line form acknowledges one line, not a whole paragraph."""
+    text = f"<!-- lading: no-bump -->\nFirst v{_PREVIOUS}.\nSecond v{_PREVIOUS}.\n"
+
+    assert _report(text) == [(3, _PREVIOUS)], "the second line must still be reported"
+
+
 def test_a_marker_before_a_fence_exempts_the_whole_fence() -> None:
     """A protected fence's body lines never appear in the advisory."""
     text = (

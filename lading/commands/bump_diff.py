@@ -22,7 +22,7 @@ Examples
 ...     original='[dependencies]\nalpha = "0.1.0"\n',
 ...     proposed='[dependencies]\nalpha = "1.2.3"\n',
 ... )
->>> print(format_documentation_diff([preview], root))
+>>> print(format_documentation_diff([preview], root, checked=1))
 --- a/README.md
 +++ b/README.md
 @@ -1,2 +1,2 @@
@@ -55,6 +55,8 @@ _CR_NOTICE = (
 def format_documentation_diff(
     previews: cabc.Sequence[DocumentationPreview],
     workspace_root: Path,
+    *,
+    checked: int,
 ) -> str:
     """Return a unified diff for each changed documentation file.
 
@@ -64,18 +66,23 @@ def format_documentation_diff(
         Original and proposed text for every changed documentation file.
     workspace_root
         Workspace root used to render workspace-relative diff headers.
+    checked
+        Documentation files the pass examined, which the no-diff sentence
+        names so a reader can tell "nothing needed rewriting" from "nothing
+        was looked at".
 
     Returns
     -------
     str
         One diff block per file, sorted by path and separated by a blank
-        line. ``No documentation changes.`` when no preview differs.
+        line. When no preview differs, a sentence stating what was checked and
+        how many files it covered.
 
     Examples
     --------
     >>> from pathlib import Path
-    >>> format_documentation_diff([], Path("/ws"))
-    'No documentation changes.'
+    >>> format_documentation_diff([], Path("/ws"), checked=2)
+    'No TOML fence or Cargo command needed updating in 2 documentation file(s).'
     """
     rendered = [
         _format_file_diff(preview, workspace_root)
@@ -83,7 +90,10 @@ def format_documentation_diff(
         if preview.original != preview.proposed
     ]
     if not rendered:
-        return "No documentation changes."
+        return (
+            "No TOML fence or Cargo command needed updating in "
+            f"{checked} documentation file(s)."
+        )
     return "\n\n".join(rendered)
 
 

@@ -126,8 +126,8 @@ def test_a_repeated_bump_reports_no_documentation_change(
     assert readme_path.read_text(encoding="utf-8") == _REWRITTEN_COMMAND_README, (
         "the repeated bump must leave the already-current command unchanged"
     )
-    assert "documentation" not in message, (
-        f"a repeated bump must report no documentation change: {message!r}"
+    assert "(documentation)" not in message, (
+        f"a repeated bump must not list the file as changed: {message!r}"
     )
 
 
@@ -143,8 +143,8 @@ def test_excluded_crates_keep_their_command_versions(
     assert readme_path.read_text(encoding="utf-8") == _COMMAND_README, (
         "an excluded crate's command must keep its version"
     )
-    assert "documentation" not in message, (
-        f"an untouched file must not be reported: {message!r}"
+    assert "(documentation)" not in message, (
+        f"an untouched file must not be listed as changed: {message!r}"
     )
 
 
@@ -207,6 +207,6 @@ def test_an_unconfigured_language_keeps_the_command(
     assert readme_path.read_text(encoding="utf-8") == snapshot(name="readme"), (
         "a command fence must only be scanned when its language is configured"
     )
-    assert "documentation" not in message, (
-        f"an unchanged file must not be reported: {message!r}"
+    assert "(documentation)" not in message, (
+        f"an unchanged file must not be listed as changed: {message!r}"
     )

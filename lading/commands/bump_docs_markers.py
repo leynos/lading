@@ -108,9 +108,12 @@ def is_fence_protected(tokens: cabc.Sequence[Token], fence_index: int) -> bool:
 def exempt_line_numbers(markdown_text: str) -> frozenset[int]:
     r"""Return the 0-based line indices a reader has acknowledged.
 
-    A line is exempt when it carries the marker itself, or when it lies inside a
-    fence whose pre-fence comment run carries it. The fence protection uses the
-    same association as the rewrite, so a fence the documentation pass leaves
+    A line is exempt when it carries the marker itself, when it immediately
+    follows a marker-only line, or when it lies inside a fence whose pre-fence
+    comment run carries the marker. The marker-only form matches how the fence
+    convention is written, so a historical paragraph can be acknowledged by
+    putting the marker on the line above it. The fence protection uses the same
+    association as the rewrite, so a fence the documentation pass leaves
     untouched is also a fence the advisory leaves unreported.
 
     Parameters
@@ -128,11 +131,12 @@ def exempt_line_numbers(markdown_text: str) -> frozenset[int]:
     >>> text = "<!-- lading: no-bump -->\n```toml\nversion = \"1.0.0\"\n```\n"
     >>> sorted(exempt_line_numbers(text))
     [0, 1, 2, 3]
+    >>> text = "<!-- lading: no-bump -->\nKept at v1.0.0.\nStill tracked.\n"
+    >>> sorted(exempt_line_numbers(text))
+    [0, 1]
     """
     lines = source_lines(markdown_text)
-    exempt = {
-        index for index, line in enumerate(lines) if contains_no_bump_marker(line)
-    }
+    exempt = _marker_lines(lines)
     tokens = MarkdownIt("commonmark").parse(markdown_text)
     for index, token in enumerate(tokens):
         if token.type != "fence" or token.map is None:
@@ -141,3 +145,37 @@ def exempt_line_numbers(markdown_text: str) -> frozenset[int]:
             start, end = token.map
             exempt.update(range(start, end))
     return frozenset(exempt)
+
+
+def _marker_lines(lines: cabc.Sequence[str]) -> set[int]:
+    """Return the indices a marker acknowledges through its own position.
+
+    A line that carries the marker is exempt. A line that consists only of
+    comment text and the marker also exempts the next line, mirroring the
+    fence convention where the marker sits on its own line above what it
+    acknowledges.
+
+    Returns
+    -------
+    set[int]
+        The exempt indices contributed by in-line markers.
+    """
+    exempt: set[int] = set()
+    for index, line in enumerate(lines):
+        if not contains_no_bump_marker(line):
+            continue
+        exempt.add(index)
+        if _is_marker_only(line) and index + 1 < len(lines):
+            exempt.add(index + 1)
+    return exempt
+
+
+def _is_marker_only(line: str) -> bool:
+    """Return whether ``line`` holds nothing but the marker comment.
+
+    Returns
+    -------
+    bool
+        ``True`` when the line's only content is the marker.
+    """
+    return _HTML_COMMENT_BLOCK.fullmatch(f"{line.rstrip()}\n") is not None

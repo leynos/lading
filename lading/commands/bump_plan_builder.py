@@ -24,8 +24,10 @@ from lading.utils.confinement import (
 from lading.utils.text import normalize_newlines
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
+    import collections.abc as cabc
+
     from lading.commands.bump_lockfile_planning import LockfilePlan
-    from lading.commands.bump_preview import DocumentationPreview
+    from lading.commands.bump_preview import DocumentationPreview, RemainingReference
 
 __all__ = ["PlanBuilder"]
 
@@ -313,6 +315,8 @@ class PlanBuilder:
         *,
         target_version: str,
         lockfiles: LockfilePlan | None,
+        documentation_checked: int = 0,
+        remaining_references: cabc.Sequence[RemainingReference] = (),
     ) -> BumpPlan:
         """Return the frozen plan in deterministic commit order.
 
@@ -322,6 +326,10 @@ class PlanBuilder:
             Version applied by the run.
         lockfiles : LockfilePlan | None
             Planned lockfile regeneration, if any.
+        documentation_checked : int
+            Number of documentation files the pass examined.
+        remaining_references : cabc.Sequence[RemainingReference]
+            Previous-version references the pass left behind.
 
         Returns
         -------
@@ -342,6 +350,8 @@ class PlanBuilder:
             proposals=proposals,
             lockfiles=lockfiles,
             document_previews=tuple(self._document_previews.values()),
+            documentation_checked=documentation_checked,
+            remaining_references=tuple(remaining_references),
         )
 
     def _rank(self, key: _ProposalKey) -> tuple[int, str]:
