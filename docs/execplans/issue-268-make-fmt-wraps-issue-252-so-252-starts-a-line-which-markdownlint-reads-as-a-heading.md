@@ -245,6 +245,11 @@ repository's tracked content is stable under it.
       end it and an indented opener is recognized; require a heading-like word
       after a `)` section so `55) and more` is rejected; and correct the
       discovery docstring to say it selects lowercase `*.md` only.
+- [x] EP-M2 sixth review round: track the list item that owns a comment, so a
+      sibling item ends it and an outdent ends it; recognize a comment that
+      opens on the list marker's line; commit a fence opener's list state so
+      the line after the fence is read at the right column; and use `lstat` in
+      discovery so an unreadable path fails rather than vanishing.
 
 ## Surprises & discoveries
 
