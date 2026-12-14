@@ -133,9 +133,26 @@ def is_ignored(relative: str, patterns: cabc.Sequence[str]) -> bool:
     return any(path.full_match(pattern) for pattern in patterns)
 
 
-def _is_present(path: Path) -> bool:
-    """Return whether ``path`` is there to read, keeping dangling symlinks."""
-    return path.exists() or path.is_symlink()
+def _is_readable_entry(path: Path) -> bool:
+    """Return whether ``path`` has a directory entry to read.
+
+    ``lstat`` distinguishes an absent path from one that cannot be inspected:
+    on Python 3.14 both ``exists`` and ``is_symlink`` return ``False`` for any
+    ``OSError``, which would drop an unreadable file from the scan silently.
+    Only ``FileNotFoundError`` means "gone"; every other error is re-raised so
+    the contract fails loudly, as its module docstring promises. A dangling
+    symlink still has a directory entry and is kept, failing later at the read.
+
+    Returns
+    -------
+    bool
+        Whether the entry exists, or a non-absence error prevented the check.
+    """
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def discovered_markdown(root: Path) -> list[str]:
@@ -180,5 +197,5 @@ def discovered_markdown(root: Path) -> list[str]:
     return sorted(
         name
         for name in completed.stdout.split("\0")
-        if name and _is_present(root / name)
+        if name and _is_readable_entry(root / name)
     )
