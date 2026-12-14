@@ -199,6 +199,48 @@ def _comment_after(state: _CommentState, container: _Container, content: str) ->
     return False
 
 
+@dc.dataclass(slots=True)
+class _Cursor:
+    """What one scan has seen so far: the open list levels and comment."""
+
+    levels: _ListLevels = dc.field(default_factory=dict)
+    comment: _CommentState = dc.field(default_factory=_CommentState)
+
+
+def _hidden_end(
+    lines: cabc.Sequence[str],
+    index: int,
+    list_indent: int,
+    cursor: _Cursor,
+) -> int | None:
+    """Return where a fence or comment starting at ``index`` ends, if any.
+
+    The comment is updated for this line before the fence is looked for, so
+    backticks inside a comment are comment content rather than a fence opener,
+    and a line that leaves the comment's container is examined rather than
+    skipped.
+
+    Returns
+    -------
+    int | None
+        The index to resume at after hidden content, or ``None`` when the line
+        at ``index`` is ordinary Markdown.
+    """
+    raw = lines[index]
+    depth = quote_depth(raw)
+    content = strip_quotes(raw, depth) or ""
+    container = _container(depth, list_indent)
+    if _comment_after(cursor.comment, container, dedent(content, list_indent)):
+        return index + 1
+    return unmarked_fence_end(lines, index, list_indent)
+
+
+def _is_violation(lines: cabc.Sequence[str], index: int, text: str) -> bool:
+    """Return whether the digit-led heading at ``index`` must not exist."""
+    follows_prose = index > 0 and not _is_blank(lines[index - 1])
+    return follows_prose or not _is_numbered_section(text)
+
+
 def numbered_section_violations(lines: cabc.Sequence[str]) -> list[Violation]:
     """Return the digit-led headings in ``lines`` that must not exist.
 
@@ -219,29 +261,20 @@ def numbered_section_violations(lines: cabc.Sequence[str]) -> list[Violation]:
         One ``(line_number, text)`` pair per violation, numbered from one.
     """
     found: list[Violation] = []
-    levels: _ListLevels = {}
-    comment = _CommentState()
+    cursor = _Cursor()
     index = 0
     while index < len(lines):
         raw = lines[index]
         depth = quote_depth(raw)
         content = strip_quotes(raw, depth) or ""
-        list_indent = _container_indent(levels, depth, raw)
-        container = _container(depth, list_indent)
-        # The container is known before the comment is read, so a line that
-        # leaves the comment's container is examined rather than skipped.
-        if _comment_after(comment, container, dedent(content, list_indent)):
-            index += 1
-            continue
-        fence_end = unmarked_fence_end(lines, index, list_indent)
-        if fence_end is not None:
-            index = fence_end
+        list_indent = _container_indent(cursor.levels, depth, raw)
+        resume = _hidden_end(lines, index, list_indent, cursor)
+        if resume is not None:
+            index = resume
             continue
         match = _CANDIDATE.match(dedent(content, list_indent))
-        if match is not None:
-            follows_prose = index > 0 and not _is_blank(lines[index - 1])
-            if follows_prose or not _is_numbered_section(match.group("text")):
-                found.append((index + 1, raw.strip()))
+        if match is not None and _is_violation(lines, index, match.group("text")):
+            found.append((index + 1, raw.strip()))
         index += 1
     return found
 
@@ -259,6 +292,16 @@ def scan_markdown(
     patterns: cabc.Sequence[str],
 ) -> list[str]:
     """Return every violation message across ``paths``, ignoring ``patterns``.
+
+    Parameters
+    ----------
+    root : Path
+        The repository root the paths are relative to.
+    paths : collections.abc.Iterable[str]
+        Repository-relative POSIX paths to scan.
+    patterns : collections.abc.Sequence[str]
+        Globs to skip, as ``tests.helpers.markdown_headings_files.ignores``
+        returns them.
 
     Returns
     -------

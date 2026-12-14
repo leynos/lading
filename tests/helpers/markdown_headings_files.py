@@ -12,6 +12,7 @@ exists but cannot be read still reaches the read and fails there.
 
 import collections.abc as cabc
 import json
+import re
 import shutil
 import subprocess
 import typing as typ
@@ -48,49 +49,46 @@ def _git_binary() -> str:
     return found
 
 
+#: One JSONC token: a string (kept), or a line or block comment (dropped).
+#: Matching the string alternative first is what keeps ``//`` inside a string
+#: from being read as a comment, and an escaped quote from ending one early. A
+#: block comment that never closes is matched to the end of the text.
+_JSONC_TOKEN = re.compile(
+    r'(?P<string>"(?:\\.|[^"\\])*")'
+    r"|(?P<line>//[^\n]*)"
+    r"|(?P<block>/\*.*?(?:\*/|$))",
+    re.DOTALL,
+)
+
+
+def _kept_token(match: re.Match[str]) -> str:
+    """Return a matched string token, and nothing for a comment."""
+    return match.group("string") or ""
+
+
 def strip_json_comments(text: str) -> str:
     """Remove ``//`` and ``/* */`` comments that sit outside JSON strings.
+
+    Parameters
+    ----------
+    text : str
+        The JSONC document.
 
     Returns
     -------
     str
         The text with comments removed, ready for :mod:`json`.
     """
-    stripped: list[str] = []
-    index = 0
-    in_string = False
-    while index < len(text):
-        character = text[index]
-        if in_string:
-            stripped.append(character)
-            if character == "\\":
-                stripped.append(text[index + 1])
-                index += 2
-                continue
-            if character == '"':
-                in_string = False
-            index += 1
-            continue
-        if character == '"':
-            in_string = True
-            stripped.append(character)
-            index += 1
-            continue
-        if text.startswith("//", index):
-            newline = text.find("\n", index)
-            index = len(text) if newline == -1 else newline
-            continue
-        if text.startswith("/*", index):
-            closing = text.find("*/", index + 2)
-            index = len(text) if closing == -1 else closing + 2
-            continue
-        stripped.append(character)
-        index += 1
-    return "".join(stripped)
+    return _JSONC_TOKEN.sub(_kept_token, text)
 
 
 def ignores(root: Path) -> tuple[str, ...]:
     """Return the ``ignores`` globs from the Markdownlint configuration.
+
+    Parameters
+    ----------
+    root : Path
+        The repository root holding ``.markdownlint-cli2.jsonc``.
 
     Returns
     -------
@@ -119,6 +117,13 @@ def is_ignored(relative: str, patterns: cabc.Sequence[str]) -> bool:
     :meth:`PurePosixPath.full_match` applies them the same way, including the
     ``**`` segments.
 
+    Parameters
+    ----------
+    relative : str
+        A repository-relative POSIX path.
+    patterns : collections.abc.Sequence[str]
+        The ignore globs, as :func:`ignores` returns them.
+
     Returns
     -------
     bool
@@ -138,6 +143,11 @@ def discovered_markdown(root: Path) -> list[str]:
 
     Git supplies the set: tracked files plus untracked files it does not
     ignore, which is the same population ``make check-fmt`` formats.
+
+    Parameters
+    ----------
+    root : Path
+        The repository root to query.
 
     Returns
     -------

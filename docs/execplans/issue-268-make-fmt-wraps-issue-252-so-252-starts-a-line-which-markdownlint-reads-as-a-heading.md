@@ -79,7 +79,7 @@ Hard invariants. Violation requires escalation, not a workaround.
   `tests/workflow_contracts/test_coverage_ownership.py`.
 - No per-file exemptions in the new detector. If a genuine heading trips it,
   widen the accepted shape instead.
-- Do not change the versions the guide records: mdtablefix 0.6.0 minimum, CI
+- Do not change the versions the guide records: mdtablefix 0.6.1 minimum, CI
   0.6.1, `cargo binstall mdtablefix@0.6.1`.
 - Do not retroactively edit completed execplans.
 
