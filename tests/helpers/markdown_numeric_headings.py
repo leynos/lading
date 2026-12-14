@@ -13,43 +13,35 @@ numbered-section forms, such as ``1. Overview``, ``4a. Title``, ``1.2. Step``,
 or the dated ``2026-11-22:`` addendum form. Fenced code and HTML comments are
 skipped, because neither can produce an ATX heading.
 
-:func:`discovered_markdown` supplies the file set the linter reads: tracked and
-non-ignored untracked Markdown, minus the ``ignores`` in
-``.markdownlint-cli2.jsonc``, which :func:`ignores` and :func:`is_ignored`
-apply.
+:func:`scan_markdown` applies the detector to a file set that
+``tests/helpers/markdown_headings_files.py`` supplies, which is the population
+``markdownlint-cli2`` lints.
 
 Only HTML comments are recognised among HTML blocks. The other CommonMark HTML
 block forms (``<div>`` and friends) can also hide a ``#`` from the linter, but
 they are rare in prose and none appears in this repository; a file that gains
 one can extend this scanner rather than have the contract fail on it.
+
+Only a line whose own content is digit-led is a candidate. A heading sharing a
+line with a list marker, such as ``- # 252) foo``, is therefore not reported:
+the formatter never manufactures that shape from prose, because a wrapped list
+item continues on an indented line, which this module does examine.
 """
 
 import collections.abc as cabc
-import json
 import re
-import shutil
-import subprocess
-import typing as typ
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from tests.helpers.markdown_fence_scan import (
+    dedent,
     list_context,
     quote_depth,
     strip_quotes,
     unmarked_fence_end,
 )
+from tests.helpers.markdown_headings_files import is_ignored
 
-__all__ = [
-    "MARKDOWNLINT_CONFIG",
-    "discovered_markdown",
-    "ignores",
-    "is_ignored",
-    "numbered_section_violations",
-    "scan_markdown",
-    "strip_json_comments",
-]
-
-MARKDOWNLINT_CONFIG = ".markdownlint-cli2.jsonc"
+__all__ = ["numbered_section_violations", "scan_markdown"]
 
 #: A digit-led ATX heading, with at most three leading spaces as CommonMark
 #: allows. The captured text starts with a digit, which is what makes the line
@@ -86,174 +78,49 @@ HINT = (
 type Violation = tuple[int, str]
 
 
-def _git_binary() -> str:
-    """Return Git's path, refusing to scan a set it cannot enumerate.
-
-    Returns
-    -------
-    str
-        The resolved executable.
-
-    Raises
-    ------
-    RuntimeError
-        If Git is not installed.
-    """
-    found = shutil.which("git")
-    if found is None:
-        message = "git executable not found on PATH"
-        raise RuntimeError(message)
-    return found
-
-
-def strip_json_comments(text: str) -> str:
-    """Remove ``//`` and ``/* */`` comments that sit outside JSON strings.
-
-    Returns
-    -------
-    str
-        The text with comments removed, ready for :mod:`json`.
-    """
-    stripped: list[str] = []
-    index = 0
-    in_string = False
-    while index < len(text):
-        character = text[index]
-        if in_string:
-            stripped.append(character)
-            if character == "\\":
-                stripped.append(text[index + 1])
-                index += 2
-                continue
-            if character == '"':
-                in_string = False
-            index += 1
-            continue
-        if character == '"':
-            in_string = True
-            stripped.append(character)
-            index += 1
-            continue
-        if text.startswith("//", index):
-            newline = text.find("\n", index)
-            index = len(text) if newline == -1 else newline
-            continue
-        if text.startswith("/*", index):
-            closing = text.find("*/", index + 2)
-            index = len(text) if closing == -1 else closing + 2
-            continue
-        stripped.append(character)
-        index += 1
-    return "".join(stripped)
-
-
-def ignores(root: Path) -> tuple[str, ...]:
-    """Return the ``ignores`` globs from the Markdownlint configuration.
-
-    Returns
-    -------
-    tuple[str, ...]
-        The ignore patterns, in configuration order.
-
-    Raises
-    ------
-    TypeError
-        If ``ignores`` is present but is not a JSON array, which means the
-        configuration shape changed and the contract can no longer trust it.
-    """
-    text = (root / MARKDOWNLINT_CONFIG).read_text(encoding="utf-8")
-    configuration = typ.cast("dict[str, object]", json.loads(strip_json_comments(text)))
-    patterns = configuration.get("ignores", [])
-    if not isinstance(patterns, list):
-        message = f"{MARKDOWNLINT_CONFIG}: ignores must be a JSON array"
-        raise TypeError(message)
-    return tuple(typ.cast("list[str]", patterns))
-
-
-def is_ignored(relative: str, patterns: cabc.Sequence[str]) -> bool:
-    """Return whether ``relative`` matches one of ``patterns``.
-
-    The patterns are gitignore-style globs read by ``markdownlint-cli2``;
-    :meth:`PurePosixPath.full_match` applies them the same way, including the
-    ``**`` segments.
-
-    Returns
-    -------
-    bool
-        Whether the path is excluded from linting.
-    """
-    path = PurePosixPath(relative)
-    return any(path.full_match(pattern) for pattern in patterns)
-
-
-def discovered_markdown(root: Path) -> list[str]:
-    """Return the Markdown files ``markdownlint-cli2`` would lint, sorted.
-
-    Git supplies the set: tracked files plus untracked files it does not
-    ignore, which is the same population ``make check-fmt`` formats. A tracked
-    path whose deletion is not yet staged is still in Git's index but has no
-    file to read, so it is dropped here rather than failing the scan; a path
-    that exists but cannot be read still reaches the read and fails there.
-
-    Returns
-    -------
-    list[str]
-        Repository-relative POSIX paths.
-    """
-    git = _git_binary()
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
-        [
-            git,
-            "-C",
-            str(root),
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "*.md",
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    return sorted(
-        name
-        for name in completed.stdout.split("\0")
-        if name and _is_present(root / name)
-    )
-
-
-def _is_present(path: Path) -> bool:
-    """Return whether ``path`` is there to read, keeping dangling symlinks."""
-    return path.exists() or path.is_symlink()
-
-
 def _is_numbered_section(text: str) -> bool:
     """Return whether ``text`` has one of the repository's numbered shapes."""
     return any(shape.match(text) for shape in _SECTION_SHAPES)
 
 
-def _comment_after(content: str, *, in_comment: bool) -> bool:
-    """Return the HTML-comment state after ``content``, given the state before.
+def _opens_comment(content: str) -> bool:
+    """Return whether ``content`` opens an HTML comment it does not also close.
 
     CommonMark lets an HTML comment hide a ``#`` from the linter, so a
-    commented-out heading is not the defect this module rejects. Comment
-    openers are recognised only at the start of the content, which is where
-    CommonMark allows them; a marker after prose is literal text.
+    commented-out heading is not the defect this module rejects. An opener is
+    recognised only at the start of the content, which is where CommonMark
+    allows one; a marker after prose is literal text.
 
     Returns
     -------
     bool
         Whether the comment is still open after this line.
     """
-    if in_comment:
-        return _COMMENT_CLOSE not in content
     opener = _COMMENT_OPEN.match(content)
     if opener is None:
         return False
     return _COMMENT_CLOSE not in content[opener.end() :]
+
+
+def _inside_comment(content: str) -> bool:
+    """Return whether ``content`` leaves an already-open comment open."""
+    return _COMMENT_CLOSE not in content
+
+
+def _is_blank(raw: str) -> bool:
+    """Return whether ``raw`` is blank once its block-quote markers are gone.
+
+    A bare ``>`` continues a block quote without adding a line of content, so
+    MD022 treats it as the blank line above a heading. A line that still
+    carries prose, with or without a marker, is not blank.
+
+    Returns
+    -------
+    bool
+        Whether the line contributes no content of its own.
+    """
+    content = strip_quotes(raw, quote_depth(raw)) or ""
+    return not content.strip()
 
 
 type _ListLevels = dict[int, list[int]]
@@ -275,13 +142,42 @@ def _container_indent(levels: _ListLevels, depth: int, raw: str) -> int:
     return list_context(raw, levels.setdefault(depth, []))
 
 
+type _Comment = tuple[int, bool]
+
+
+def _comment_state(
+    state: _Comment,
+    depth: int,
+    content: str,
+) -> _Comment:
+    """Return the comment state after one line, given the state before it.
+
+    An HTML block ends with its containing block, so a comment opened inside a
+    block quote ends when the quote does, even with no ``-->``. An unclosed
+    top-level comment runs to the end of the document.
+
+    Returns
+    -------
+    _Comment
+        The quote depth that owns any open comment, and whether one is open
+        after this line.
+    """
+    depth_open, is_open = state
+    if is_open and depth < depth_open:
+        is_open = False
+    if not is_open:
+        return (depth, True) if _opens_comment(content) else (depth_open, False)
+    return (depth_open, _inside_comment(content))
+
+
 def numbered_section_violations(lines: cabc.Sequence[str]) -> list[Violation]:
     """Return the digit-led headings in ``lines`` that must not exist.
 
     A candidate is reported when it follows non-blank text, or when its text
     does not match a numbered-section shape. The first line counts as following
     a blank line, as MD022 assumes. Fenced code and HTML comments are skipped:
-    a heading inside either is not what the renderer sees.
+    a heading inside either is not what the renderer sees, and backticks inside
+    a comment are comment content rather than a fence.
 
     Parameters
     ----------
@@ -295,24 +191,27 @@ def numbered_section_violations(lines: cabc.Sequence[str]) -> list[Violation]:
     """
     found: list[Violation] = []
     levels: _ListLevels = {}
-    in_comment = False
+    comment: _Comment = (0, False)
     index = 0
     while index < len(lines):
         raw = lines[index]
         depth = quote_depth(raw)
+        content = strip_quotes(raw, depth) or ""
+        was_open = comment[1]
+        comment = _comment_state(comment, depth, content)
+        if was_open or comment[1]:
+            index += 1
+            continue
         list_indent = _container_indent(levels, depth, raw)
         fence_end = unmarked_fence_end(lines, index, list_indent)
         if fence_end is not None:
             index = fence_end
             continue
-        content = strip_quotes(raw, depth) or ""
-        in_comment = _comment_after(content, in_comment=in_comment)
-        if not in_comment:
-            match = _CANDIDATE.match(content)
-            if match is not None:
-                follows_prose = index > 0 and bool(lines[index - 1].strip())
-                if follows_prose or not _is_numbered_section(match.group("text")):
-                    found.append((index + 1, raw.strip()))
+        match = _CANDIDATE.match(dedent(content, list_indent))
+        if match is not None:
+            follows_prose = index > 0 and not _is_blank(lines[index - 1])
+            if follows_prose or not _is_numbered_section(match.group("text")):
+                found.append((index + 1, raw.strip()))
         index += 1
     return found
 

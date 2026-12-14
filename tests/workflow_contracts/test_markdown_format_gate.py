@@ -15,6 +15,7 @@ reporting drift.
 import os
 import shutil
 import subprocess
+import sys
 import typing as typ
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from tests.workflow_contracts.strict_workflow_loader import _load as _load_yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
+WRAPPER_PATH = REPOSITORY_ROOT / "scripts" / "format_markdown.py"
 
 MAKE_BINARY = shutil.which("make")
 
@@ -188,18 +190,67 @@ def test_the_check_never_rewrites_in_place() -> None:
     )
 
 
-@pytest.mark.skipif(
-    shutil.which("mdtablefix") is None,
-    reason="mdtablefix is not installed, so the formatter's selection cannot run",
-)
-def test_the_check_selects_tracked_and_untracked_markdown() -> None:
-    """The gate covers the same population ``make fmt`` formats.
-
-    The selection is the formatter's own ``--git`` query, so this asserts the
-    wrapper still asks for it rather than a narrowed list.
-    """
-    rendered = _rendered_check_fmt()
-
-    assert "--formatter mdtablefix" in rendered, (
+def test_the_check_drives_the_pinned_formatter() -> None:
+    """The gate runs the wrapper against ``mdtablefix``, not another tool."""
+    assert "--formatter mdtablefix" in _rendered_check_fmt(), (
         "check-fmt must drive the pinned mdtablefix formatter"
+    )
+
+
+@pytest.mark.skipif(
+    shutil.which("mdtablefix") is None or shutil.which("git") is None,
+    reason="the selection proof needs the real formatter and Git",
+)
+def test_the_check_formats_tracked_and_untracked_markdown(tmp_path: Path) -> None:
+    """Both populations reach the formatter, through its own selection.
+
+    A wrapper change that dropped ``--include-untracked`` would leave a
+    name-only assertion passing, so this drives the wrapper against the real
+    formatter in a real repository and reads which files it reported.
+    """
+    git = shutil.which("git")
+    assert git is not None, "git executable not found on PATH"
+    git = str(git)
+    long_line = "word " * 40
+    (tmp_path / "tracked.md").write_text(f"# T\n\n{long_line}\n", encoding="utf-8")
+    (tmp_path / "untracked.md").write_text(f"# U\n\n{long_line}\n", encoding="utf-8")
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+        [git, "init", "-q"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+        [git, "add", "tracked.md"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+        [
+            sys.executable,
+            str(WRAPPER_PATH),
+            "--mode",
+            "check",
+            "--formatter",
+            "mdtablefix",
+            "--",
+            "--wrap",
+        ],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode != 0, "both files drift, so the check must fail"
+    assert "tracked.md" in completed.stdout, completed.stdout + completed.stderr
+    assert "untracked.md" in completed.stdout, (
+        "untracked, non-ignored Markdown must be selected too:\n"
+        + completed.stdout
+        + completed.stderr
     )

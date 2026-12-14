@@ -129,12 +129,16 @@ survives both unchanged. The same rule keeps a bare `#NNN` out of a wrapped
 paragraph: do not fall back on a literal U+00A0, because some tools treat it as
 ordinary whitespace and it is invisible in the source.
 
-`tests/unit/test_markdown_numeric_headings.py` enforces the shape, using the
-scanner in `tests/helpers/markdown_numeric_headings.py`. It scans every
-Markdown file the linter reads and fails on a digit-led ATX heading that either
-follows prose or does not match the repository's numbered-section forms; fenced
-code and HTML comments are skipped. Run it, with the rest of the suite, through
-`make test`.
+`tests/unit/test_markdown_heading_files.py` and
+`tests/unit/test_markdown_heading_shapes.py` enforce the shape, over the
+helpers in `tests/helpers/markdown_headings_files.py` and
+`tests/helpers/markdown_numeric_headings.py`. The scan covers every Markdown
+file the linter reads and fails on a digit-led ATX heading that either follows
+prose or does not match the repository's numbered-section forms. Fenced code is
+skipped, HTML comments count as raw HTML, and block-quote and list containers
+are read the way the linter reads them, so a quoted heading and a heading
+inside a list item are judged by their own container's context. Run the tests,
+with the rest of the suite, through `make test`.
 
 The wrapper is a PEP 723 script under `scripts/`, so it is gated like the rest
 of that tree: Ruff, Interrogate, Pylint, and `ty` all read it, and its
@@ -157,11 +161,14 @@ single uploader, the upload mode and guard, the publisher's concurrency block,
 the baseline writer, the lane's report archive, the token's scope, the
 `codescene` environment and the interpreter.
 
-`tests/workflow_contracts/test_markdown_format_gate.py` holds the two halves of
-the formatting gate itself: that `lint-test` runs `make check-fmt`, and that
-the rendered recipe (read through `make -n check-fmt`) still passes the four
-formatting rules in `--check` mode and never `--in-place`. Without the second
-assertion, the step could survive while the target quietly stopped checking.
+`tests/workflow_contracts/test_markdown_format_gate.py` holds the formatting
+gate itself: that `lint-test` runs `make check-fmt`; that the rendered recipe
+(read through `make -n check-fmt`) still passes the four formatting rules in
+`--check` mode and never `--in-place`; and that the wrapper, run against the
+real formatter in a scratch repository, still asks mdtablefix for its
+`--git --include-untracked` selection, so an untracked file reaches the check.
+Without those assertions the step could survive while the target quietly
+stopped checking.
 
 ## Spelling policy
 

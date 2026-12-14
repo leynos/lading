@@ -140,18 +140,24 @@ reports no heading diagnostics.
 
 ### EP-M2 Add the numeric-heading contract and the formatting-gate contract
 
-Create `tests/helpers/markdown_numeric_headings.py` with the detection logic:
-discover tracked and non-ignored untracked Markdown, apply the
-`.markdownlint-cli2.jsonc` ignores, skip fenced code via
-`tests/helpers/markdown_fence_scan.py` while respecting list containers, skip
-HTML comments, and flag a digit-led ATX heading that either follows non-blank
-text or does not match the numbered-section shape. Reading the JSONC ignore
-list rather than restating it keeps one source of truth.
+Create `tests/helpers/markdown_numeric_headings.py` for the detection logic:
+skip fenced code via `tests/helpers/markdown_fence_scan.py` while respecting
+list containers, skip HTML comments and let a comment end with its quote, and
+flag a digit-led ATX heading that either follows non-blank text or does not
+match the numbered-section shape.
 
-Create `tests/unit/test_markdown_numeric_headings.py` with the tests:
-parameterized cases for the accepted shapes and the defect, the ticket's
-`# 358 and open`, list-contained fences, HTML comments, deleted index entries,
-and the repository-wide scan.
+Create `tests/helpers/markdown_headings_files.py` for the file set: discover
+tracked and non-ignored untracked Markdown, apply the
+`.markdownlint-cli2.jsonc` ignores, and drop index entries with no file behind
+them. Reading the JSONC ignore list rather than restating it keeps one source
+of truth.
+
+Split the tests the same way, under the 400-line ceiling:
+`tests/unit/test_markdown_heading_shapes.py` for the detector and
+`tests/unit/test_markdown_heading_files.py` for the file set and the
+repository-wide scan. Together they cover the accepted shapes, the defect, the
+ticket's `# 358 and open`, list-contained fences, HTML comments, block quotes,
+list containers, and deleted index entries.
 
 Create `tests/workflow_contracts/test_markdown_format_gate.py`: assert CI's
 `lint-test` job runs `make check-fmt`, and that `make -n check-fmt` renders an
@@ -218,6 +224,12 @@ repository's tracked content is stable under it.
       into a scanner helper and a tests module, and fix four findings — HTML
       comments, list-contained fences, deleted index entries, and the 400-line
       limit. Committed as `Fix the numeric-heading contract's scanner`.
+- [x] EP-M2 second review round: handle block-quote containers in three places
+      (a bare `>` is the blank line above a heading, a heading inside a nested
+      list item is relative to that item, and a comment cannot outlive its
+      quote), treat backticks inside a comment as comment content, and prove
+      the wrapper's `--include-untracked` selection directly against the real
+      formatter.
 
 ## Surprises & discoveries
 
