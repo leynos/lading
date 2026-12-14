@@ -63,6 +63,14 @@ Feature: Lading bump behaviour
     And the CLI output lists lockfile path "- fixtures/minimal/Cargo.lock (lockfile)"
     And the bump command refreshed workspace and nested tracked lockfiles
 
+  Scenario: Bump reports a member lockfile Cargo bypasses
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace with a tracked member lockfile
+    When I invoke lading bump 1.2.3 with that workspace
+    Then the CLI output lists lockfile path "- Cargo.lock (lockfile)"
+    And the bump output reports the member lockfile "crates/alpha/Cargo.lock" as not regenerated
+    And the bump command refreshed tracked lockfiles
+
   Scenario: Bump dry-run does not modify lockfiles
     Given a workspace directory with configuration
     And cargo metadata describes a sample workspace

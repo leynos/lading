@@ -133,6 +133,47 @@ def given_cargo_metadata_sample(
     )
 
 
+@given("cargo metadata describes a sample workspace with a tracked member lockfile")
+def given_cargo_metadata_with_member_lockfile(
+    cmd_mox: CmdMox,
+    monkeypatch: pytest.MonkeyPatch,
+    workspace_directory: Path,
+) -> None:
+    """Stub Cargo and Git for a workspace member with its own tracked lockfile.
+
+    The member is a real workspace package, so ``_payload_for_manifest``
+    reports the outer workspace root for its manifest. Its adjacent
+    ``Cargo.lock`` is therefore discovered but never regenerated, which is the
+    case the bump summary must name.
+    """
+    install_cargo_stub(cmd_mox, monkeypatch)
+    crate_dir = workspace_directory / "crates" / "alpha"
+    crate_dir.mkdir(parents=True)
+    manifest_path = crate_dir / "Cargo.toml"
+    manifest_path.write_text(
+        '[package]\nname = "alpha"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+    (crate_dir / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+    _write_workspace_manifest(workspace_directory, ["crates/alpha"])
+    payload = {
+        "workspace_root": str(workspace_directory),
+        "packages": [_build_package_metadata("alpha", manifest_path, version="0.1.0")],
+        "workspace_members": ["alpha-id"],
+    }
+    stub_cargo_metadata(cmd_mox, json.dumps(payload))
+    cmd_mox.stub("git").with_args("ls-files", "**/Cargo.lock", "Cargo.lock").returns(
+        exit_code=0,
+        stdout="Cargo.lock\ncrates/alpha/Cargo.lock\n",
+        stderr="",
+    )
+    cmd_mox.stub("cargo::update").with_args(
+        "--workspace",
+        "--manifest-path",
+        str(workspace_directory / "Cargo.toml"),
+    ).returns(exit_code=0, stdout="", stderr="")
+
+
 @given("the workspace README is removed")
 def given_workspace_readme_removed(workspace_directory: Path) -> None:
     """Delete the workspace README to exercise error handling paths."""

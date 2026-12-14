@@ -65,6 +65,11 @@ class BumpChanges:
     document_previews : Sequence[DocumentationPreview]
         Exact original and proposed text for each rewritten documentation
         file, in preparation order. Empty when no documentation file changed.
+    bypassed : Sequence[Path]
+        Discovered tracked lockfiles that Cargo did not regenerate because
+        their manifest belongs to another workspace. They annotate the body
+        without counting as a change category, so a run that changed nothing
+        still renders the no-change message.
     """
 
     manifests: cabc.Sequence[Path] = ()
@@ -72,6 +77,7 @@ class BumpChanges:
     lockfiles: cabc.Sequence[Path] = ()
     transposed_readmes: cabc.Sequence[Path] = ()
     document_previews: cabc.Sequence[DocumentationPreview] = ()
+    bypassed: cabc.Sequence[Path] = ()
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -191,7 +197,20 @@ def _format_result_message(
         f"- {_format_manifest_path(lockfile_path, workspace_root)} (lockfile)"
         for lockfile_path in changes.lockfiles
     )
+    formatted_paths.extend(
+        _format_bypassed_lockfile(path, workspace_root)
+        for path in sorted(changes.bypassed, key=Path.as_posix)
+    )
     return "\n".join([header, *formatted_paths])
+
+
+def _format_bypassed_lockfile(lockfile_path: Path, workspace_root: Path) -> str:
+    """Return the body line naming a lockfile Cargo did not regenerate."""
+    displayed = _format_manifest_path(lockfile_path, workspace_root)
+    return (
+        f"- {displayed} (lockfile, not regenerated: member of the root "
+        "workspace; Cargo reads Cargo.lock)"
+    )
 
 
 def _format_manifest_path(manifest_path: Path, workspace_root: Path) -> str:

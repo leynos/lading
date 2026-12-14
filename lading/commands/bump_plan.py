@@ -163,6 +163,7 @@ def changes_from_plan(
     plan: BumpPlan,
     *,
     lockfiles: cabc.Sequence[Path] = (),
+    bypassed: cabc.Sequence[Path] = (),
 ) -> BumpChanges:
     """Return the change report for ``plan``.
 
@@ -172,6 +173,9 @@ def changes_from_plan(
         The prepared plan.
     lockfiles : cabc.Sequence[Path]
         Lockfiles that were, or would be, regenerated.
+    bypassed : cabc.Sequence[Path]
+        Discovered tracked lockfiles Cargo does not regenerate because their
+        manifest belongs to another workspace. Reported, not changed.
 
     Returns
     -------
@@ -184,6 +188,7 @@ def changes_from_plan(
         transposed_readmes=tuple(sorted(_paths_for(plan, WriteCategory.README))),
         lockfiles=_root_first(lockfiles),
         document_previews=plan.document_previews,
+        bypassed=tuple(bypassed),
     )
 
 

@@ -140,3 +140,27 @@ def then_bump_did_not_refresh_lockfiles(
     )
     updates = _cargo_update_args(cmd_mox)
     assert not updates, f"dry run must not invoke Cargo update; got {updates!r}"
+
+
+@then(
+    parsers.parse(
+        'the bump output reports the member lockfile "{path}" as not regenerated'
+    )
+)
+def then_bump_reports_bypassed_member_lockfile(
+    cli_run: CliRunResult,
+    path: str,
+) -> None:
+    """Assert the summary names a member lockfile Cargo silently bypasses."""
+    assert cli_run["returncode"] == 0, (
+        f"the bump must succeed; stderr:\n{cli_run['stderr']}"
+    )
+    expected = (
+        f"- {path} (lockfile, not regenerated: member of the root workspace; "
+        "Cargo reads Cargo.lock)"
+    )
+    stdout_lines = [line.strip() for line in cli_run["stdout"].splitlines()]
+    assert expected in stdout_lines, (
+        f"the bump output must name the bypassed member lockfile {expected!r}; "
+        f"got {stdout_lines!r}"
+    )

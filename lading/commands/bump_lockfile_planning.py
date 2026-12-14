@@ -17,8 +17,16 @@ import os
 import typing as typ
 from pathlib import Path, PurePosixPath
 
+from lading.commands.bump_lockfile_bypass import (
+    BypassedLockfile,
+    ManifestLockfile,
+    classify_bypassed,
+)
 from lading.commands.bump_lockfile_config import configured_lockfile_override
-from lading.commands.bump_lockfile_manifests import merge_discovered_manifests
+from lading.commands.bump_lockfile_manifests import (
+    ManifestCandidate,
+    merge_manifest_candidates,
+)
 from lading.utils.confinement import (
     BumpPreflightError,
     ConfinedPath,
@@ -36,7 +44,12 @@ from lading.workspace.metadata import (
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from lading.runtime import CommandRunner
 
-__all__ = ["LockfilePlan", "plan_lockfiles", "reject_lockfile_override"]
+__all__ = [
+    "BypassedLockfile",
+    "LockfilePlan",
+    "plan_lockfiles",
+    "reject_lockfile_override",
+]
 
 _ROOT_MANIFEST = "Cargo.toml"
 _ROOT_LOCKFILE = "Cargo.lock"
@@ -59,12 +72,17 @@ class LockfilePlan:
         Snapshot of the Cargo-relevant environment used to validate the plan,
         or ``None`` for a plan built without an environment. Regeneration
         refuses to run when the live environment differs.
+    bypassed : tuple[BypassedLockfile, ...]
+        Discovered tracked lockfiles that Cargo reads as part of another
+        workspace, so regeneration does not rewrite them. Reported to the
+        operator instead, because the file keeps its old version.
     """
 
     root: Path
     manifests: tuple[Path, ...]
     lockfiles: tuple[Path, ...]
     environ: cabc.Mapping[str, str] | None = None
+    bypassed: tuple[BypassedLockfile, ...] = ()
 
 
 def reject_lockfile_override(
@@ -146,7 +164,7 @@ def plan_lockfiles(
     """  # ruff: ignore[docstring-extraneous-exception]  # delegated to the helpers
     environment = os.environ if environ is None else environ
     reject_lockfile_override(environment, workspace_root)
-    merged = merge_discovered_manifests(
+    merged = merge_manifest_candidates(
         workspace_root, lockfile_manifests, runner=runner
     )
     validated = _validated_manifests(workspace_root, merged)
@@ -155,19 +173,45 @@ def plan_lockfiles(
     )
 
 
+# A confined manifest and whether git-tracked discovery contributed it.
+type _ValidatedManifest = tuple[ConfinedPath, bool]
+
+
 def _validated_manifests(
     root: Path,
-    merged: cabc.Sequence[str],
-) -> tuple[ConfinedPath, ...]:
-    """Return confined manifests, with the workspace root first and deduplicated."""
-    candidates: list[tuple[str, str]] = [(_ROOT_MANIFEST, "workspace manifest")]
+    merged: cabc.Sequence[ManifestCandidate],
+) -> tuple[_ValidatedManifest, ...]:
+    """Return confined manifests, with the workspace root first and deduplicated.
+
+    The workspace manifest is always queried first and is never treated as
+    discovered, so a root lockfile can never be reported as bypassed.
+
+    Returns
+    -------
+    tuple[_ValidatedManifest, ...]
+        Each confined manifest with its discovery origin, in query order.
+
+    Raises
+    ------
+    BumpPreflightError
+        If a candidate is not named ``Cargo.toml``.
+    """
+    candidates: list[tuple[str, str, bool]] = [
+        (_ROOT_MANIFEST, "workspace manifest", False)
+    ]
     candidates.extend(
-        (manifest, f"bump.lockfile_manifests[{index}]")
-        for index, manifest in enumerate(merged)
+        (
+            candidate.manifest,
+            f"bump.lockfile_manifests[{index}]"
+            if not candidate.is_discovered
+            else f"discovered lockfile manifest {candidate.manifest}",
+            candidate.is_discovered,
+        )
+        for index, candidate in enumerate(merged)
     )
-    manifests: list[ConfinedPath] = []
+    manifests: list[_ValidatedManifest] = []
     seen: set[tuple[str, ...]] = set()
-    for pattern, key in candidates:
+    for pattern, key, is_discovered in candidates:
         confined = confine_relative_path(root, pattern, key=key)
         if confined.relative.name != _ROOT_MANIFEST:
             message = (
@@ -177,25 +221,33 @@ def _validated_manifests(
         if confined.parts in seen:
             continue
         seen.add(confined.parts)
-        manifests.append(confined)
+        manifests.append((confined, is_discovered))
     return tuple(manifests)
 
 
 def _resolve_destinations(
     root: Path,
-    manifests: cabc.Sequence[ConfinedPath],
+    manifests: cabc.Sequence[_ValidatedManifest],
     *,
     runner: CommandRunner | None,
     environ: cabc.Mapping[str, str],
 ) -> LockfilePlan:
     """Map each manifest to its effective workspace root and lockfile."""
     destinations: dict[tuple[str, ...], tuple[Path, Path]] = {}
-    for manifest in manifests:
+    observations: list[ManifestLockfile] = []
+    for manifest, is_discovered in manifests:
         effective_root = _effective_workspace_root(root, manifest, runner=runner)
         lockfile = _confine_lockfile(root, effective_root)
         destinations.setdefault(
             lockfile.parts,
             (_confine_root_manifest(root, effective_root), lockfile.path),
+        )
+        observations.append(
+            ManifestLockfile(
+                manifest=manifest,
+                resolved=lockfile.path,
+                is_discovered=is_discovered,
+            )
         )
     workspace_manifests = tuple(entry[0] for entry in destinations.values())
     lockfiles = tuple(entry[1] for entry in destinations.values())
@@ -204,6 +256,7 @@ def _resolve_destinations(
         manifests=workspace_manifests,
         lockfiles=lockfiles,
         environ=dict(environ),
+        bypassed=classify_bypassed(observations),
     )
 
 
