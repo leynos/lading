@@ -513,8 +513,8 @@ lockfile. In the per-file body list, manifest paths carry no suffix; the other
 categories carry a parenthetical suffix: `(documentation)` for Markdown docs
 whose TOML code fences were updated, `(readme)` for crate READMEs adopted from
 the workspace README, and `(lockfile)` for regenerated `Cargo.lock` files. In
-dry-run mode, every file is listed, but none are
-modified (lockfile discovery still runs `git ls-files`, which is read-only).
+dry-run mode, every file is listed, but none are modified (lockfile discovery
+still runs `git ls-files`, which is read-only).
 
 Where a member crate sets `readme.workspace = true`, `lading bump` also adopts
 the workspace `README.md` into that crate's directory and rewrites relative
