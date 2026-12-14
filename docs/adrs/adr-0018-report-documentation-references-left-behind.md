@@ -131,7 +131,8 @@ no Cargo command could have required updating.
 The no-change message gains the stage disclosure a re-run needs:
 
 ```console
-No manifest changes required; all versions already 1.2.3. Documentation pass checked 2 file(s); lockfile regeneration skipped because no manifest changed.
+No manifest changes required; all versions already 1.2.3. Documentation pass
+checked 2 file(s); lockfile regeneration skipped because no manifest changed.
 ```
 
 The lockfile clause distinguishes `skipped because no manifest changed` from
