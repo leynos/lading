@@ -145,10 +145,10 @@ def _container_indent(levels: _ListLevels, depth: int, raw: str) -> int:
 
 @dc.dataclass(frozen=True, slots=True)
 class _Container:
-    """Where a line sits: its header prefix and the list item it continues.
+    """Where a line sits, as a key two lines can be compared on.
 
-    ``prefix`` collapses the whitespace that marks containers: the block-quote
-    markers and the list-item indentation. Two lines with the same prefix are
+    ``prefix`` encodes the block-quote markers and the list-item indentation,
+    the two things that define a container. Two lines with the same prefix are
     in the same container, which is what decides whether an HTML comment
     opened on one still covers the other.
     """
