@@ -250,6 +250,10 @@ repository's tracked content is stable under it.
       opens on the list marker's line; commit a fence opener's list state so
       the line after the fence is read at the right column; and use `lstat` in
       discovery so an unreadable path fails rather than vanishing.
+- [x] EP-M2 seventh review round: name the expectation in each assertion that
+      had only the inspected value as its message, and assert the `make
+      check-fmt` step and its job carry neither `continue-on-error` nor an
+      `if:` condition, so the command text cannot stand in for a live gate.
 
 ## Surprises & discoveries
 
