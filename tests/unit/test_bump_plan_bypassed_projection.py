@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from lading.commands.bump_lockfile_bypass import BypassedLockfile
 from lading.commands.bump_plan import WriteCategory, changes_from_plan
 from lading.commands.bump_plan_builder import PlanBuilder
 from lading.utils.confinement import ConfinedPath, ConfineOptions, confine_relative_path
@@ -12,12 +13,15 @@ def test_changes_from_plan_projects_bypassed_lockfiles(tmp_path: Path) -> None:
     root = tmp_path.resolve()
     builder = PlanBuilder(root=root)
     plan = builder.build(target_version="1.0.0", lockfiles=None)
-    bypassed = root / "test_support" / "Cargo.lock"
+    bypassed = BypassedLockfile(
+        lockfile=root / "test_support" / "Cargo.lock",
+        workspace_lockfile=root / "Cargo.lock",
+    )
 
     changes = changes_from_plan(plan, bypassed=(bypassed,))
 
     assert changes.bypassed == (bypassed,), (
-        "the report must carry every bypassed lockfile path"
+        "the report must carry every bypassed lockfile record"
     )
     assert changes.lockfiles == (), (
         "a bypassed lockfile must not count as a regenerated lockfile"
@@ -35,18 +39,21 @@ def test_changes_from_plan_keeps_bypassed_separate_from_lockfiles(
     )
     plan = builder.build(target_version="1.0.0", lockfiles=None)
 
+    bypassed = BypassedLockfile(
+        lockfile=root / "member" / "Cargo.lock",
+        workspace_lockfile=root / "Cargo.lock",
+    )
+
     changes = changes_from_plan(
         plan,
         lockfiles=(root / "Cargo.lock",),
-        bypassed=(root / "member" / "Cargo.lock",),
+        bypassed=(bypassed,),
     )
 
     assert changes.lockfiles == (root / "Cargo.lock",), (
         "regenerated lockfiles keep their own field"
     )
-    assert changes.bypassed == (root / "member" / "Cargo.lock",), (
-        "bypassed lockfiles keep their own field"
-    )
+    assert changes.bypassed == (bypassed,), "bypassed lockfiles keep their own field"
 
 
 def test_bypassed_lockfile_defaults_to_empty(tmp_path: Path) -> None:

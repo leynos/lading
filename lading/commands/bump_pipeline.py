@@ -31,6 +31,7 @@ from lading.commands.bump_prepare import (
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from pathlib import Path
 
+    from lading.commands.bump_lockfile_bypass import BypassedLockfile
     from lading.commands.bump_lockfile_planning import LockfilePlan
     from lading.commands.bump_manifests import _BumpContext
     from lading.commands.bump_output import BumpChanges
@@ -133,11 +134,11 @@ def _planned_lockfiles(plan: BumpPlan) -> tuple[Path, ...]:
     return () if plan.lockfiles is None else plan.lockfiles.lockfiles
 
 
-def _bypassed_lockfiles(plan: BumpPlan) -> tuple[Path, ...]:
+def _bypassed_lockfiles(plan: BumpPlan) -> tuple[BypassedLockfile, ...]:
     """Return the discovered lockfiles Cargo does not regenerate."""
     if plan.lockfiles is None:
         return ()
-    return tuple(entry.lockfile for entry in plan.lockfiles.bypassed)
+    return plan.lockfiles.bypassed
 
 
 def _regenerate_plan(

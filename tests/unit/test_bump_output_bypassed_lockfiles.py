@@ -3,22 +3,31 @@
 A git-tracked ``Cargo.lock`` beside a workspace member is discovered but Cargo
 never regenerates it. These tests pin how the result message names that file:
 the body gains one explanatory line, while the header counts and every
-other category remain unchanged.
+other category remain unchanged. A member of a nested workspace must name that
+workspace's lockfile rather than the root one Cargo never reads for it.
 """
 
 from pathlib import Path
 
 from lading.commands import bump_output
+from lading.commands.bump_lockfile_bypass import BypassedLockfile
+
+
+def _bypassed(root: Path, lockfile: str, workspace_lockfile: str) -> BypassedLockfile:
+    """Return a bypassed record rooted at ``root``."""
+    return BypassedLockfile(
+        lockfile=root / lockfile,
+        workspace_lockfile=root / workspace_lockfile,
+    )
 
 
 def test_bypassed_lockfile_is_reported_in_live_and_dry_runs(tmp_path: Path) -> None:
     """A bypassed lockfile follows the regenerated lockfiles in both modes."""
     root = tmp_path
-    bypassed = root / "test_support" / "Cargo.lock"
     changes = bump_output.BumpChanges(
         manifests=(root / "Cargo.toml", root / "test_support" / "Cargo.toml"),
         lockfiles=(root / "Cargo.lock",),
-        bypassed=(bypassed,),
+        bypassed=(_bypassed(root, "test_support/Cargo.lock", "Cargo.lock"),),
     )
 
     live = bump_output._format_result_message(
@@ -33,9 +42,8 @@ def test_bypassed_lockfile_is_reported_in_live_and_dry_runs(tmp_path: Path) -> N
         "- test_support/Cargo.toml",
         "- Cargo.lock (lockfile)",
         (
-            f"- {bypassed.relative_to(root)} "
-            "(lockfile, not regenerated: member of the root workspace; "
-            "Cargo reads Cargo.lock)"
+            "- test_support/Cargo.lock (lockfile, not regenerated: member of the "
+            "root workspace; Cargo reads Cargo.lock)"
         ),
     ]
     assert live.splitlines() == [
@@ -54,7 +62,10 @@ def test_bypassed_lockfiles_are_sorted_by_path(tmp_path: Path) -> None:
     changes = bump_output.BumpChanges(
         manifests=(root / "Cargo.toml",),
         lockfiles=(root / "Cargo.lock",),
-        bypassed=(root / "z" / "Cargo.lock", root / "a" / "Cargo.lock"),
+        bypassed=(
+            _bypassed(root, "z/Cargo.lock", "Cargo.lock"),
+            _bypassed(root, "a/Cargo.lock", "Cargo.lock"),
+        ),
     )
 
     message = bump_output._format_result_message(
@@ -74,9 +85,37 @@ def test_bypassed_lockfiles_are_sorted_by_path(tmp_path: Path) -> None:
     ], "bypassed entries must be sorted by path"
 
 
+def test_nested_workspace_member_names_its_own_lockfile(tmp_path: Path) -> None:
+    """A member of a nested workspace names that workspace's lockfile."""
+    root = tmp_path
+    changes = bump_output.BumpChanges(
+        manifests=(root / "Cargo.toml",),
+        lockfiles=(root / "Cargo.lock",),
+        bypassed=(
+            _bypassed(
+                root, "fixtures/nested/member/Cargo.lock", "fixtures/nested/Cargo.lock"
+            ),
+        ),
+    )
+
+    message = bump_output._format_result_message(
+        changes, "1.0.0", dry_run=False, workspace_root=root
+    )
+
+    assert (
+        "- fixtures/nested/member/Cargo.lock (lockfile, not regenerated: member "
+        "of the fixtures/nested workspace; Cargo reads fixtures/nested/Cargo.lock)"
+    ) in message.splitlines(), (
+        "a nested-workspace member must name its own workspace lockfile, not "
+        f"the root one; got:\n{message}"
+    )
+
+
 def test_bypassed_only_changes_do_not_create_a_summary(tmp_path: Path) -> None:
     """A bypassed entry without any changed category still renders the no-op."""
-    changes = bump_output.BumpChanges(bypassed=(tmp_path / "member" / "Cargo.lock",))
+    changes = bump_output.BumpChanges(
+        bypassed=(_bypassed(tmp_path, "member/Cargo.lock", "Cargo.lock"),)
+    )
 
     message = bump_output._format_result_message(
         changes, "1.0.0", dry_run=False, workspace_root=tmp_path
