@@ -521,14 +521,22 @@ Remaining references to 0.1.0-beta4 (review by hand):
 A previous version is the version a non-excluded workspace crate recorded
 before the bump, without the target. The report matches it as a whole token, so
 `1.0.1` and `1.0.0-rc1` are not mistaken for `1.0.0`, and a `v` or `V` release
-prefix is accepted. Each line is reported once per version it names. Line
-numbers refer to the file as it will be after the bump, which is also what
-`--diff` shows, so in a dry run they describe the prospective text.
+prefix is accepted. A token that is part of a longer word or tag is not
+matched, so a URL ending in `crate-v1.0.0` is left out unless the matched token
+stands alone. Each line is reported once per version it names. Line numbers
+describe the documentation pass's own proposal — the text `--diff` shows, which
+in a dry run is prospective. A later stage that replaces the same file, such as
+a transposed crate README, can shift those lines or remove the text they
+pointed at, so the advisory always describes the documentation pass's proposal
+rather than the file's final contents.
 
 To acknowledge a reference the release should not change, put
-`<!-- lading: no-bump -->` on the line, or on the line above it, or above the
-fence that contains it. An acknowledged line is never reported. This is the
-same marker that protects a TOML fence from rewriting; see
+`<!-- lading: no-bump -->` on the line itself. A marker that stands alone on
+its own line also acknowledges the line directly below it, which matches how
+the fence convention is written. A marker after prose on a shared line
+acknowledges only that line, not the next one. A marker above a fenced block
+acknowledges the whole fence. An acknowledged line is never reported. This is
+the same marker that protects a TOML fence from rewriting; see
 [Keep historical examples at their published versions](#keep-historical-examples-at-their-published-versions).
 
 A bump that finds nothing left to change still states what it examined:
@@ -786,8 +794,10 @@ copied in its original form.
 
 The marker also acknowledges a reference in the
 [remaining-references report](#references-the-documentation-pass-leaves-behind):
-a protected fence's body lines are never listed, and a marker on a line, or on
-the line directly above it, acknowledges that line.
+a protected fence's body lines are never listed, a marker on a line
+acknowledges that line, and a marker standing alone on its own line
+acknowledges the line directly below it. A marker placed after prose on a
+shared line acknowledges only that line.
 
 `exclude` and the marker were introduced in lading 0.5.0. Earlier releases
 reject `exclude` as an unknown `bump.documentation` key, so a workspace that

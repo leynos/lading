@@ -172,7 +172,9 @@ def _run_initialised(
     diff_text = bump_diff.format_documentation_diff(
         changes.document_previews,
         context.root_path,
-        checked=changes.documentation_checked,
+        # The pipeline always runs the documentation pass, so its count is set;
+        # ``--diff`` is only reachable through that pipeline.
+        checked=changes.documentation_checked or 0,
     )
     return f"{summary}\n\nDocumentation diff:\n{diff_text}"
 

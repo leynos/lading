@@ -190,7 +190,10 @@ the default output stays byte-for-byte identical. The advisory ADR-018 adds — 
 whenever the pass leaves a reference behind, in live and dry runs, so it
 appears in the default output without `--diff`. The `Documentation diff:`
 section itself keeps its established wording and triggering rules, and a run
-with no surviving reference keeps the byte-identical summary.
+with no surviving reference keeps the byte-identical `Documentation diff:`
+summary. A same-version rerun still changes its default output when the pass
+examines at least one file: the no-change message gains a
+`Documentation pass checked N file(s);` clause and a lockfile-stage clause.
 
 ## References
 

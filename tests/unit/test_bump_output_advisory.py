@@ -101,20 +101,32 @@ def test_no_survivors_leave_the_summary_unchanged() -> None:
     ), "an empty advisory must not add a blank line or heading"
 
 
-def test_the_no_change_message_reports_the_checked_count() -> None:
-    """The no-change message states how many files the pass examined."""
+@pytest.mark.parametrize("checked", [0, 2], ids=["zero-files", "two-files"])
+def test_the_no_change_message_reports_the_checked_count(checked: int) -> None:
+    """A pass that ran states its count, including when it matched no file."""
     message = bump_output._format_no_changes_message(
         "1.2.3",
         dry_run=False,
-        documentation_checked=2,
+        documentation_checked=checked,
         lockfile_stage=LockfileStage.SKIPPED,
     )
 
-    assert "Documentation pass checked 2 file(s)" in message, (
+    assert f"Documentation pass checked {checked} file(s)" in message, (
         f"the message must state the checked count; got {message!r}"
     )
     assert "lockfile regeneration skipped" in message, (
         f"the message must state the lockfile skip; got {message!r}"
+    )
+
+
+def test_a_caller_that_never_ran_the_pass_omits_the_clause() -> None:
+    """``None`` keeps the established no-change sentence for non-pipeline callers."""
+    message = bump_output._format_no_changes_message(
+        "1.2.3", dry_run=False, documentation_checked=None
+    )
+
+    assert message == "No manifest changes required; all versions already 1.2.3.", (
+        f"a caller that never ran the pass must not gain a clause; got {message!r}"
     )
 
 

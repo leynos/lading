@@ -81,9 +81,9 @@ class BumpPlan:
     document_previews : tuple[DocumentationPreview, ...]
         Exact original and proposed text for each documentation rewrite, in
         preparation order.
-    documentation_checked : int
-        Number of documentation files the pass examined, whether or not they
-        changed.
+    documentation_checked : int | None
+        Number of documentation files the pass examined, or ``None`` when the
+        pass did not run.
     remaining_references : tuple[RemainingReference, ...]
         Previous-version references the documentation pass left behind.
     """
@@ -92,7 +92,7 @@ class BumpPlan:
     proposals: tuple[PlannedWrite, ...]
     lockfiles: LockfilePlan | None = None
     document_previews: tuple[DocumentationPreview, ...] = ()
-    documentation_checked: int = 0
+    documentation_checked: int | None = None
     remaining_references: tuple[RemainingReference, ...] = ()
 
     @property

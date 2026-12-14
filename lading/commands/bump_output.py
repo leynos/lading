@@ -108,7 +108,7 @@ class BumpChanges:
     transposed_readmes: cabc.Sequence[Path] = ()
     document_previews: cabc.Sequence[DocumentationPreview] = ()
     bypassed: cabc.Sequence[BypassedLockfile] = ()
-    documentation_checked: int = 0
+    documentation_checked: int | None = None
     remaining_references: cabc.Sequence[RemainingReference] = ()
     lockfile_stage: LockfileStage = LockfileStage.DISABLED
 
@@ -176,7 +176,7 @@ def _format_no_changes_message(
     target_version: str,
     *,
     dry_run: bool,
-    documentation_checked: int = 0,
+    documentation_checked: int | None = None,
     lockfile_stage: LockfileStage = LockfileStage.DISABLED,
 ) -> str:
     """Format message when no changes are required.
@@ -187,9 +187,10 @@ def _format_no_changes_message(
         Version the manifests already carry.
     dry_run : bool
         Whether the run previewed rather than applied changes.
-    documentation_checked : int
-        Documentation files the pass examined, so a re-run can confirm the
-        pass still ran. Zero omits the clause for callers that never run it.
+    documentation_checked : int | None
+        Documentation files the pass examined. ``None`` omits the clause for a
+        caller that never ran the pass; ``0`` still reports that the pass ran
+        and matched no documentation file.
     lockfile_stage : LockfileStage
         What the lockfile stage did, or would do.
 
@@ -200,7 +201,7 @@ def _format_no_changes_message(
     """
     no_change = f"No manifest changes required; all versions already {target_version}."
     message = f"Dry run; no{no_change[2:]}" if dry_run else no_change
-    if not documentation_checked:
+    if documentation_checked is None:
         return message
     return (
         f"{message} Documentation pass checked {documentation_checked} file(s); "

@@ -12,9 +12,9 @@ All notable changes to `lading` are recorded here. The format follows
   leaves behind, as `path:line` under
   `Remaining references to <version> (review by hand):`, in live and dry runs.
   A reference is a whole-token match of the bare or `v`-prefixed version; a
-  `<!-- lading: no-bump -->` marker on the line, on the line above it, or above
-  a fenced block acknowledges it and removes it from the list. The no-diff
-  sentence now reads
+  `<!-- lading: no-bump -->` marker on the line, alone on the line above it, or
+  above a fenced block acknowledges it and removes it from the list. The
+  no-diff sentence now reads
   `No TOML fence or Cargo command needed updating in N documentation file(s).`
   instead of `No documentation changes.`, and a same-version re-run states how
   many documentation files the pass examined and whether lockfile regeneration
