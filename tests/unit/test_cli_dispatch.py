@@ -82,16 +82,19 @@ def test_main_dispatches_command(
         assert isinstance(options.configuration, config_module.LadingConfig), (
             "the bump configuration must be a LadingConfig"
         )
-        workspace_model = options.workspace
+        assert options.workspace is None, (
+            "the CLI must not preload the bump workspace: bump.run discovers it "
+            "inside the Cargo trust decision"
+        )
         assert options.dry_run is False, "a plain bump must not be a dry run"
-    else:
-        workspace_root_arg, configuration, workspace_model = captured_args
-        assert workspace_root_arg == tmp_path.resolve(), (
-            "publish must receive the resolved workspace root"
-        )
-        assert configuration.publish.strip_patches == "all", (
-            "publish must receive the loaded configuration"
-        )
+        return
+    workspace_root_arg, configuration, workspace_model = captured_args
+    assert workspace_root_arg == tmp_path.resolve(), (
+        "publish must receive the resolved workspace root"
+    )
+    assert configuration.publish.strip_patches == "all", (
+        "publish must receive the loaded configuration"
+    )
     assert workspace_model is workspace_graph, (
         "the command must receive the loaded workspace"
     )

@@ -16,6 +16,7 @@ if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from pathlib import Path
 
     from lading.commands.bump import BumpOptions
+    from lading.commands.bump_cargo_trust import CargoTrustSnapshot
     from lading.config import LadingConfig
     from lading.workspace import WorkspaceCrate, WorkspaceGraph
 
@@ -55,6 +56,7 @@ class _BumpContext:
     workspace_manifest: Path
     excluded: frozenset[str]
     updated_crate_names: frozenset[str]
+    trust: CargoTrustSnapshot | None = None
 
 
 def _determine_package_selectors(

@@ -230,10 +230,27 @@ def bump(
         commands.bump.BumpOptions(dry_run=flags.dry_run, diff=flags.diff)
     )
     resolved = normalize_workspace_root(workspace_root)
-    return _run_with_context(
-        resolved,
-        lambda root, configuration, workspace, command_runner: commands.bump.run(
-            root,
+    return _run_bump(resolved, version, flags)
+
+
+def _run_bump(workspace_root: Path, version: str, flags: BumpFlags) -> str:
+    """Load configuration and hand discovery to the confined bump session.
+
+    The workspace graph is deliberately not loaded here. ``bump.run``
+    establishes the Cargo trust decision and one isolated Cargo session, then
+    discovers the workspace and regenerates lockfiles through it. Loading the
+    graph here would run ``cargo metadata`` before that decision existed.
+
+    Returns
+    -------
+    str
+        The rendered summary of the bump operation.
+    """
+    configuration, configuration_scope = _command_configuration(workspace_root)
+    active_runner = _select_runner()
+    with configuration_scope:
+        return commands.bump.run(
+            workspace_root,
             version,
             options=commands.bump.BumpOptions(
                 dry_run=flags.dry_run,
@@ -243,14 +260,12 @@ def bump(
                 # (_initialize_bump_context), not the CLI adapter's.
                 rebuild_lockfiles=flags.rebuild_lockfiles,
                 configuration=configuration,
-                workspace=workspace,
                 lockfile_repository=commands.bump_lockfiles.CargoLockfileRepository(
-                    runner=command_runner
+                    runner=active_runner
                 ),
+                trust_workspace_cargo_config=flags.trust_workspace_cargo_config,
             ),
-        ),
-        workspace_loader=load_bump_workspace,
-    )
+        )
 
 
 @app.command

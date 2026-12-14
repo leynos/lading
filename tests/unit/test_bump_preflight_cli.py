@@ -263,10 +263,16 @@ def test_bump_reports_an_unreadable_documentation_target(
     target = docs.resolve()
 
     def failing_scandir(
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | int,
     ) -> cabc.Iterator[os.DirEntry[str]]:
-        """Fail as an unreadable directory for the selected docs directory."""
-        if os.fspath(path) == str(target):
+        """Fail for the selected docs directory and pass other calls through.
+
+        ``os.scandir`` accepts a file descriptor as well as a path, and the
+        bump session's temporary-directory cleanup lists through a descriptor.
+        A descriptor is not comparable to the target spelling, so it is
+        delegated unchanged rather than coerced with ``os.fspath``.
+        """
+        if not isinstance(path, int) and os.fspath(path) == str(target):
             raise PermissionError(errno.EACCES, "denied", str(target))
         return real_scandir(path)
 
