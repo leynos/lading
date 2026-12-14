@@ -26,26 +26,19 @@ ______________________________________________________________________
 **Description:** Create the new Python project structure for `lading` and
 implement the basic command-line interface using `cyclopts`.
 
-**Tasks:**
-
-- [x] **Initialize New Project:**
-
+- [x] 1.1.1. Initialize the new project.
   - **Outcome:** A new Python package named `lading` is created with a
     `pyproject.toml` file.
   - **Completion Criteria:** The project is configured with `uv`, `ruff`, and
     `pytest`. The directory structure matches the one outlined in the design
     document.
-
-- [x] **Implement `lading` CLI Shell:**
-
+- [x] 1.1.2. Implement the `lading` CLI shell.
   - **Outcome:** A `cyclopts`-based CLI application is implemented with `bump`
     and `publish` subcommands.
   - **Completion Criteria:** The CLI runs and correctly dispatches to
     placeholder functions for each subcommand. It accepts the global
     `--workspace-root` option.
-
-- [x] **Configuration Loading:**
-
+- [x] 1.1.3. Implement configuration loading.
   - **Outcome:** The tool can locate and parse a `lading.toml` file from the
     workspace root.
   - **Completion Criteria:** A Pydantic or dataclass model for `lading.toml` is
@@ -59,26 +52,19 @@ ______________________________________________________________________
 **Description:** Implement the core logic for inspecting a Rust workspace using
 `cargo metadata`.
 
-**Tasks:**
-
-- [x] **Implement `cargo metadata` Wrapper:**
-
+- [x] 1.2.1. Implement the `cargo metadata` wrapper.
   - **Outcome:** A Python function exists that executes
     `cargo metadata --format-version 1` as a subprocess and captures its JSON
     output.
   - **Completion Criteria:** The function correctly handles command execution
     errors and returns the parsed JSON data. It is covered by unit tests using
     a mocked subprocess.
-
-- [x] **Develop Workspace Data Model:**
-
+- [x] 1.2.2. Develop the workspace data model.
   - **Outcome:** A set of `msgspec.Struct` models represents the workspace
     graph, including crates, dependencies, and manifest paths.
   - **Completion Criteria:** The models can be successfully instantiated from
     the JSON output of `cargo metadata` for a representative test workspace.
-
-- [x] **Integrate Discovery into CLI:**
-
+- [x] 1.2.3. Integrate discovery into the CLI.
   - **Outcome:** The `lading` CLI builds the workspace model upon invocation.
   - **Completion Criteria:** Both `bump` and `publish` commands have access to
     the complete, populated workspace model.
@@ -96,27 +82,20 @@ ______________________________________________________________________
 **Description:** Implement the core logic for updating version numbers in the
 workspace and member crate manifests.
 
-**Tasks:**
-
-- [x] **Update Workspace and Member Versions:**
-
+- [x] 2.1.1. Update workspace and member versions.
   - **Outcome:** The `bump` command can modify the `version` field in the main
     `Cargo.toml` and all member `Cargo.toml` files.
   - **Completion Criteria:** An integration test confirms that running
     `lading bump 1.2.3` on a fixture workspace results in all `package.version`
     fields being updated to `1.2.3`.
-
-- [x] **Update Internal Dependency Versions:**
-
+- [x] 2.1.2. Update internal dependency versions.
   - **Outcome:** The command updates the version specifiers for all
     dependencies that are internal to the workspace.
   - **Completion Criteria:** An integration test verifies that
     `[dependencies]`, `[dev-dependencies]`, and `[build-dependencies]` sections
     are correctly updated to point to the new workspace version, preserving
     operators like `^` or `~`.
-
-- [x] **Implement `--dry-run` Mode for Bumping:**
-
+- [x] 2.1.3. Implement `--dry-run` mode for bumping.
   - **Outcome:** The `--dry-run` flag prevents any file modifications and
     instead prints a summary of intended changes. Tracked `Cargo.lock` files
     are refreshed after manifest rewrites in live mode; in dry-run mode they
@@ -137,19 +116,14 @@ ______________________________________________________________________
 **Description:** Implement the logic for updating documentation files and
 handling workspace READMEs.
 
-**Tasks:**
-
-- [x] **Implement Configurable Documentation Updates:**
-
+- [x] 2.2.1. Implement configurable documentation updates.
   - **Outcome:** The `bump` command updates version numbers within TOML code
     fences in documentation files, using new configuration introduced alongside
     this feature.
   - **Completion Criteria:** A test case with a fixture workspace containing a
     `README.md` with a TOML snippet confirms the version inside the snippet is
     correctly updated.
-
-- [x] **Rewrite Cargo install commands in documentation (closes `#371`):**
-
+- [x] 2.2.2. Rewrite Cargo install commands in documentation (closes `#371`).
   - **Outcome:** When `bump.documentation.command_languages` lists fence
     languages, `lading bump` rewrites `<crate>@<version>`, `--version
     <version>`, and `--vers <version>` in `cargo add`, `cargo install`, and
@@ -160,9 +134,8 @@ handling workspace READMEs.
     prove exact command rewrites, untouched excluded and non-target commands,
     idempotence, dry-run reporting without writes, and configuration
     validation errors.
-- [x] **Allow excluding documentation files and individual fences (closes
-  `#372`):**
-
+- [x] 2.2.3. Allow excluding documentation files and individual fences (closes
+  `#372`).
   - **Outcome:** `[bump.documentation].exclude` subtracts globbed files from
     the documentation pass after inclusion, and a
     `<!-- lading: no-bump -->` comment before a TOML fence keeps that fence's
@@ -171,9 +144,7 @@ handling workspace READMEs.
     guide is left alone while selected documents are rewritten, and that a
     protected fence survives beside a rewritten fence in both live and dry-run
     runs.
-
-- [x] **Implement Workspace README Handling:**
-
+- [x] 2.2.4. Implement workspace README handling.
   - **Outcome:** The `bump` command copies the workspace `README.md` to member
     crates that have `package.readme.workspace = true` set, rewriting relative
     Markdown links for the crate directory.
@@ -187,10 +158,7 @@ ______________________________________________________________________
 **Description:** Validate every write target before the first mutation and
 confine the whole operation to the canonical workspace root.
 
-**Tasks:**
-
-- [x] **Confine every bump write target (closes `#409`):**
-
+- [x] 2.3.1. Confine every bump write target (closes `#409`).
   - **Outcome:** `lading bump` validates member and exclusion patterns
     lexically, walks every path component with `lstat` before resolving it,
     rejects symlinks, junctions, dangling links, aliases, and non-regular
@@ -217,27 +185,20 @@ ______________________________________________________________________
 what order, and to validate the workspace state before any publication actions
 occur.
 
-**Tasks:**
-
-- [x] **Determine Publishable Crates:**
-
+- [x] 3.1.1. Determine publishable crates.
   - **Outcome:** The `publish` command can identify all publishable crates from
     the workspace model.
   - **Completion Criteria:** The logic correctly filters out crates with
     `publish = false` and those listed in the `publish.exclude` configuration.
-
-- [x] **Implement Topological Sort for Publish Order:**
-
+- [x] 3.1.2. Implement topological sort for publish order.
   - **Outcome:** The command can generate a valid publication order based on
     the workspace dependency graph.
   - **Completion Criteria:** The implementation correctly sorts a test case
     with a multi-level dependency chain and correctly reports an error for a
     workspace with a dependency cycle. The explicit `publish.order`
     configuration is also honoured when present.
-
-- [x] **Implement Pre-Publish Checks:**
-
-- **Outcome:** The command executes `cargo check` and `cargo test` against the
+- [x] 3.1.3. Implement pre-publish checks.
+  - **Outcome:** The command executes `cargo check` and `cargo test` against the
     workspace, and applies the resolved working-tree policy before the
     pre-flight.
   - **Completion Criteria:** A test confirms that the publish command fails if
@@ -257,25 +218,18 @@ ______________________________________________________________________
 **Description:** Implement the final steps of packaging each crate and
 interacting with the `cargo publish` command.
 
-**Tasks:**
-
-- [x] **Implement Configurable Patch Stripping:**
-
+- [x] 3.2.1. Implement configurable patch stripping.
   - **Outcome:** The command correctly modifies the workspace `Cargo.toml` in
     the temporary clone according to the `publish.strip_patches` strategy
     (`all`, `per-crate`, or `false`).
   - **Completion Criteria:** Unit tests verify that the manifest is correctly
     manipulated for each of the three strategies.
-
-- [x] **Implement Crate Packaging Loop:**
-
+- [x] 3.2.2. Implement the crate packaging loop.
   - **Outcome:** The command iterates through the publish list, executing
     `cargo package` for each crate.
   - **Completion Criteria:** A dry-run test confirms that `cargo package` is
     called for each publishable crate in the correct order.
-
-- [x] **Implement `cargo publish` Execution:**
-
+- [x] 3.2.3. Implement `cargo publish` execution.
   - **Outcome:** The command executes `cargo publish` for each crate,
     supporting both batched dry-run mode and interleaved per-crate live mode
     for internal dependency release trains (closes `#59`). The
@@ -303,25 +257,18 @@ ______________________________________________________________________
 **Description:** Finalize the test suite, focusing on edge cases and end-to-end
 behaviours.
 
-**Tasks:**
-
-- [x] **Achieve High Test Coverage:**
-
+- [x] 4.1.1. Achieve high test coverage.
   - **Outcome:** The entire `lading` codebase has a high level of unit and
     integration test coverage.
   - **Completion Criteria:** Code coverage reports show over 90% line coverage
     for all new modules.
-
-- [x] **Create End-to-End Test Suite:**
-
+- [x] 4.1.2. Create an end-to-end test suite.
   - **Outcome:** A suite of tests exists that covers the full user workflow in
     a temporary Git repository.
   - **Completion Criteria:** At least one end-to-end test exists for `bump` and
     one for `publish --dry-run` that validates the full sequence of operations
     on a non-trivial fixture workspace.
-
-- [x] **Stop double-logging external command invocations (`#104`):**
-
+- [x] 4.1.3. Stop double-logging external command invocations (`#104`).
   - **Outcome:** `subprocess_runner` emits exactly one INFO-level invocation
     log per external command; the redundant DEBUG spawn log is removed.
   - **Completion Criteria:** Regression tests in
@@ -335,18 +282,13 @@ ______________________________________________________________________
 **Description:** Prepare user-facing documentation and package the tool for
 distribution.
 
-**Tasks:**
-
-- [x] **Write User Guide:**
-
+- [x] 4.2.1. Write the user guide.
   - **Outcome:** A comprehensive `README.md` or set of documentation files
     exists for the `lading` project.
   - **Completion Criteria:** The documentation includes an installation guide,
     a tutorial, and a complete reference for the `lading.toml` configuration
     file.
-
-- [x] **Package for PyPI:**
-
+- [x] 4.2.2. Package for PyPI.
   - **Outcome:** The `lading` tool is packaged as a standard Python wheel.
   - **Completion Criteria:** The `pyproject.toml` is fully configured for
     building a distributable package, and a successful build can be triggered.
