@@ -17,7 +17,7 @@ skipped, because neither can produce an ATX heading.
 ``tests/helpers/markdown_headings_files.py`` supplies, which is the population
 ``markdownlint-cli2`` lints.
 
-Only HTML comments are recognised among HTML blocks. The other CommonMark HTML
+Only HTML comments are recognized among HTML blocks. The other CommonMark HTML
 block forms (``<div>`` and friends) can also hide a ``#`` from the linter, but
 they are rare in prose and none appears in this repository; a file that gains
 one can extend this scanner rather than have the contract fail on it.
@@ -102,7 +102,7 @@ def _opens_comment(content: str) -> bool:
 
     CommonMark lets an HTML comment hide a ``#`` from the linter, so a
     commented-out heading is not the defect this module rejects. An opener is
-    recognised only at the start of the content, which is where CommonMark
+    recognized only at the start of the content, which is where CommonMark
     allows one; a marker after prose is literal text.
 
     Returns

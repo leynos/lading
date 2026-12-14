@@ -195,5 +195,7 @@ def test_an_injected_defect_in_a_temporary_repository_is_reported(
 
     violations = scan_markdown(tmp_path, discovered_markdown(tmp_path), ())
 
-    assert len(violations) == 1, violations
-    assert violations[0].startswith("doc.md:4: # 252)). Tail."), violations[0]
+    assert len(violations) == 1, f"expected exactly one violation: {violations}"
+    assert violations[0].startswith("doc.md:4: # 252)). Tail."), (
+        f"the violation must name the injected line: {violations[0]}"
+    )

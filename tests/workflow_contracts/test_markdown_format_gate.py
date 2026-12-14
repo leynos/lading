@@ -72,6 +72,23 @@ def _job(workflow: dict[str, object], name: str) -> dict[str, object]:
     return typ.cast("dict[str, object]", job)
 
 
+def _steps(job: dict[str, object]) -> list[dict[str, object]]:
+    """Return the job's step mappings.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        Each step that is a mapping, in order.
+    """
+    steps = job.get("steps")
+    assert isinstance(steps, list), "the CI job must declare steps"
+    return [
+        typ.cast("dict[str, object]", step)
+        for step in typ.cast("list[object]", steps)
+        if isinstance(step, dict)
+    ]
+
+
 def _run_commands(job: dict[str, object]) -> list[str]:
     """Return every ``run:`` command in a job's steps, in order.
 
@@ -80,13 +97,9 @@ def _run_commands(job: dict[str, object]) -> list[str]:
     list[str]
         The shell commands, with surrounding whitespace removed.
     """
-    steps = job.get("steps")
-    assert isinstance(steps, list), "the CI job must declare steps"
     commands: list[str] = []
-    for step in typ.cast("list[object]", steps):
-        if not isinstance(step, dict):
-            continue
-        run = typ.cast("dict[str, object]", step).get("run")
+    for step in _steps(job):
+        run = step.get("run")
         if isinstance(run, str):
             commands.append(run.strip())
     return commands
@@ -159,6 +172,27 @@ def test_ci_lint_test_runs_the_markdown_formatting_check() -> None:
         "the lint-test job must run `make check-fmt`; without it, formatter "
         "drift reaches the branch unchallenged"
     )
+
+
+def test_the_check_step_cannot_be_neutralised() -> None:
+    """A gating step must not be made non-blocking or conditional.
+
+    ``continue-on-error: true`` or an ``if:`` on the step, or the same key on
+    the job, leaves the ``run: make check-fmt`` text in place while the step
+    stops failing the build.
+    """
+    job = _job(_load_workflow(), "lint-test")
+    checks = [step for step in _steps(job) if step.get("run") == "make check-fmt"]
+    assert checks, "the lint-test job must declare a `make check-fmt` step"
+
+    for step in (*checks, job):
+        assert step.get("continue-on-error") is not True, (
+            "the formatting check must not be continue-on-error"
+        )
+        assert "if" not in step, (
+            "the formatting check must not be conditional; a gate that can be "
+            "skipped is not a gate"
+        )
 
 
 def test_the_check_runs_the_formatter_in_check_mode() -> None:
@@ -251,5 +285,5 @@ def test_the_check_formats_tracked_and_untracked_markdown(tmp_path: Path) -> Non
     reported = completed.stdout + completed.stderr
     # Distinct, non-nesting names: neither assertion can pass on the other's
     # file, so dropping one population fails its own check and no other.
-    assert "committed.md" in reported, reported
-    assert "pending.md" in reported, reported
+    assert "committed.md" in reported, f"the tracked file must be selected: {reported}"
+    assert "pending.md" in reported, f"the untracked file must be selected: {reported}"
