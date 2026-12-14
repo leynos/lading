@@ -788,15 +788,15 @@ lading publish [--live] [--forbid-dirty | --no-forbid-dirty] [--keep-staging]
   lockfile guard and the working-tree guard are unaffected; the tree guard
   follows its mode-dependent default.
 - `--sccache-stats` / `--sccache-stats-json PATH`: Opt-in compiler-cache
-  instrumentation (issue #252). Lading queries the sccache binary named by
-  `RUSTC_WRAPPER` for a baseline after pre-flight and again after every
-  per-crate cargo invocation, logs one bounded line per crate with the counters
-  attributable to it, and optionally writes a JSON report. Snapshots are
-  differenced rather than zeroed so the caller's own job-wide report keeps its
-  meaning, and every failure is a WARNING: measurement never fails a release
-  rehearsal. The environment variables `LADING_SCCACHE_STATS` and
-  `LADING_SCCACHE_STATS_JSON` supply defaults so CI can enable it without
-  editing a Makefile.
+  instrumentation (issue [#252](https://github.com/leynos/lading/issues/252)).
+  Lading queries the sccache binary named by `RUSTC_WRAPPER` for a baseline
+  after pre-flight and again after every per-crate cargo invocation, logs one
+  bounded line per crate with the counters attributable to it, and optionally
+  writes a JSON report. Snapshots are differenced rather than zeroed so the
+  caller's own job-wide report keeps its meaning, and every failure is a
+  WARNING: measurement never fails a release rehearsal. The environment
+  variables `LADING_SCCACHE_STATS` and `LADING_SCCACHE_STATS_JSON` supply
+  defaults so CI can enable it without editing a Makefile.
 - `--summary-json PATH`: Write the per-crate outcome summary to a JSON file for
   release automation (issue #380). A relative path resolves against the
   workspace root; `LADING_SUMMARY_JSON` supplies the default. The report is
