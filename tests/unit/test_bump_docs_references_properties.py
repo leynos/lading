@@ -88,8 +88,7 @@ def test_hits_are_independent_of_version_order(document: tuple[str, int]) -> Non
     assert first == second, "the report must not depend on the version order"
 
 
-@given(document=_DOCUMENT)
-def test_a_trailing_extension_is_never_a_match(document: str) -> None:
+def test_a_trailing_extension_is_never_a_match() -> None:
     """A version extended by a suffix names a different release."""
     text = "\n".join(
         f"pinned {prefix}{_PREVIOUS}{suffix}"
@@ -97,10 +96,9 @@ def test_a_trailing_extension_is_never_a_match(document: str) -> None:
         for suffix in ("-rc1", "+local", "0")
     )
 
-    assert bump_docs_references.remaining_references(text, (_PREVIOUS,)) == (), (
+    assert not bump_docs_references.remaining_references(text, (_PREVIOUS,)), (
         "an extended version must not be reported as the previous version"
     )
-    del document
 
 
 @given(document=_document_with_a_reference())
@@ -113,6 +111,6 @@ def test_an_acknowledging_marker_silences_every_hit(
         f"<!-- lading: no-bump --> {line}\n" for line in text.split("\n") if line
     )
 
-    assert bump_docs_references.remaining_references(
-        acknowledged, (_PREVIOUS,)
-    ) == (()), "every acknowledged line must be exempt"
+    assert not bump_docs_references.remaining_references(acknowledged, (_PREVIOUS,)), (
+        "every acknowledged line must be exempt"
+    )

@@ -492,6 +492,59 @@ the summary when a terminal merges both streams.
 `--diff` requires `--dry-run`. A live run rejects the flag with
 `--diff requires --dry-run` and modifies no files.
 
+When no fence needed rewriting, the diff section says what the pass checked:
+
+```console
+Documentation diff:
+No TOML fence or Cargo command needed updating in 2 documentation file(s).
+```
+
+### References the documentation pass leaves behind
+
+The rewrite is deliberately narrow: it edits TOML fences and, when
+`command_languages` is configured, Cargo commands. Release URLs, prose, and
+YAML or JSON snippets are left alone, because some of them record history that
+must not move. To keep that decision visible, every bump lists the surviving
+references to the previous version, in live and dry runs alike:
+
+```console
+$ lading bump 0.1.0 --dry-run
+Dry run; would update version to 0.1.0 in 1 manifest(s):
+- Cargo.toml
+
+Remaining references to 0.1.0-beta4 (review by hand):
+- README.md:3
+- README.md:5
+- docs/users-guide.md:88
+```
+
+A previous version is the version a non-excluded workspace crate recorded
+before the bump, without the target. The report matches it as a whole token, so
+`1.0.1` and `1.0.0-rc1` are not mistaken for `1.0.0`, and a `v` or `V` release
+prefix is accepted. Each line is reported once per version it names. Line
+numbers refer to the file as it will be after the bump, which is also what
+`--diff` shows, so in a dry run they describe the prospective text.
+
+To acknowledge a reference the release should not change, put
+`<!-- lading: no-bump -->` on the line, or on the line above it, or above the
+fence that contains it. An acknowledged line is never reported. This is the
+same marker that protects a TOML fence from rewriting; see
+[Keep historical examples at their published versions](#keep-historical-examples-at-their-published-versions).
+
+A bump that finds nothing left to change still states what it examined:
+
+```console
+$ lading bump 1.2.3
+No manifest changes required; all versions already 1.2.3. Documentation pass
+checked 2 file(s); lockfile regeneration skipped because no manifest changed.
+```
+
+The lockfile clause reports what the lockfile stage did:
+`skipped because no manifest changed` when regeneration is enabled but nothing
+moved, `disabled` when configuration or a flag turned it off, and
+`reported destinations` when it ran. The documentation clause is omitted when
+no documentation file was selected.
+
 After updating manifest versions, `lading bump` automatically refreshes any
 git-tracked `Cargo.lock` files (excluding those under `target/`) that have an
 adjacent `Cargo.toml`, plus any additional manifests listed in
@@ -730,6 +783,11 @@ appear in the bump summary. Both controls affect documentation rewriting only.
 Workspace README adoption still copies the workspace `README.md` to every crate
 that sets `readme.workspace = true`, and a protected fence in that README is
 copied in its original form.
+
+The marker also acknowledges a reference in the
+[remaining-references report](#references-the-documentation-pass-leaves-behind):
+a protected fence's body lines are never listed, and a marker on a line, or on
+the line directly above it, acknowledges that line.
 
 `exclude` and the marker were introduced in lading 0.5.0. Earlier releases
 reject `exclude` as an unknown `bump.documentation` key, so a workspace that

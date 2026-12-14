@@ -4,6 +4,9 @@
 
 Accepted.
 
+Amended by ADR-018 (2026-12-14): the no-diff sentence now says what the pass
+checked.
+
 ## Date
 
 2026-11-27.
@@ -163,6 +166,24 @@ Each remains listed in the summary as before.
 - Adding JSON output later is an additive decision that must define the stream
   and schema; it does not require changing the preview record.
 
+## Amendments
+
+### 2026-12-14: The no-diff sentence names what was checked
+
+The Decision above specifies that, with no changed documentation, the appended
+text is `No documentation changes.` so the reader can distinguish "nothing
+changed" from a rendering failure. Issue [#452][issue-452] showed that the
+sentence is ambiguous: it is true of the fences the pass scans and false of the
+document as a whole, and it read as "the documentation is up to date".
+
+The sentence is now
+`No TOML fence or Cargo command needed updating in N documentation file(s).`,
+where `N` is the number of documentation files the pass examined. The diff
+rendering, the preview record, the `--diff` requirement, and every other part
+of this decision are unchanged. The accompanying advisory for references the
+pass leaves behind is
+[ADR-018](adr-0018-report-documentation-references-left-behind.md).
+
 ## References
 
 - [Issue #373: show what `--dry-run` would change in documentation][issue-373]
@@ -173,3 +194,4 @@ Each remains listed in the summary as before.
 
 [issue-368]: https://github.com/leynos/lading/issues/368
 [issue-373]: https://github.com/leynos/lading/issues/373
+[issue-452]: https://github.com/leynos/lading/issues/452

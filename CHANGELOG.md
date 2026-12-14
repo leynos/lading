@@ -8,6 +8,19 @@ All notable changes to `lading` are recorded here. The format follows
 
 ### Added
 
+- `lading bump` lists the previous-version references its documentation pass
+  leaves behind, as `path:line` under
+  `Remaining references to <version> (review by hand):`, in live and dry runs.
+  A reference is a whole-token match of the bare or `v`-prefixed version; a
+  `<!-- lading: no-bump -->` marker on the line, on the line above it, or above
+  a fenced block acknowledges it and removes it from the list. The no-diff
+  sentence now reads
+  `No TOML fence or Cargo command needed updating in N documentation file(s).`
+  instead of `No documentation changes.`, and a same-version re-run states how
+  many documentation files the pass examined and whether lockfile regeneration
+  ran, was skipped, or was disabled
+  ([#452](https://github.com/leynos/lading/issues/452); [ADR-018](docs/adrs/adr-0018-report-documentation-references-left-behind.md)).
+
 - `lading publish --expect-digests PATH` compares each archive with the
   SHA-256 digests in a `sha256sum`-format file. A mismatch in a `cargo package`
   archive stops publication for that crate and all later crates. An earlier

@@ -177,7 +177,7 @@ def test_no_previous_versions_yields_no_hits() -> None:
 
 def test_empty_previous_version_is_ignored() -> None:
     """An empty string would match everywhere, so it is skipped."""
-    assert bump_docs_references.remaining_references("text\n", ("",)) == (), (
+    assert not bump_docs_references.remaining_references("text\n", ("",)), (
         "an empty version must not be treated as a matcher"
     )
 

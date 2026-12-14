@@ -63,6 +63,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   for rewriting `[workspace.*]` and `[target.<spec>.*]` dependency tables in
   documentation fences; the target tables are documentation-only, while the
   workspace tables match the manifest pass.
+- [Report references the documentation pass leaves
+  behind](execplans/issue-452-bump-report-version-references-the-documentation-pass-leaves-behind.md)
+  - plan for the previous-version advisory, the marker acknowledgement, and the
+  stage disclosure added for issue #452.
 - [Bump documentation dependency identity](execplans/issue-369-bump-documentation-pass-matches-dependency-keys-not-packages-so-renamed-dependencies-are-missed-or-misfire.md)
   - delivered plan for identifying documented dependencies by their `package`
   field rather than their key during a bump.
@@ -129,6 +133,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 - [ADR-017: Publish retained release candidates][adr-017] - proposed boundary
   for exact archive publication in Lading, shared GitHub orchestration, and
   caller-owned release authority.
+- [ADR-018: Report documentation references the bump pass leaves
+  behind][adr-018] - proposed advisory for previous-version references outside
+  the rewritten fences, the marker acknowledgement, and the stage disclosure in
+  the no-change message.
 
 ## Reference documents
 
@@ -172,6 +180,7 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-015]: adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md
 [adr-016]: adrs/adr-0016-verify-archives-against-expected-digests.md
 [adr-017]: adrs/adr-0017-publish-retained-release-candidates.md
+[adr-018]: adrs/adr-0018-report-documentation-references-left-behind.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md
 [execplan-issue-451]: execplans/issue-451-bump-a-tracked-lockfile-beside-a-workspace-member-is-discovered-then-silently-left-stale.md

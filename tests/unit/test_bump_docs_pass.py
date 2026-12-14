@@ -100,7 +100,7 @@ def test_the_exported_updates_still_omit_unchanged_files(tmp_path: Path) -> None
         request,
     )
 
-    assert updates == (), "an unchanged file must not appear in the export"
+    assert not updates, "an unchanged file must not appear in the export"
 
 
 def test_prepare_plan_carries_the_checked_count_and_references(
@@ -145,7 +145,7 @@ def test_excluded_crates_are_not_previous_versions(tmp_path: Path) -> None:
 
     plan = bump_pipeline._prepare_plan(context, "0.1.0")
 
-    assert plan.remaining_references == (), (
+    assert not plan.remaining_references, (
         "an excluded crate's version must not be treated as a previous version"
     )
 
@@ -166,7 +166,7 @@ def test_the_target_version_is_not_a_previous_version(tmp_path: Path) -> None:
 
     plan = bump_pipeline._prepare_plan(context, "0.1.0")
 
-    assert plan.remaining_references == (), (
+    assert not plan.remaining_references, (
         "the target version must be subtracted from the previous versions"
     )
 

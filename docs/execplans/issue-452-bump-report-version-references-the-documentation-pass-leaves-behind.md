@@ -2,12 +2,13 @@
 
 This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
-`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must be
-kept up to date as work proceeds.
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
 
 Status: IN PROGRESS
 
-Branch: `issue-452-bump-report-version-references-the-documentation-pass-leaves-behind`
+Branch:
+`issue-452-bump-report-version-references-the-documentation-pass-leaves-behind`
 
 Roadmap item: `2.2. Documentation and README Synchronization` in
 `docs/roadmap.md` (new task closing issue #452).
@@ -15,12 +16,12 @@ Roadmap item: `2.2. Documentation and README Synchronization` in
 ## Purpose / big picture
 
 `lading bump` rewrites version references inside documentation files selected by
-`[bump.documentation].globs`. The rewrite is narrow by design: it edits version
-strings inside TOML fences (and, when `command_languages` is configured, inside
-Cargo commands). Everything else — release URLs, prose, YAML and JSON fences
-that show tool output — is left alone, correctly, because a mechanical rewrite
-of those shapes would corrupt history such as "the v0.1.0-beta4 MSI installed
-to …".
+`[bump.documentation].globs`. The rewrite is narrow by design: it edits
+version strings inside TOML fences (and, when `command_languages` is
+configured, inside Cargo commands). Everything else — release URLs, prose, YAML
+and JSON fences that show tool output — is left alone, correctly, because a
+mechanical rewrite of those shapes would corrupt history such as "the
+v0.1.0-beta4 MSI installed to …".
 
 The gap is the report, not the rewrite. After the pass, `lading bump` prints
 `No documentation changes.`, which is true of TOML fences and false of the
@@ -96,8 +97,8 @@ issue #452.
   already 427 lines, so touching it requires extracting the marker concern.
 - Lint gates that shape the code: `ruff` with `max-args = 4`,
   `max-complexity = 8`, `max-locals = 10`; Pylint with `max-args = 5`,
-  `max-module-lines = 800`; `DOC201`/`DOC501`/`DOC502` docstring checks;
-  the `nose` duplication gate; `ty` typecheck; interrogate at 100%.
+  `max-module-lines = 800`; `DOC201`/`DOC501`/`DOC502` docstring checks; the
+  `nose` duplication gate; `ty` typecheck; interrogate at 100%.
 - Prose uses en-GB-oxendict spelling (`-ize`, `-yse`, `-our`). Markdown wraps
   at 80 columns, code blocks at 120, headings and tables unwrapped.
 - Completed ExecPlans are historical and must not be edited.
@@ -110,7 +111,8 @@ lines (additions minus deletions) per category.
 
 Budget survey: comparable recent ExecPlans for this area are
 `docs/execplans/issue-373-bump-show-what-dry-run-would-change-in-documentation-not-just-which-files.md`
-and `docs/execplans/issue-372-bump-allow-excluding-documentation-files-and-individual-fences.md`.
+and
+`docs/execplans/issue-372-bump-allow-excluding-documentation-files-and-individual-fences.md`.
 Both show that a bump-documentation feature lands as a small pure module plus
 threading through `bump_docs` → `bump_prepare` → `bump_plan` → `bump_output`,
 with the bulk of the churn in tests and snapshots. Neither required a budget
@@ -124,8 +126,8 @@ budget is set slightly above those plans.
   lockfile, or CI change is expected at all.
 - Documentation: if net lines exceed 400 (excluding ExecPlans), stop and
   escalate.
-- Interface: if a public API change beyond those named in `Interfaces and
-  dependencies` is needed, stop and escalate.
+- Interface: if a public API change beyond those named in
+  `Interfaces and dependencies` is needed, stop and escalate.
 - Dependencies: if any new dependency is needed, stop and escalate.
 - Architecture: if the change requires the documentation stage to write files,
   to own lockfile policy, or to leave the confining `bump_prepare` boundary,
@@ -140,27 +142,25 @@ budget is set slightly above those plans.
 
 - Risk: the "previous version" is unavailable when the workspace graph already
   reports the target version (for example, a manifest edited by hand before the
-  bump).
-  Severity: medium Likelihood: low Mitigation: derive the set from
+  bump). Severity: medium Likelihood: low Mitigation: derive the set from
   `WorkspaceGraph` crate versions captured before the bump and subtract the
   target; when the set is empty the advisory is silent, which is correct
   because there is no previous version to look for. Document the limitation.
 - Risk: naive substring matching reports false positives such as `1.2.30`
-  for previous version `1.2.3`, or misses a sentence-final `1.2.3.`.
-  Severity: medium Likelihood: medium Mitigation: boundary-anchored regular
-  expressions with explicit trailing-punctuation handling (see `Abstract
-  model`) and a property test over line-shaped inputs.
+  for previous version `1.2.3`, or misses a sentence-final `1.2.3.`. Severity:
+  medium Likelihood: medium Mitigation: boundary-anchored regular expressions
+  with explicit trailing-punctuation handling (see `Abstract model`) and a
+  property test over line-shaped inputs.
 - Risk: the advisory is noisy in repositories that deliberately quote old
-  versions in prose, pushing maintainers to ignore it.
-  Severity: medium Likelihood: medium Mitigation: honour the existing
-  `<!-- lading: no-bump -->` marker per line and per fence; document the
-  acknowledgement once in the users' guide.
+  versions in prose, pushing maintainers to ignore it. Severity: medium
+  Likelihood: medium Mitigation: honour the existing `<!-- lading: no-bump -->`
+  marker per line and per fence; document the acknowledgement once in the
+  users' guide.
 - Risk: the rewritten no-change sentence breaks a downstream snapshot or a
-  script that matches the old text.
-  Severity: low Likelihood: high (snapshots will change by design) Mitigation:
-  update only the snapshots that intentionally change, pair each with a
-  semantic assertion, and record the wording change in the users' guide and
-  CHANGELOG.
+  script that matches the old text. Severity: low Likelihood: high (snapshots
+  will change by design) Mitigation: update only the snapshots that
+  intentionally change, pair each with a semantic assertion, and record the
+  wording change in the users' guide and CHANGELOG.
 - Risk: line numbers refer to the proposed text, which a dry run does not
   write. Severity: low Likelihood: medium Mitigation: document that dry-run
   line numbers describe the after-bump file, matching what `--diff` already
@@ -181,53 +181,48 @@ budget is set slightly above those plans.
       no-diff and no-change messages; snapshots updated. A marker on its own
       line also exempts the line below it, discovered while validating the
       rendered output against a realistic README.
-- [ ] `EP-M4` BDD scenarios, documentation, ADR, CHANGELOG, roadmap.
+- [x] (2026-12-14 04:10Z) `EP-M4` BDD scenarios, documentation, ADR-018,
+      ADR-014 amendment, CHANGELOG, roadmap, contents index.
 - [ ] Full gate sequence and hosted review.
 
 ## Surprises & discoveries
 
 - Observation: an own-line marker did not exempt the paragraph beneath it, so a
   README written with `<!-- lading: no-bump -->` on its own line above a
-  historical sentence still reported that sentence.
-  Evidence: a temporary workspace showed `- README.md:14` for the line after a
-  marker-only line.
+  historical sentence still reported that sentence. Evidence: a temporary
+  workspace showed `- README.md:14` for the line after a marker-only line.
   Impact: `_marker_lines` now also exempts the line immediately after a
   marker-only line, which matches how the fence convention is written. Decision
   D10 records it.
 - Observation: the `sample workspace` BDD fixture rewrites `README.md` after a
-  `Given the workspace file ... contains ...` step placed before it.
-  Evidence: the first draft of the new scenarios lost its README content.
-  Impact: documentation-content steps must follow the metadata fixture, or use
-  the docstring form after it.
+  `Given the workspace file ... contains ...` step placed before it. Evidence:
+  the first draft of the new scenarios lost its README content. Impact:
+  documentation-content steps must follow the metadata fixture, or use the
+  docstring form after it.
 - Observation: `ty check lading` reports one diagnostic in
   `lading/utils/exception_redaction.py`, a file this work does not touch and
-  which is unchanged from `origin/main`.
-  Evidence: `git log -1 -- lading/utils/exception_redaction.py` and an empty
-  `git diff origin/main --` for the file.
-  Impact: record it as a pre-existing baseline finding; the touched modules
-  typecheck cleanly.
+  which is unchanged from `origin/main`. Evidence:
+  `git log -1 -- lading/utils/exception_redaction.py` and an empty
+  `git diff origin/main --` for the file. Impact: record it as a pre-existing
+  baseline finding; the touched modules typecheck cleanly.
 
 - Observation: `bump_docs_markdown.py` is 427 lines, already above the 400-line
   guideline, and the marker association logic it owns is the only thing the new
-  scanner needs from it.
-  Evidence: `wc -l lading/commands/bump_docs_markdown.py`.
-  Impact: the marker concern is extracted to its own module so both the fence
-  renderer and the advisory scanner can use it without growing the already
-  oversized file.
+  scanner needs from it. Evidence:
+  `wc -l lading/commands/bump_docs_markdown.py`. Impact: the marker concern is
+  extracted to its own module so both the fence renderer and the advisory
+  scanner can use it without growing the already oversized file.
 - Observation: `ruff` `PLR0913` counts keyword-only parameters toward
   `max-args = 4`, so a fifth parameter on `_format_result_message` would fail
-  the gate.
-  Evidence: a `ruff@0.16.10` probe on a five-parameter function reported
-  `PLR0913 Too many arguments in function definition (5 > 4)`.
-  Impact: the checked count travels inside `BumpChanges` rather than as a new
-  parameter.
+  the gate. Evidence: a `ruff@0.16.10` probe on a five-parameter function
+  reported `PLR0913 Too many arguments in function definition (5 > 4)`. Impact:
+  the checked count travels inside `BumpChanges` rather than as a new parameter.
 - Observation: lockfile regeneration is already skipped when no manifest
   changes (`bump_pipeline._plan_lockfiles` returns `None`), so a same-version
-  rerun never touches lockfiles.
-  Evidence: `lading/commands/bump_pipeline.py` `_plan_lockfiles`.
-  Impact: the no-change message can state the skip factually without new
-  discovery work, but it needs an explicit stage value to distinguish "skipped
-  because unchanged" from "disabled by configuration".
+  rerun never touches lockfiles. Evidence: `lading/commands/bump_pipeline.py`
+  `_plan_lockfiles`. Impact: the no-change message can state the skip factually
+  without new discovery work, but it needs an explicit stage value to
+  distinguish "skipped because unchanged" from "disabled by configuration".
 
 ## Decision log
 
@@ -240,43 +235,39 @@ budget is set slightly above those plans.
   Date/Author: 2026-12-14, implementation agent.
 - D2. Decision: the set of "previous versions" is the distinct `version` of
   every non-excluded workspace crate in the pre-bump `WorkspaceGraph`, minus
-  the target version.
-  Rationale: the graph is already loaded, authoritative, and reflects the
-  on-disk manifests before any rewrite. Deriving the previous version from the
-  documentation text would miss files with no rewritable fence — the exact
-  failure mode in issue #452. `bump.exclude`d crates keep their version, so
-  their versions are not "previous".
-  Date/Author: 2026-12-14, implementation agent.
+  the target version. Rationale: the graph is already loaded, authoritative,
+  and reflects the on-disk manifests before any rewrite. Deriving the previous
+  version from the documentation text would miss files with no rewritable fence
+  — the exact failure mode in issue #452. `bump.exclude`d crates keep their
+  version, so their versions are not "previous". Date/Author: 2026-12-14,
+  implementation agent.
 - D3. Decision: extract `NO_BUMP_MARKER`, its pattern, the fence-protection
   association, and the new exempt-line query into
   `lading/commands/bump_docs_markers.py`; `bump_docs_markdown` re-exports
-  `NO_BUMP_MARKER` and imports the protection check.
-  Rationale: the 400-line guideline forbids growing the 427-line renderer, and
-  the marker association is a cohesive concern ("is this region protected from
-  rewriting?") used by two modules. Re-exporting keeps the established import
-  path in tests working.
+  `NO_BUMP_MARKER` and imports the protection check. Rationale: the 400-line
+  guideline forbids growing the 427-line renderer, and the marker association
+  is a cohesive concern ("is this region protected from rewriting?") used by
+  two modules. Re-exporting keeps the established import path in tests working.
   Date/Author: 2026-12-14, implementation agent.
 - D4. Decision: a line is exempt when it contains the `no-bump` marker, and a
   fence is exempt when the existing pre-fence comment association holds; every
-  line inside a protected fence is exempt.
-  Rationale: this gives historical prose a same-line acknowledgement and
-  historical code a familiar fence-level one, while reusing the exact
-  association rules the rewrite already applies. It avoids inventing a second,
-  subtly different marker grammar.
-  Date/Author: 2026-12-14, implementation agent.
+  line inside a protected fence is exempt. Rationale: this gives historical
+  prose a same-line acknowledgement and historical code a familiar fence-level
+  one, while reusing the exact association rules the rewrite already applies.
+  It avoids inventing a second, subtly different marker grammar. Date/Author:
+  2026-12-14, implementation agent.
 - D5. Decision: the advisory is always rendered, in live and dry runs, and also
   after the "no manifest changes" message; it is not gated on `--diff`.
   Rationale: the issue is that the tool gives no hint that anything is left to
-  review; gating the hint behind a flag reproduces the problem.
-  Date/Author: 2026-12-14, implementation agent.
+  review; gating the hint behind a flag reproduces the problem. Date/Author:
+  2026-12-14, implementation agent.
 - D6. Decision: `LockfileStage` is a two-member enum (`SKIPPED`, `DISABLED`)
   plus `REGENERATED`, carried on `BumpChanges`, and the checked count is
-  `BumpChanges.documentation_checked`.
-  Rationale: these are reporting metadata, kept separate from write categories
-  and per-category counters as the supplied coding plan requires. A
-  `REGENERATED` member is reachable from `changes_from_plan` for a run whose
-  lockfiles did change; only the no-change message cannot observe it.
-  Date/Author: 2026-12-14, implementation agent.
+  `BumpChanges.documentation_checked`. Rationale: these are reporting metadata,
+  kept separate from write categories and per-category counters as the supplied
+  coding plan requires. A `REGENERATED` member is reachable from
+  `changes_from_plan` for a run whose lockfiles did change; only the no-change
+  message cannot observe it. Date/Author: 2026-12-14, implementation agent.
 - D7. Decision: the no-diff sentence is always
   `No TOML fence or Cargo command needed updating in N documentation file(s).`
   Rationale: the pass always at least scans TOML fences, and when
@@ -284,34 +275,32 @@ budget is set slightly above those plans.
   sentence stays true without threading configuration into the renderer.
   Date/Author: 2026-12-14, implementation agent.
 - D8. Decision: record the new behaviour in a new ADR (ADR-018) and add an
-  `## Amendments` note to ADR-014 for the changed no-diff sentence.
-  Rationale: ADR-014 is accepted and pins `No documentation changes.`; the
-  style guide requires an amendment section rather than an edit when an
-  accepted decision is corrected. The advisory itself is a new decision with
-  its own trade-offs.
+  `## Amendments` note to ADR-014 for the changed no-diff sentence. Rationale:
+  ADR-014 is accepted and pins `No documentation changes.`; the style guide
+  requires an amendment section rather than an edit when an accepted decision
+  is corrected. The advisory itself is a new decision with its own trade-offs.
   Date/Author: 2026-12-14, implementation agent.
 - D9. Decision: move `source_lines` from `bump_docs_markdown` to
   `lading/utils/text.py`, and re-export it from `bump_docs_markdown`.
   Rationale: the marker module needs `source_lines`, the renderer needs the
-  marker module, and the renderer's `source_lines` created an import cycle.
-  The extraction also matches the 400-line rule, because the renderer was 427
-  lines before this change. `utils.text` already owned the shared newline model.
+  marker module, and the renderer's `source_lines` created an import cycle. The
+  extraction also matches the 400-line rule, because the renderer was 427 lines
+  before this change. `utils.text` already owned the shared newline model.
   Date/Author: 2026-12-14, implementation agent.
 - D10. Decision: a marker-only line also exempts the line immediately after it.
-  Rationale: the documented fence convention writes the marker on its own
-  line, so requiring the marker to share a line with prose would make the
-  advisory unusable for exactly the historical paragraphs it exists to
-  acknowledge. Exempting one line, not a block, keeps the acknowledgement
-  explicit. The alternative — requiring an inline marker on every historical
-  line — was rejected because it rewrites the prose a maintainer is trying to
-  preserve.
+  Rationale: the documented fence convention writes the marker on its own line,
+  so requiring the marker to share a line with prose would make the advisory
+  unusable for exactly the historical paragraphs it exists to acknowledge.
+  Exempting one line, not a block, keeps the acknowledgement explicit. The
+  alternative — requiring an inline marker on every historical line — was
+  rejected because it rewrites the prose a maintainer is trying to preserve.
   Date/Author: 2026-12-14, implementation agent.
 
 ## Outcomes & retrospective
 
-Pending. The supplied issue text includes an approved Coding Plan (three tasks),
-which is treated as the direction for this work; this document elaborates it
-rather than replacing it.
+Pending. The supplied issue text includes an approved Coding Plan (three
+tasks), which is treated as the direction for this work; this document
+elaborates it rather than replacing it.
 
 ## Context and orientation
 
@@ -347,8 +336,8 @@ The bump workflow is prepare-then-commit:
   `bump_plan_builder.py` owns `PlanBuilder`.
 - `lading/commands/bump_preview.py` owns `DocumentationPreview`.
 - `lading/commands/bump_output.py` is the sole owner of `BumpChanges` and bump
-  result formatting (`_format_result_message`,
-  `_format_no_changes_message`, `_format_manifest_path`).
+  result formatting (`_format_result_message`, `_format_no_changes_message`,
+  `_format_manifest_path`).
 - `lading/commands/bump_diff.py` owns `format_documentation_diff`.
 - `lading/workspace/models.py` owns `WorkspaceGraph` and `WorkspaceCrate`,
   whose `version` field records the on-disk version at load time.
@@ -441,9 +430,9 @@ yields no hits.
   the same previews, proposals, and summary categories as before.
 
 `L-exempt`: `X` as computed from the proposal equals the set of lines the
-rewrite itself would protect, so a protected fence is never reported.
-`L-count`: `documentation_checked` equals the number of selected files, which
-is the number of files read, independent of how many changed.
+rewrite itself would protect, so a protected fence is never reported. `L-count`:
+`documentation_checked` equals the number of selected files, which is the
+number of files read, independent of how many changed.
 
 ### Axioms (trusted, not verified here)
 
@@ -461,47 +450,39 @@ is the number of files read, independent of how many changed.
 - Obligation: `INV-sound`, `INV-order`.
   Method: parameterized pytest over a truth table of line shapes (bare,
   `v`-prefixed, URL, YAML, JSON, sentence-final period, longer version,
-  hyphenated word).
-  Artefact: `tests/unit/test_bump_docs_references.py`.
+  hyphenated word). Artefact: `tests/unit/test_bump_docs_references.py`.
   Evidence: cases fail before the implementation with `ImportError`/`NameError`
-  and pass after.
-  Non-vacuity: the table includes at least one hit and one non-hit per boundary
-  class, so a scanner that always returns empty and one that always returns
-  everything both fail.
+  and pass after. Non-vacuity: the table includes at least one hit and one
+  non-hit per boundary class, so a scanner that always returns empty and one
+  that always returns everything both fail.
 - Obligation: `INV-sound`, `INV-complete`, `INV-order` over generated text.
   Method: Hypothesis property test generating text from an alphabet that
   includes digits, dots, hyphens, `v`, and newlines, plus a generated previous
   version; assert every reported line contains the version, is not exempt, and
   that the result is sorted, unique, and independent of `V`'s iteration order.
-  Artefact: `tests/unit/test_bump_docs_references_properties.py`.
-  Evidence: the property fails against a deliberately unanchored matcher
-  (negative control, applied and reverted during development) and passes after.
-  Non-vacuity: a companion strategy forces at least one embedded version per
-  example so the property is not vacuous on empty documents.
+  Artefact: `tests/unit/test_bump_docs_references_properties.py`. Evidence: the
+  property fails against a deliberately unanchored matcher (negative control,
+  applied and reverted during development) and passes after. Non-vacuity: a
+  companion strategy forces at least one embedded version per example so the
+  property is not vacuous on empty documents.
 - Obligation: `L-exempt`.
-  Method: named pytest examples using the existing marker fixtures.
-  Artefact: `tests/unit/test_bump_docs_markers.py` (extraction) plus reference
-  tests.
+  Method: named pytest examples using the existing marker fixtures. Artefact:
+  `tests/unit/test_bump_docs_markers.py` (extraction) plus reference tests.
   Evidence: a fence with the marker, a prose line carrying the marker, and a
-  fence without the marker, in one document.
-  Non-vacuity: the unmarked fence in the same document must be reported, so an
-  implementation that exempts everything fails.
+  fence without the marker, in one document. Non-vacuity: the unmarked fence in
+  the same document must be reported, so an implementation that exempts
+  everything fails.
 - Obligation: `INV-preserve`, `L-count`.
   Method: existing preview, diff, and plan tests, extended with assertions on
-  the checked count.
-  Artefact: `tests/unit/test_bump_documentation_previews.py`,
+  the checked count. Artefact: `tests/unit/test_bump_documentation_previews.py`,
   `tests/unit/test_bump_docs_selection.py`,
-  `tests/unit/test_bump_plan_reporting.py`.
-  Evidence: snapshots change only where the message wording intentionally
-  changes.
-  Non-vacuity: a test selects two files where only one changes and asserts
-  `checked == 2` and one preview.
+  `tests/unit/test_bump_plan_reporting.py`. Evidence: snapshots change only
+  where the message wording intentionally changes. Non-vacuity: a test selects
+  two files where only one changes and asserts `checked == 2` and one preview.
 - Obligation: user-visible workflow (`REQ-advisory`, `REQ-marker`,
-  `REQ-rerun`).
-  Method: pytest-bdd scenarios through the real CLI.
-  Artefact: `tests/bdd/features/bump.feature` and step modules.
-  Evidence: scenario fails before implementation (step undefined / assertion)
-  and passes after.
+  `REQ-rerun`). Method: pytest-bdd scenarios through the real CLI. Artefact:
+  `tests/bdd/features/bump.feature` and step modules. Evidence: scenario fails
+  before implementation (step undefined / assertion) and passes after.
   Non-vacuity: each scenario asserts both a present line and an absent one.
 
 ### Formal verification decision
@@ -558,9 +539,10 @@ exporting `NO_BUMP_MARKER`, `is_fence_protected(tokens, fence_index)`,
 definitions from `bump_docs_markdown.py`, import what it needs, and re-export
 `NO_BUMP_MARKER` there so established imports keep working.
 
-Add `lading/commands/bump_docs_references.py` with `LineReference(line,
-version)` and
-`remaining_references(markdown_text, previous_versions) -> tuple[LineReference, ...]`,
+Add `lading/commands/bump_docs_references.py` with
+`LineReference(line, version)` and
+`remaining_references(markdown_text,
+previous_versions) -> tuple[LineReference, …]`,
 built on `source_lines` and `exempt_line_numbers`. The matcher compiles one
 boundary-anchored pattern per version and reports at most one hit per
 `(line, version)`.
@@ -591,8 +573,9 @@ returns the count and survivors. `_prepare_plan` passes both to
 `PlanBuilder.build`.
 
 In `lading/commands/bump_plan_builder.py` and `bump_plan.py`, carry
-`documentation_checked: int` and `remaining_references: tuple[RemainingReference, ...]`
-on `BumpPlan`; `changes_from_plan` copies them onto `BumpChanges` and accepts a
+`documentation_checked: int` and
+`remaining_references: tuple[RemainingReference, ...]` on `BumpPlan`;
+`changes_from_plan` copies them onto `BumpChanges` and accepts a
 `lockfile_stage` argument.
 
 In `lading/commands/bump_pipeline.py`, compute the stage:
@@ -619,8 +602,8 @@ In `lading/commands/bump_output.py`:
   `lockfile regeneration skipped because no manifest changed.` or
   `lockfile regeneration is disabled.`
 
-In `lading/commands/bump_diff.py`, add a required keyword-only
-`checked: int` to `format_documentation_diff` and render
+In `lading/commands/bump_diff.py`, add a required keyword-only `checked: int` to
+`format_documentation_diff` and render
 `No TOML fence or Cargo command needed updating in {checked} documentation file(s).`
 when nothing differs. Update the two doctest examples and every caller.
 
@@ -681,8 +664,8 @@ make spelling
 
 - `lading bump 0.1.0 --dry-run --diff` in a workspace whose manifests record
   `0.1.0-beta4` and whose `README.md` mentions `v0.1.0-beta4` in prose prints
-  the `Remaining references to 0.1.0-beta4 (review by hand):` block and exits
-  0 without writing.
+  the `Remaining references to 0.1.0-beta4 (review by hand):` block and exits 0
+  without writing.
 - A prose line prefixed with `<!-- lading: no-bump -->` is absent from the
   block; a protected fence's body lines are absent; an unmarked fence's
   leftover version still appears.
@@ -695,8 +678,8 @@ make spelling
 - `make check-fmt`, `make lint`, `make typecheck`, `make markdownlint`,
   `make nixie`, and `make spelling` all pass.
 
-Quality method: run the gate sequence above, then request `coderabbit review
---agent` and clear every finding before the next milestone.
+Quality method: run the gate sequence above, then request
+`coderabbit review --agent` and clear every finding before the next milestone.
 
 ## Idempotence and recovery
 
@@ -711,8 +694,8 @@ required; no persisted state is introduced.
 Reconnaissance transcript (HEAD `6cc0fda3`):
 
 ```plaintext
-$ ruff check (probe) -> PLR0913 Too many arguments in function definition (5 > 4)
-$ wc -l lading/commands/bump_docs_markdown.py -> 427
+ruff check (probe) -> PLR0913 Too many arguments in function definition (5 > 4)
+wc -l lading/commands/bump_docs_markdown.py -> 427
 ```
 
 ## Interfaces and dependencies
@@ -800,5 +783,5 @@ Dependencies: none added. `markdown-it-py`, `tomlkit`, `msgspec`, `dataclasses`,
 - 2026-12-14: EP-M1 complete. `source_lines` moved to `lading/utils/text.py`
   (decision D9) to break an import cycle and to keep the fence renderer under
   400 lines. The marker association now lives in `bump_docs_markers`; the
-  previous-version matcher lives in `bump_docs_references`. Remaining milestones
-  are unchanged.
+  previous-version matcher lives in `bump_docs_references`. Remaining
+  milestones are unchanged.

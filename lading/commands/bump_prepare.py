@@ -36,7 +36,6 @@ from lading.utils.confinement import (
 from lading.workspace.graph_paths import graph_relative_manifest
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
-    from lading.commands.bump_docs import DocumentationPass
     from lading.commands.bump_manifests import _BumpContext
     from lading.commands.bump_plan_builder import PlanBuilder
     from lading.workspace import WorkspaceCrate
@@ -174,7 +173,7 @@ def prepare_documentation(
     context: _BumpContext,
     target_version: str,
     builder: PlanBuilder,
-) -> DocumentationPass:
+) -> bump_docs.DocumentationPass:
     """Prepare configured documentation rewrites.
 
     Parameters
