@@ -107,6 +107,33 @@ bugs that changed Markdown content: `--wrap` breaking text with no whitespace,
 Setext headings turned into rules, and `--renumber` changing a list's start.
 Install the same version locally with `cargo binstall mdtablefix@0.6.1`.
 
+Both stages are gated in CI, in different modes. `make check-fmt` re-runs
+`mdtablefix` in `--check` mode and fails on any drift, and the pinned
+Markdownlint action lints without rewriting. `markdownlint-cli2 --fix` runs
+only in `make fmt`: a gate must never edit the tree it is checking, so CI never
+carries the autofix.
+
+That difference matters for one shape in particular. `mdtablefix --wrap`
+measures a physical line, so a bare reference such as `(issue #252)` can be
+broken so that `#252)` begins the next line. Markdownlint then reads that line
+as an ATX heading with a missing space, reports `MD018`, and its autofix
+inserts the space to make `# 252)`. The paragraph has become a heading, with
+`MD022` and `MD026` following, and its meaning has changed for every renderer.
+mdtablefix 0.6.1 has no option that keeps a line break from landing before a
+hash, so the remedy is the prose, not the configuration.
+
+Write issue and pull-request references in prose as links, for example
+`[#252](https://github.com/leynos/lading/issues/252)`. A linked reference
+begins with `[`, which neither formatter stage can turn into a heading, and it
+survives both unchanged. The same rule keeps a bare `#NNN` out of a wrapped
+paragraph: do not fall back on a literal U+00A0, because some tools treat it as
+ordinary whitespace and it is invisible in the source.
+
+`tests/unit/test_markdown_numeric_headings.py` enforces the shape. It scans
+every Markdown file the linter reads and fails on a digit-led ATX heading that
+either follows prose or does not match the repository's numbered-section forms;
+fenced code is skipped. Run it, with the rest of the suite, through `make test`.
+
 The wrapper is a PEP 723 script under `scripts/`, so it is gated like the rest
 of that tree: Ruff, Interrogate, Pylint, and `ty` all read it, and its
 `scripts/format_markdown.py.lock` is committed and checked for freshness the
@@ -127,6 +154,12 @@ forbidden thing back, and fails one case and no other. The checker
 single uploader, the upload mode and guard, the publisher's concurrency block,
 the baseline writer, the lane's report archive, the token's scope, the
 `codescene` environment and the interpreter.
+
+`tests/workflow_contracts/test_markdown_format_gate.py` holds the two halves of
+the formatting gate itself: that `lint-test` runs `make check-fmt`, and that
+the rendered recipe (read through `make -n check-fmt`) still passes the four
+formatting rules in `--check` mode and never `--in-place`. Without the second
+assertion, the step could survive while the target quietly stopped checking.
 
 ## Spelling policy
 

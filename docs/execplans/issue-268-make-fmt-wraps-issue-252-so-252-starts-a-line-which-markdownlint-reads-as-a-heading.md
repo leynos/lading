@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE (implementation and documentation merged into the branch; PR
+pending review)
 
 Branch:
 `issue-268-make-fmt-wraps-issue-252-so-252-starts-a-line-which-markdownlint-reads-as-a-heading`
@@ -143,8 +144,8 @@ Create `tests/unit/test_markdown_numeric_headings.py`: discover tracked and
 non-ignored untracked Markdown, apply the `.markdownlint-cli2.jsonc` ignores,
 skip fenced code via `tests/helpers/markdown_fence_scan.py`, and flag a
 digit-led ATX heading that either follows non-blank text or does not match the
-numbered-section shape. Parametrise inline synthetic cases covering the defect,
-the ticket's `# 358 and open`, and the accepted shapes.
+numbered-section shape. Parameterize inline synthetic cases covering the
+defect, the ticket's `# 358 and open`, and the accepted shapes.
 
 Create `tests/workflow_contracts/test_markdown_format_gate.py`: assert CI's
 `lint-test` job runs `make check-fmt`, and that `make -n check-fmt` renders an
@@ -197,10 +198,13 @@ repository's tracked content is stable under it.
 - [x] Verified mdtablefix 0.6.1 exposes no hash-aware wrap option.
 - [x] Confirmed CI's `lint-test` already runs `make check-fmt`.
 - [x] Swept all 170 numbered headings and validated the shape rule flags none.
-- [ ] EP-M1: rewrap the bare `(issue #252)` reference and prove formatter
-      stability.
-- [ ] EP-M2: add the numeric-heading and formatting-gate contracts.
-- [ ] EP-M3: document the gate and the linked-reference convention.
+- [x] EP-M1: rewrap the bare `(issue #252)` reference and prove formatter
+      stability. Committed `335b77cd`.
+- [x] EP-M2: add the numeric-heading and formatting-gate contracts. Committed
+      `d78f1bf7`; `make test` ran 3254 passed, 31 skipped.
+- [x] EP-M3: document the gate and the linked-reference convention in
+      `docs/developers-guide.md`; `make check-fmt`, `make markdownlint`,
+      `make lint`, `make typecheck`, and `make test` all pass.
 
 ## Surprises & discoveries
 
@@ -210,6 +214,17 @@ repository's tracked content is stable under it.
 - mdtablefix 0.6.1 exposes no option to keep a `#` from starting a line.
 - A linked reference begins with `[`, which neither mdtablefix wrapping nor
   the `MD018` autofix can turn into a heading.
+- `markdownlint-cli2 --fix` is a convergence loop. On the manufactured
+  `# 252)` line it inserted the missing space, then added the blank lines
+  `MD022` demanded and stripped the trailing full stop `MD026` flagged, so one
+  formatter run changes the paragraph in three ways. Preventing the shape is
+  the only stable remedy.
+- The worked example in the ticket, `issue #252`, sits in the design document
+  rather than the developers' guide. Commit `40e57a80` (PR #271, 2026-09-15)
+  had already rewrapped the guide's `(issue\n# 252)` occurrence into a link
+  when it adopted the estate Markdown baseline, and that commit is also what
+  wired `make check-fmt` into CI. The design document's bare reference was
+  missed.
 
 ## Decision log
 
@@ -229,9 +244,27 @@ repository's tracked content is stable under it.
 
 ## Outcomes & retrospective
 
-Pending implementation.
+The fix is three pieces, each independently useful. The design document's one
+bare reference is now a link, so `make fmt` leaves the paragraph alone. A
+pytest contract rejects digit-led ATX headings that follow prose or lack the
+numbered-section shape, over the same file set the linter reads. A workflow
+contract holds the `make check-fmt` step and the recipe's `--check` invocation.
+The guide now explains the two formatter stages and the linked-reference rule.
+
+Verified against the live corpus: the sweep found 170 digit-led headings
+outside fences, every one matching an accepted shape, so the detector flags
+none. Reverting one reference by hand makes it fail with `path:line: text`, and
+restoring it makes it pass. `make fmt` produces no diff on a second run.
+
+Two lessons. First, a ticket's premise can be stale: Markdown formatting *was*
+already gated, so the useful work was to hold the gate with a contract rather
+than add a duplicate CI step. Second, `markdownlint-cli2 --fix` is a
+convergence loop, not a single pass: given the manufactured `# 252)` it also
+inserts the blank lines and strips the trailing full stop, so the damage grows.
+That is why the shape must be prevented, not repaired after the fact.
 
 ## Revision note
 
-Initial draft, written after reproducing the defect and exhausting the
-formatter-configuration options.
+Initial draft written after reproducing the defect and exhausting the
+formatter-configuration options. Final revision after EP-M1 to EP-M3 landed,
+carrying the verified corpus figures, commit ids, and gate results.
