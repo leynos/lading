@@ -37,6 +37,7 @@ from tests.helpers.markdown_fence_scan import (
     dedent,
     list_context,
     quote_depth,
+    strip_list_items,
     strip_quotes,
     unmarked_fence_end,
 )
@@ -157,23 +158,47 @@ def _container_indent(levels: _ListLevels, depth: int, raw: str) -> int:
 
 @dc.dataclass(slots=True)
 class _CommentState:
-    """The open HTML comment, if any, and the container that owns it.
+    """The open HTML comment, if any, and the list item that owns it.
 
-    A comment is owned by a quote depth and a list-item content column. It ends
-    when that container ends, or when its closing delimiter is read. While it
-    is open, list markers inside it are comment text and must not change the
-    list state, so its owner is recorded here rather than recomputed.
+    A comment is owned by a quote depth and the content column of the list item
+    it opened in (``0`` outside any list). It ends when its closing delimiter
+    is read, when a new list item opens at or outdented from that column, or
+    when the quote depth drops below the owner's.
     """
 
     depth: int = 0
-    list_indent: int = 0
+    item_column: int = 0
     is_open: bool = False
+
+
+def _opens_item(content: str, container: int) -> bool:
+    """Return whether ``content`` starts a new list item."""
+    return bool(strip_list_items(content, container)[1])
+
+
+def _leaves_owner(
+    state: _CommentState, depth: int, item_column: int, content: str
+) -> bool:
+    """Return whether the line sits outside the item that owns the comment.
+
+    A shallower quote, an outdent below the owner's column, or a new item at
+    the owner's column all end the item the comment lived in, and with it the
+    HTML block.
+
+    Returns
+    -------
+    bool
+        Whether the comment's owning item has ended.
+    """
+    if depth < state.depth or item_column < state.item_column:
+        return True
+    return item_column == state.item_column and _opens_item(content, item_column)
 
 
 def _advance_comment(
     state: _CommentState,
     depth: int,
-    indentation_width: int,
+    item_column: int,
     content: str,
 ) -> bool:
     """Update ``state`` for one line and say whether to skip the line.
@@ -187,7 +212,7 @@ def _advance_comment(
     """
     if not state.is_open:
         return False
-    if depth < state.depth or indentation_width < state.list_indent:
+    if _leaves_owner(state, depth, item_column, content):
         state.is_open = False
         return False
     state.is_open = _COMMENT_CLOSE not in content
@@ -195,12 +220,12 @@ def _advance_comment(
 
 
 def _open_comment(
-    state: _CommentState, depth: int, list_indent: int, content: str
+    state: _CommentState, depth: int, item_column: int, content: str
 ) -> None:
-    """Open a comment on ``content`` when it starts one it does not also close."""
+    """Open a comment when ``content`` (list markers already stripped) starts one."""
     if _opens_comment(content):
         state.depth = depth
-        state.list_indent = list_indent
+        state.item_column = item_column
         state.is_open = True
 
 
@@ -212,31 +237,15 @@ class _Cursor:
     comment: _CommentState = dc.field(default_factory=_CommentState)
 
 
-def _hidden_end(
-    lines: cabc.Sequence[str],
-    index: int,
-    list_indent: int,
-    cursor: _Cursor,
-) -> int | None:
-    """Return where a fence or comment starting at ``index`` ends, if any.
-
-    ``list_indent`` must be the state *before* this line changes it, so it is
-    computed against the enclosing item, and the comment check runs before any
-    list marker on the line. A list marker inside an open comment is therefore
-    comment text, not a new item.
+def _pending_indent(cursor: _Cursor, depth: int, raw: str) -> int:
+    """Return the enclosing list column for ``raw`` without changing state.
 
     Returns
     -------
-    int | None
-        The index to resume at after hidden content, or ``None`` when the line
-        at ``index`` is ordinary Markdown.
+    int
+        The content column of the enclosing list item, or ``0``.
     """
-    raw = lines[index]
-    depth = quote_depth(raw)
-    content = strip_quotes(raw, depth) or ""
-    if _advance_comment(cursor.comment, depth, list_indent, content):
-        return index + 1
-    return unmarked_fence_end(lines, index, list_indent)
+    return list_context(raw, list(cursor.levels.get(depth, [])))
 
 
 def _is_violation(lines: cabc.Sequence[str], index: int, text: str) -> bool:
@@ -271,15 +280,27 @@ def numbered_section_violations(lines: cabc.Sequence[str]) -> list[Violation]:
         raw = lines[index]
         depth = quote_depth(raw)
         content = strip_quotes(raw, depth) or ""
-        enclosing = cursor.levels.get(depth, [])
-        pending_indent = list_context(raw, list(enclosing))
-        resume = _hidden_end(lines, index, pending_indent, cursor)
-        if resume is not None:
-            index = resume
+        item_column = _pending_indent(cursor, depth, raw)
+        if _advance_comment(cursor.comment, depth, item_column, content):
+            index += 1
             continue
-        list_indent = _container_indent(cursor.levels, depth, raw)
-        _open_comment(cursor.comment, depth, list_indent, dedent(content, list_indent))
-        match = _CANDIDATE.match(dedent(content, list_indent))
+        fence_end = unmarked_fence_end(lines, index, item_column)
+        if fence_end is not None:
+            # Commit the opener's list item so lines after the fence are read
+            # relative to it, then resume past the fence body.
+            _container_indent(cursor.levels, depth, raw)
+            index = fence_end
+            continue
+        indent = _container_indent(cursor.levels, depth, raw)
+        # A comment may open on the list marker's own line (``- <!--``) or on
+        # an indented line of the item (``    <!--``), so dedent to the item
+        # and then strip any marker still in front of the opener.
+        opener_text = strip_list_items(dedent(content, indent), 0)[0]
+        _open_comment(cursor.comment, depth, indent, opener_text)
+        # The heading text is the line dedented to its container; a marker
+        # that shares the line (``- # 252)``) is not a wrapped reference, so
+        # ``_CANDIDATE`` rejects the leftover marker rather than matching it.
+        match = _CANDIDATE.match(dedent(content, indent))
         if match is not None and _is_violation(lines, index, match.group("text")):
             found.append((index + 1, raw.strip()))
         index += 1

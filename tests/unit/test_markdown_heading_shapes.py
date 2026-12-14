@@ -188,6 +188,33 @@ def test_a_wrapped_list_item_continuation_is_reported() -> None:
     )
 
 
+def test_a_sibling_item_ends_the_comment_of_the_first() -> None:
+    """A new item at the owner's column closes the comment, as CommonMark does."""
+    lines = ["- First", "  <!--", "- Second", "  # 252))."]
+
+    assert numbered_section_violations(lines) == [(4, "# 252)).")], (
+        "the second item is outside the first item's comment"
+    )
+
+
+def test_a_comment_can_open_on_the_list_marker_line() -> None:
+    """``- <!--`` opens a comment inside the item; its lines are commented out."""
+    lines = ["- <!--", "  # 252)).", "  -->"]
+
+    assert not numbered_section_violations(lines), (
+        "the heading is inside an HTML block that a list marker introduced"
+    )
+
+
+def test_a_fence_opener_establishes_the_list_item_for_later_lines() -> None:
+    """A list item opened by a fence still encloses the lines after the fence."""
+    lines = ["- ```text", "  sample", "  ```", "", "    # 252))."]
+
+    assert numbered_section_violations(lines) == [(5, "# 252)).")], (
+        "the heading after the fence is read inside the item the opener began"
+    )
+
+
 def test_a_comment_inside_a_block_quote_ends_with_the_quote() -> None:
     """An HTML block ends with its containing block, even without ``-->``."""
     lines = ["# Document", "", "> <!--", ">", "", "# 252)). Tail."]
