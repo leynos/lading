@@ -199,7 +199,20 @@ budget is set slightly above those plans.
       the public `prepare_documentation_pass`, and four strengthened tests.
       CodeScene flagged new test duplication; both instances were shared into
       helpers and the delta is now clean. CodeScene and Gecko pass on the PR.
-- [ ] Required CI checks green; PR marked ready and merged.
+- [x] (2026-12-14 11:20Z) Second CodeRabbit round (9 inline findings) addressed:
+      `documentation_checked` became `int | None` so a zero-file pass is
+      disclosed while a caller that never ran the pass keeps the old sentence;
+      the marker-only wording corrected in the CHANGELOG, users' guide, and
+      ADR-014; the transposition, rerun, and hyphenated-tag limitations
+      documented; new ADR references converted to numeric footnotes. All nine
+      inline threads answered; reviews auto-paused after the commit limit and a
+      resume was queued via `comenq`.
+- [x] (2026-12-14 23:30Z) Rebased onto `origin/main` (`007e8bbe`, #451 member
+      lockfiles and #268 make fmt). Weave auto-resolved the co-edited
+      `BumpChanges`/`changes_from_plan`/`_run_pipeline` so main's `bypassed`
+      lockfile reporting and this branch's advisory fields coexist. Full unit
+      suite 2748 passed; all local gates green; CI green on `f27a2e82`.
+- [ ] CodeRabbit review of `f27a2e82` completed; required checks green; merged.
 
 ## Surprises & discoveries
 
