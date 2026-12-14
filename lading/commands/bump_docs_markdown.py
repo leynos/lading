@@ -7,10 +7,9 @@ version policy that decides what to transform lives in
 :mod:`lading.commands.bump_docs_fences`.
 
 A fence preceded by an ``html_block`` token run containing the
-:data:`NO_BUMP_MARKER` comment is left as its original source. The marker is
-associated only through contiguous comment tokens at the fence's own nesting
-level, so prose, a heading, another fence, or a container boundary ends the
-association.
+:data:`NO_BUMP_MARKER` comment is left as its original source. The marker
+association lives in :mod:`lading.commands.bump_docs_markers`, which this module
+re-exports for the established import path.
 """
 
 import collections.abc as cabc
@@ -19,6 +18,12 @@ import re
 import typing as typ
 
 from markdown_it import MarkdownIt
+
+from lading.commands.bump_docs_markers import (
+    NO_BUMP_MARKER as NO_BUMP_MARKER,
+)
+from lading.commands.bump_docs_markers import is_fence_protected
+from lading.utils.text import source_lines
 
 if typ.TYPE_CHECKING:  # pragma: no cover - typing helpers only
     from markdown_it.token import Token
@@ -32,32 +37,6 @@ __all__ = [
     "source_lines",
     "token_matches_language",
 ]
-
-
-NO_BUMP_MARKER: typ.Final[str] = "<!-- lading: no-bump -->"
-_NO_BUMP_MARKER_PATTERN: typ.Final[re.Pattern[str]] = re.compile(
-    r"<!--\s*lading:\s*no-bump\s*-->"
-)
-_HTML_COMMENT_BLOCK: typ.Final[re.Pattern[str]] = re.compile(
-    r"\s*(?:<!--(?:(?!-->).)*-->\s*)*", re.DOTALL
-)
-_SOURCE_LINE: typ.Final[re.Pattern[str]] = re.compile(
-    r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$"
-)
-
-
-def source_lines(markdown_text: str) -> list[str]:
-    """Split ``markdown_text`` on CR, LF, and CRLF only.
-
-    ``str.splitlines`` also splits on U+2028 and other separators that
-    MarkdownIt does not treat as line breaks, which would misalign token maps.
-
-    Returns
-    -------
-    list[str]
-        The source lines, each retaining its own ending.
-    """
-    return _SOURCE_LINE.findall(markdown_text)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -116,7 +95,7 @@ def replace_markdown_fences(
     for index, token in enumerate(tokens):
         if not token_matches_language(token, language) or token.map is None:
             continue
-        if policy.protect_no_bump and _is_fence_protected(tokens, index):
+        if policy.protect_no_bump and is_fence_protected(tokens, index):
             continue
         start, end = token.map
         output.append("".join(lines[last_index:start]))
@@ -131,35 +110,6 @@ def replace_markdown_fences(
         last_index = end
     output.append("".join(lines[last_index:]))
     return "".join(output)
-
-
-def _is_fence_protected(tokens: cabc.Sequence[Token], fence_index: int) -> bool:
-    """Return whether the fence at ``fence_index`` carries the opt-out marker.
-
-    The marker is associated through the contiguous run of comment-only
-    ``html_block`` tokens directly before the fence at the fence's own nesting
-    level. The run ends at any other token type or level, at a non-comment HTML
-    block, or at a container boundary, so prose, a heading, other HTML, another
-    fence, and a list or block-quote edge all break the association. A marker
-    written inside a fence body is fence content, not an ``html_block`` token.
-
-    Returns
-    -------
-    bool
-        ``True`` when the marker protects the fence.
-    """
-    level = tokens[fence_index].level
-    index = fence_index - 1
-    while index >= 0:
-        token = tokens[index]
-        if token.type != "html_block" or token.level != level:
-            return False
-        if _HTML_COMMENT_BLOCK.fullmatch(token.content) is None:
-            return False
-        if _NO_BUMP_MARKER_PATTERN.search(token.content):
-            return True
-        index -= 1
-    return False
 
 
 def token_matches_language(token: Token, language: str) -> bool:

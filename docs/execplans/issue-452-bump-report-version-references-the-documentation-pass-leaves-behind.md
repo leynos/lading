@@ -171,8 +171,9 @@ budget is set slightly above those plans.
 - [x] (2026-12-14 00:00Z) Reconnaissance: traced the bump prepare/plan/report
       pipeline, the fence marker association, the output formatters, and the
       affected tests and snapshots.
-- [ ] `EP-M1` Advisory matcher and marker module extracted; unit and property
-      tests green.
+- [x] (2026-12-14 01:10Z) `EP-M1` Advisory matcher and marker module
+      extracted; unit and property tests green. `source_lines` moved to
+      `lading/utils/text.py` to break a markdown/references import cycle.
 - [ ] `EP-M2` Documentation pass reports checked count and remaining
       references; plan and changes carry them.
 - [ ] `EP-M3` Output rendering: advisory block, reworded no-diff and no-change
@@ -264,6 +265,13 @@ budget is set slightly above those plans.
   style guide requires an amendment section rather than an edit when an
   accepted decision is corrected. The advisory itself is a new decision with
   its own trade-offs.
+  Date/Author: 2026-12-14, implementation agent.
+- D9. Decision: move `source_lines` from `bump_docs_markdown` to
+  `lading/utils/text.py`, and re-export it from `bump_docs_markdown`.
+  Rationale: the marker module needs `source_lines`, the renderer needs the
+  marker module, and the renderer's `source_lines` created an import cycle.
+  The extraction also matches the 400-line rule, because the renderer was 427
+  lines before this change. `utils.text` already owned the shared newline model.
   Date/Author: 2026-12-14, implementation agent.
 
 ## Outcomes & retrospective
@@ -756,3 +764,8 @@ Dependencies: none added. `markdown-it-py`, `tomlkit`, `msgspec`, `dataclasses`,
 
 - 2026-12-14: Initial draft, derived from issue #452 and its supplied Coding
   Plan, after reconnaissance of the bump pipeline at `6cc0fda3`.
+- 2026-12-14: EP-M1 complete. `source_lines` moved to `lading/utils/text.py`
+  (decision D9) to break an import cycle and to keep the fence renderer under
+  400 lines. The marker association now lives in `bump_docs_markers`; the
+  previous-version matcher lives in `bump_docs_references`. Remaining milestones
+  are unchanged.
