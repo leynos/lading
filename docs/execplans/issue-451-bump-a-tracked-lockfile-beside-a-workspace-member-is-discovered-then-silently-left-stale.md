@@ -154,8 +154,10 @@ every size count below.
   planning; unit tests cover dedupe, configured-member, and no-bypass cases.
 - [x] Milestone `EP-M2`: project `bypassed` into `BumpChanges` and render the
   result-body line in live and dry runs; output tests and snapshots.
-- [ ] Milestone `EP-M3`: correct the users' guide, add the changelog entry,
+- [x] Milestone `EP-M3`: correct the users' guide, add the changelog entry,
   run the full gates and a CodeRabbit review, and deliver the draft PR.
+- [ ] Milestone `EP-M4`: mark the PR ready, obtain and reconcile the GitHub-app
+  CodeRabbit review, and squash-merge into `main`.
 
 ## Surprises & discoveries
 
@@ -199,7 +201,27 @@ every size count below.
 
 ## Outcomes & retrospective
 
-To be completed when the plan reaches COMPLETE.
+The behaviour the issue asked for is delivered: a live or dry `lading bump`
+reports each git-discovered member `Cargo.lock` that Cargo does not regenerate,
+naming the workspace lockfile Cargo reads instead, without changing which
+lockfiles Cargo writes. All six local gates pass and the real-Cargo integration
+test shows the bypassed file still records its old version while the root
+lockfile updates.
+
+Measured against the tolerances above: 18 non-ExecPlan files changed (budget
+10) and about 976 net lines across production code and tests (budget 400). The
+production code is small — `bump_lockfile_bypass.py` is 125 lines and the
+planning, projection, and rendering edits are a few dozen lines each. The
+overage is test scaffolding — a real-Cargo integration module, three unit
+modules, and a BDD scenario — plus the publish-metadata fixture split a
+CodeRabbit review required to stay under the 400-line file cap. The work is a
+single coherent feature, so the estimate, not the scope, was low; no follow-up
+milestone is implied.
+
+Lessons: a discovered lockfile can resolve to a workspace other than the root,
+so the report must name the resolved lockfile rather than assume the root. The
+classification belongs beside the Cargo query planning already performs; a
+separate discovery pass would risk disagreeing with regeneration.
 
 ## Context and orientation
 
