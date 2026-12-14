@@ -235,6 +235,16 @@ repository's tracked content is stable under it.
       into another container and the first line outside it is examined; use
       distinct, non-nesting fixture names in the selection proof; and correct
       the formatter-rule count from four to five in the guide and this plan.
+- [x] EP-M2 fourth review round: cut the two helpers' complexity below
+      CodeScene's thresholds (a regex JSONC tokenizer replaces the hand-rolled
+      loop, and the scan loop splits into resume and predicate steps), which
+      turned CodeScene green; add the public helpers' `Parameters` sections;
+      and fix the plan's mdtablefix minimum to 0.6.1.
+- [x] EP-M2 fifth review round: decide comment membership against the list
+      state from *before* each line, so a list marker inside a comment cannot
+      end it and an indented opener is recognized; require a heading-like word
+      after a `)` section so `55) and more` is rejected; and correct the
+      discovery docstring to say it selects lowercase `*.md` only.
 
 ## Surprises & discoveries
 
