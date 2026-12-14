@@ -129,10 +129,12 @@ survives both unchanged. The same rule keeps a bare `#NNN` out of a wrapped
 paragraph: do not fall back on a literal U+00A0, because some tools treat it as
 ordinary whitespace and it is invisible in the source.
 
-`tests/unit/test_markdown_numeric_headings.py` enforces the shape. It scans
-every Markdown file the linter reads and fails on a digit-led ATX heading that
-either follows prose or does not match the repository's numbered-section forms;
-fenced code is skipped. Run it, with the rest of the suite, through `make test`.
+`tests/unit/test_markdown_numeric_headings.py` enforces the shape, using the
+scanner in `tests/helpers/markdown_numeric_headings.py`. It scans every
+Markdown file the linter reads and fails on a digit-led ATX heading that either
+follows prose or does not match the repository's numbered-section forms; fenced
+code and HTML comments are skipped. Run it, with the rest of the suite, through
+`make test`.
 
 The wrapper is a PEP 723 script under `scripts/`, so it is gated like the rest
 of that tree: Ruff, Interrogate, Pylint, and `ty` all read it, and its

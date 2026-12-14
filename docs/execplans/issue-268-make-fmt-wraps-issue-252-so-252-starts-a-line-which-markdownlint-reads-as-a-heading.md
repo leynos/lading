@@ -140,12 +140,18 @@ reports no heading diagnostics.
 
 ### EP-M2 Add the numeric-heading contract and the formatting-gate contract
 
-Create `tests/unit/test_markdown_numeric_headings.py`: discover tracked and
-non-ignored untracked Markdown, apply the `.markdownlint-cli2.jsonc` ignores,
-skip fenced code via `tests/helpers/markdown_fence_scan.py`, and flag a
-digit-led ATX heading that either follows non-blank text or does not match the
-numbered-section shape. Parameterize inline synthetic cases covering the
-defect, the ticket's `# 358 and open`, and the accepted shapes.
+Create `tests/helpers/markdown_numeric_headings.py` with the detection logic:
+discover tracked and non-ignored untracked Markdown, apply the
+`.markdownlint-cli2.jsonc` ignores, skip fenced code via
+`tests/helpers/markdown_fence_scan.py` while respecting list containers, skip
+HTML comments, and flag a digit-led ATX heading that either follows non-blank
+text or does not match the numbered-section shape. Reading the JSONC ignore
+list rather than restating it keeps one source of truth.
+
+Create `tests/unit/test_markdown_numeric_headings.py` with the tests:
+parameterized cases for the accepted shapes and the defect, the ticket's
+`# 358 and open`, list-contained fences, HTML comments, deleted index entries,
+and the repository-wide scan.
 
 Create `tests/workflow_contracts/test_markdown_format_gate.py`: assert CI's
 `lint-test` job runs `make check-fmt`, and that `make -n check-fmt` renders an
@@ -154,6 +160,9 @@ mdtablefix `--check` invocation with the four formatting rules and no
 
 Acceptance: both modules collect and pass under `make test`; a temporary
 reversion of one reference makes the detector fail with a `path:line:` message.
+Each new behaviour is proved by putting the defect back: dropping comment
+tracking, passing `0` instead of the list indentation, and keeping deleted
+paths each fail exactly one test.
 
 ### EP-M3 Document the gate and the convention
 
@@ -205,6 +214,10 @@ repository's tracked content is stable under it.
 - [x] EP-M3: document the gate and the linked-reference convention in
       `docs/developers-guide.md`; `make check-fmt`, `make markdownlint`,
       `make lint`, `make typecheck`, and `make test` all pass.
+- [x] EP-M2 revision after CodeRabbit review: split the 486-line test module
+      into a scanner helper and a tests module, and fix four findings — HTML
+      comments, list-contained fences, deleted index entries, and the 400-line
+      limit. Committed as `Fix the numeric-heading contract's scanner`.
 
 ## Surprises & discoveries
 
