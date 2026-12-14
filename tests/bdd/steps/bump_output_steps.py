@@ -148,16 +148,29 @@ def then_crate_readme_contains(
     )
 
 
-@then(parsers.parse('the CLI output contains "{expected}"'))
-def then_cli_output_contains(cli_run: dict[str, typ.Any], expected: str) -> None:
-    """Assert that the bump output contains ``expected``."""
+def _assert_cli_output_fragment(
+    cli_run: dict[str, typ.Any], fragment: str, *, should_contain: bool
+) -> None:
+    """Assert that the bump output contains or omits ``fragment``."""
     assert cli_run["returncode"] == 0, (
         f"the output assertion requires a successful bump run; "
         f"stderr:\n{cli_run['stderr']}"
     )
-    assert expected in cli_run["stdout"], (
-        f"the output must contain {expected!r}; got:\n{cli_run['stdout']}"
-    )
+    stdout = cli_run["stdout"]
+    if should_contain:
+        assert fragment in stdout, (
+            f"the output must contain {fragment!r}; got:\n{stdout}"
+        )
+    else:
+        assert fragment not in stdout, (
+            f"the output must not contain {fragment!r}; got:\n{stdout}"
+        )
+
+
+@then(parsers.parse('the CLI output contains "{expected}"'))
+def then_cli_output_contains(cli_run: dict[str, typ.Any], expected: str) -> None:
+    """Assert that the bump output contains ``expected``."""
+    _assert_cli_output_fragment(cli_run, expected, should_contain=True)
 
 
 @then(parsers.parse('the CLI output does not contain "{unexpected}"'))
@@ -165,10 +178,4 @@ def then_cli_output_does_not_contain(
     cli_run: dict[str, typ.Any], unexpected: str
 ) -> None:
     """Assert that the bump output omits ``unexpected``."""
-    assert cli_run["returncode"] == 0, (
-        f"the output assertion requires a successful bump run; "
-        f"stderr:\n{cli_run['stderr']}"
-    )
-    assert unexpected not in cli_run["stdout"], (
-        f"the output must not contain {unexpected!r}; got:\n{cli_run['stdout']}"
-    )
+    _assert_cli_output_fragment(cli_run, unexpected, should_contain=False)

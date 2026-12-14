@@ -17,16 +17,24 @@ def _preview(name: str, original: str, proposed: str) -> DocumentationPreview:
     return DocumentationPreview(path=_ROOT / name, original=original, proposed=proposed)
 
 
+def _assert_one_file_diff_snapshot(
+    original: str, snapshot: SnapshotAssertion, *, message: str
+) -> None:
+    """Render a single rewritten file and compare it with ``snapshot``."""
+    rendered = bump_diff.format_documentation_diff(
+        [_preview("README.md", original, original.replace('"0.1.0"', '"1.2.3"'))],
+        _ROOT,
+        checked=1,
+    )
+    assert rendered == snapshot, message
+
+
 def test_single_fence_diff_snapshot(snapshot: SnapshotAssertion) -> None:
     """One rewritten fence renders a minimal, readable unified diff."""
     original = '# Sample\n\n```toml\n[dependencies]\nalpha = "0.1.0"\n```\n'
-    proposed = original.replace('"0.1.0"', '"1.2.3"')
-
-    rendered = bump_diff.format_documentation_diff(
-        [_preview("README.md", original, proposed)], _ROOT, checked=1
+    _assert_one_file_diff_snapshot(
+        original, snapshot, message="the single-fence diff drifted from its snapshot"
     )
-
-    assert rendered == snapshot, "the single-fence diff drifted from its snapshot"
 
 
 def test_multiple_fences_diff_snapshot(snapshot: SnapshotAssertion) -> None:
@@ -36,13 +44,9 @@ def test_multiple_fences_diff_snapshot(snapshot: SnapshotAssertion) -> None:
         '```toml\n[dependencies]\nalpha = "0.1.0"\n```\n\n'
         '```toml\n[dev-dependencies]\nalpha = "0.1.0"\n```\n'
     )
-    proposed = original.replace('"0.1.0"', '"1.2.3"')
-
-    rendered = bump_diff.format_documentation_diff(
-        [_preview("README.md", original, proposed)], _ROOT, checked=1
+    _assert_one_file_diff_snapshot(
+        original, snapshot, message="the multi-fence diff drifted from its snapshot"
     )
-
-    assert rendered == snapshot, "the multi-fence diff drifted from its snapshot"
 
 
 def test_files_are_sorted_in_diff_snapshot(snapshot: SnapshotAssertion) -> None:
