@@ -18,6 +18,7 @@ from lading.commands.bump_manifest_rewrite_model import ManifestRewriteWriteErro
 from lading.commands.bump_output import BumpChanges
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
+    from lading.commands.bump_lockfile_bypass import BypassedLockfile
     from lading.commands.bump_lockfile_planning import LockfilePlan
     from lading.commands.bump_preview import DocumentationPreview
     from lading.utils.confinement import ConfinedPath
@@ -163,6 +164,7 @@ def changes_from_plan(
     plan: BumpPlan,
     *,
     lockfiles: cabc.Sequence[Path] = (),
+    bypassed: cabc.Sequence[BypassedLockfile] = (),
 ) -> BumpChanges:
     """Return the change report for ``plan``.
 
@@ -172,6 +174,9 @@ def changes_from_plan(
         The prepared plan.
     lockfiles : cabc.Sequence[Path]
         Lockfiles that were, or would be, regenerated.
+    bypassed : cabc.Sequence[BypassedLockfile]
+        Discovered tracked lockfiles Cargo does not regenerate, each paired
+        with the lockfile Cargo reads instead. Reported, not changed.
 
     Returns
     -------
@@ -184,6 +189,7 @@ def changes_from_plan(
         transposed_readmes=tuple(sorted(_paths_for(plan, WriteCategory.README))),
         lockfiles=_root_first(lockfiles),
         document_previews=plan.document_previews,
+        bypassed=tuple(bypassed),
     )
 
 

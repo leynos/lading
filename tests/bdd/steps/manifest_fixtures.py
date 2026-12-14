@@ -84,7 +84,6 @@ def _prepare_published_gpui_e2e_fixture(
             _build_package_metadata(name, manifest, version=version)
             for name, manifest in zip(patch_crate_names, manifests, strict=True)
         ],
-        member_ids=[f"{name}-id" for name in patch_crate_names],
     )
     fixture = workspace_directory / "tests/fixtures/published-gpui-e2e/Cargo.toml"
     fixture.parent.mkdir(parents=True, exist_ok=True)

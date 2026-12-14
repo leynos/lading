@@ -748,6 +748,22 @@ planning because Cargo would otherwise write a lockfile the validated plan does
 not name. The plan records the environment it was validated against, and
 regeneration refuses to run if `CARGO_HOME` or the override variable changed.
 
+`plan_lockfiles` also classifies the discovered lockfiles Cargo bypasses. A
+tracked `Cargo.lock` beside a workspace member resolves to the outer workspace
+root, so regeneration refreshes the outer lockfile and leaves the discovered
+one untouched. `lading.commands.bump_lockfile_bypass` derives that
+classification from the same per-manifest Cargo query planning already
+performs, so it costs no extra query and cannot disagree with the destinations
+regeneration consumes. `LockfilePlan.bypassed` carries one frozen
+`BypassedLockfile` per such file, naming the lockfile and the workspace
+lockfile Cargo reads instead. Only a git-discovered manifest can be reported: a
+configured `bump.lockfile_manifests` entry is an explicit request, so it never
+produces an entry. `changes_from_plan` projects the paths into
+`BumpChanges.bypassed`, and `bump_output` renders each as a body line after the
+regenerated lockfiles. Bypassed entries are body-only: they do not count as a
+changed category, so the header counts and the no-change message are unchanged
+(issue #451).
+
 ## 4. `publish` Subcommand Design
 
 The `publish` command orchestrates the publication of crates to the designated

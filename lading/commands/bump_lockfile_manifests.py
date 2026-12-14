@@ -15,6 +15,7 @@ merge_discovered_manifests(workspace_root, ("fixtures/example/Cargo.toml",))
 """
 
 import collections.abc as cabc
+import dataclasses as dc
 import logging
 from pathlib import Path
 
@@ -25,6 +26,31 @@ from lading.commands.lockfile import (
 from lading.runtime import CommandRunner, subprocess_runner
 
 LOGGER = logging.getLogger(__name__)
+
+__all__ = [
+    "ManifestCandidate",
+    "merge_discovered_manifests",
+    "merge_manifest_candidates",
+]
+
+
+@dc.dataclass(frozen=True, slots=True)
+class ManifestCandidate:
+    """One candidate lockfile manifest and where it came from.
+
+    Attributes
+    ----------
+    manifest : str
+        Workspace-relative POSIX manifest path, spelled as configured when the
+        operator named it.
+    is_discovered : bool
+        ``True`` when git-tracked lockfile discovery contributed the entry.
+        Planning reports a discovered member lockfile Cargo bypasses; a
+        configured manifest is an explicit request and is never reported.
+    """
+
+    manifest: str
+    is_discovered: bool
 
 
 def merge_discovered_manifests(
@@ -71,6 +97,46 @@ def merge_discovered_manifests(
     # ("crates/ui/Cargo.toml", "Cargo.toml", "fixtures/minimal/Cargo.toml")
     ```
     """
+    return tuple(
+        candidate.manifest
+        for candidate in merge_manifest_candidates(
+            workspace_root,
+            lockfile_manifests,
+            runner=runner,
+            emit_discovery_observability=emit_discovery_observability,
+        )
+    )
+
+
+def merge_manifest_candidates(
+    workspace_root: Path,
+    lockfile_manifests: cabc.Sequence[str],
+    *,
+    runner: CommandRunner | None = None,
+    emit_discovery_observability: bool = True,
+) -> tuple[ManifestCandidate, ...]:
+    """Return merged manifests tagged with their origin.
+
+    Parameters
+    ----------
+    workspace_root : Path
+        Absolute path to the Cargo workspace root.
+    lockfile_manifests : Sequence[str]
+        Configured manifest paths relative to *workspace_root*.
+    runner : CommandRunner or None, optional
+        Callable used to invoke ``git``. Defaults to
+        :func:`lading.runtime.subprocess_runner` when ``None``.
+    emit_discovery_observability : bool, optional
+        Whether successful Git discovery records its count and log.
+
+    Returns
+    -------
+    tuple[ManifestCandidate, ...]
+        The configured entries first, in their original order and tagged as
+        configured, then the discovered entries in sorted order tagged as
+        discovered. A manifest configured under any equivalent spelling is not
+        repeated as a discovered entry.
+    """
     command_runner = subprocess_runner if runner is None else runner
     try:
         discovered = discover_tracked_lockfiles(
@@ -86,11 +152,17 @@ def merge_discovered_manifests(
             "Skipping tracked-lockfile discovery: %s is not a git repository",
             workspace_root,
         )
-        return tuple(lockfile_manifests)
+        return tuple(
+            ManifestCandidate(manifest=manifest, is_discovered=False)
+            for manifest in lockfile_manifests
+        )
     seen_manifests = {
         (workspace_root / manifest).resolve() for manifest in lockfile_manifests
     }
-    merged = list(lockfile_manifests)
+    merged = [
+        ManifestCandidate(manifest=manifest, is_discovered=False)
+        for manifest in lockfile_manifests
+    ]
     discovered_relative = sorted(
         (lockfile_path.parent / "Cargo.toml").relative_to(workspace_root).as_posix()
         for lockfile_path in discovered
@@ -100,5 +172,5 @@ def merge_discovered_manifests(
         if resolved in seen_manifests:
             continue
         seen_manifests.add(resolved)
-        merged.append(relative_manifest)
+        merged.append(ManifestCandidate(manifest=relative_manifest, is_discovered=True))
     return tuple(merged)

@@ -53,6 +53,9 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   opt-out, and the live-mode warning (issue #378).
 - [Regenerate discovered nested lockfiles][execplan-regenerate-lockfiles] -
   completed plan for discovery-driven lockfile regeneration in the bump command.
+- [Report member lockfiles Cargo bypasses][execplan-issue-451] - delivered
+  plan for naming a tracked member `Cargo.lock` that Cargo does not regenerate,
+  without changing which lockfiles Cargo writes.
 - [Bump confinement preflight](execplans/bump-confinement-preflight.md) -
   delivered plan for confining every bump write target and validating the
   complete write plan before mutation.
@@ -171,3 +174,4 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-017]: adrs/adr-0017-publish-retained-release-candidates.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md
+[execplan-issue-451]: execplans/issue-451-bump-a-tracked-lockfile-beside-a-workspace-member-is-discovered-then-silently-left-stale.md

@@ -62,6 +62,7 @@ pytest_plugins = (
     "tests.bdd.steps.test_documentation_steps",
     "tests.bdd.steps.test_publish_fixtures",
     "tests.bdd.steps.test_publish_credentials_then_steps",
+    "tests.bdd.steps.publish_metadata_fixtures",
     "tests.bdd.steps.test_publish_given_steps",
     "tests.bdd.steps.test_publish_when_steps",
     "tests.bdd.steps.test_publish_diagnostics_then_steps",

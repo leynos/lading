@@ -31,6 +31,7 @@ from lading.commands.bump_prepare import (
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from pathlib import Path
 
+    from lading.commands.bump_lockfile_bypass import BypassedLockfile
     from lading.commands.bump_lockfile_planning import LockfilePlan
     from lading.commands.bump_manifests import _BumpContext
     from lading.commands.bump_output import BumpChanges
@@ -45,9 +46,17 @@ def _run_pipeline(context: _BumpContext, target_version: str) -> BumpChanges:
         bump_prepare_manifest_rewrites.record_application_metrics(
             context, 0.0, failed=False
         )
-        return changes_from_plan(plan, lockfiles=_planned_lockfiles(plan))
+        return changes_from_plan(
+            plan,
+            lockfiles=_planned_lockfiles(plan),
+            bypassed=_bypassed_lockfiles(plan),
+        )
     _commit_with_metrics(context, plan)
-    return changes_from_plan(plan, lockfiles=_regenerate_plan(context, plan))
+    return changes_from_plan(
+        plan,
+        lockfiles=_regenerate_plan(context, plan),
+        bypassed=_bypassed_lockfiles(plan),
+    )
 
 
 def _commit_with_metrics(context: _BumpContext, plan: BumpPlan) -> None:
@@ -123,6 +132,13 @@ def _plan_changes_manifests(builder: PlanBuilder) -> bool:
 def _planned_lockfiles(plan: BumpPlan) -> tuple[Path, ...]:
     """Return the lockfile destinations a dry run would regenerate."""
     return () if plan.lockfiles is None else plan.lockfiles.lockfiles
+
+
+def _bypassed_lockfiles(plan: BumpPlan) -> tuple[BypassedLockfile, ...]:
+    """Return the discovered lockfiles Cargo does not regenerate."""
+    if plan.lockfiles is None:
+        return ()
+    return plan.lockfiles.bypassed
 
 
 def _regenerate_plan(

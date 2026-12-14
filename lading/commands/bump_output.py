@@ -38,10 +38,12 @@ import dataclasses as dc
 # stdlib type-only imports.
 from pathlib import Path
 
+from lading.commands.bump_lockfile_bypass import BypassedLockfile
 from lading.commands.bump_preview import DocumentationPreview as DocumentationPreview
 
 _SINGLE_CHANGE_CATEGORY_COUNT = 1
 _PAIRED_CHANGE_CATEGORY_COUNT = 2
+_ROOT_LOCKFILE = "Cargo.lock"
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -65,6 +67,12 @@ class BumpChanges:
     document_previews : Sequence[DocumentationPreview]
         Exact original and proposed text for each rewritten documentation
         file, in preparation order. Empty when no documentation file changed.
+    bypassed : Sequence[BypassedLockfile]
+        Discovered tracked lockfiles that Cargo did not regenerate because
+        their manifest belongs to another workspace, each paired with the
+        lockfile Cargo reads instead. They annotate the body without counting
+        as a change category, so a run that changed nothing still renders the
+        no-change message.
     """
 
     manifests: cabc.Sequence[Path] = ()
@@ -72,6 +80,7 @@ class BumpChanges:
     lockfiles: cabc.Sequence[Path] = ()
     transposed_readmes: cabc.Sequence[Path] = ()
     document_previews: cabc.Sequence[DocumentationPreview] = ()
+    bypassed: cabc.Sequence[BypassedLockfile] = ()
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -191,7 +200,29 @@ def _format_result_message(
         f"- {_format_manifest_path(lockfile_path, workspace_root)} (lockfile)"
         for lockfile_path in changes.lockfiles
     )
+    formatted_paths.extend(
+        _format_bypassed_lockfile(entry, workspace_root)
+        for entry in sorted(changes.bypassed, key=lambda item: item.lockfile.as_posix())
+    )
     return "\n".join([header, *formatted_paths])
+
+
+def _format_bypassed_lockfile(entry: BypassedLockfile, workspace_root: Path) -> str:
+    """Return the body line naming a lockfile Cargo did not regenerate.
+
+    A member of the root workspace resolves to the root ``Cargo.lock`` and
+    keeps the concise wording. A member of a nested workspace names that
+    workspace's own lockfile, so the reader is not told to look at the root
+    file Cargo never reads for it.
+    """
+    displayed = _format_manifest_path(entry.lockfile, workspace_root)
+    reads = _format_manifest_path(entry.workspace_lockfile, workspace_root)
+    if reads == _ROOT_LOCKFILE:
+        detail = "member of the root workspace; Cargo reads Cargo.lock"
+    else:
+        owner = _format_manifest_path(entry.workspace_lockfile.parent, workspace_root)
+        detail = f"member of the {owner} workspace; Cargo reads {reads}"
+    return f"- {displayed} (lockfile, not regenerated: {detail})"
 
 
 def _format_manifest_path(manifest_path: Path, workspace_root: Path) -> str:

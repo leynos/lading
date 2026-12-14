@@ -1632,6 +1632,18 @@ workspace size.
 updates. The output formatter labels these paths as `(lockfile)` so operators
 can see which generated files need review and commit.
 
+`BumpChanges.bypassed` is separate from `lockfiles` on purpose. It carries the
+git-discovered lockfiles Cargo does not regenerate because their manifest
+belongs to another workspace, and the formatter renders each after every
+`(lockfile)` line as
+`(lockfile, not regenerated: member of the root
+workspace; Cargo reads Cargo.lock)`.
+The classification lives in `lading/commands/bump_lockfile_bypass.py` and is a
+by-product of the Cargo queries `bump_lockfile_planning` already makes;
+`LockfilePlan.bypassed` is the only source, so rendering performs no filesystem
+or Cargo access. Bypassed entries are body-only and never count as a change
+category (issue #451).
+
 `lading.commands.bump_toml_dependencies.DEPENDENCY_SECTIONS` is the canonical
 vocabulary of Cargo dependency-section names (`dependencies`,
 `dev-dependencies`, and `build-dependencies`). Modules that iterate dependency

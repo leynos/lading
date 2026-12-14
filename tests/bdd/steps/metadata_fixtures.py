@@ -62,9 +62,14 @@ def _mock_cargo_metadata(
     cmd_mox: CmdMox,
     workspace_directory: Path,
     packages: cabc.Sequence[dict[str, typ.Any]],
-    member_ids: cabc.Sequence[str],
+    *,
+    tracked_lockfiles: str = "",
 ) -> None:
     """Register a ``cargo metadata`` stub response for behavioural tests.
+
+    Every package in ``packages`` is a workspace member: the member identifiers
+    are derived from each package's name using the ``<name>-id`` convention the
+    fixtures share, so a caller cannot name a member that has no package.
 
     Parameters
     ----------
@@ -75,20 +80,20 @@ def _mock_cargo_metadata(
         consider when producing metadata.
     packages:
         Sequence of package dictionaries to include in the mocked metadata
-        payload.
-    member_ids:
-        Identifiers of workspace members included in ``workspace_members`` of
-        the mocked payload.
+        payload; each is also listed in ``workspace_members``.
+    tracked_lockfiles:
+        Newline-terminated ``git ls-files`` output naming the tracked
+        ``Cargo.lock`` files. Empty means no tracked lockfiles.
 
     """
     payload = {
         "workspace_root": str(workspace_directory),
         "packages": list(packages),
-        "workspace_members": list(member_ids),
+        "workspace_members": [f"{package['name']}-id" for package in packages],
     }
     stub_cargo_metadata(cmd_mox, json.dumps(payload))
     cmd_mox.stub("git").with_args("ls-files", "**/Cargo.lock", "Cargo.lock").returns(
-        exit_code=0, stdout="", stderr=""
+        exit_code=0, stdout=tracked_lockfiles, stderr=""
     ).any_order()
     cmd_mox.stub("cargo::update").with_args(
         "--workspace",
@@ -129,7 +134,46 @@ def given_cargo_metadata_sample(
                 version="0.1.0",
             )
         ],
-        member_ids=["alpha-id"],
+    )
+
+
+@given("cargo metadata describes a sample workspace with a tracked member lockfile")
+def given_cargo_metadata_with_member_lockfile(
+    cmd_mox: CmdMox,
+    monkeypatch: pytest.MonkeyPatch,
+    workspace_directory: Path,
+) -> None:
+    """Stub Cargo and Git for a workspace member with its own tracked lockfile.
+
+    The member is a real workspace package, so ``_payload_for_manifest``
+    reports the outer workspace root for its manifest. Its adjacent
+    ``Cargo.lock`` is therefore discovered but never regenerated, which is the
+    case the bump summary must name.
+
+    Parameters
+    ----------
+    cmd_mox : CmdMox
+        Command-double fixture used to stub Git, Cargo, and metadata commands.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture used to install the Cargo command shim for the scenario.
+    workspace_directory : Path
+        Temporary workspace containing the member and its tracked lockfile.
+    """
+    install_cargo_stub(cmd_mox, monkeypatch)
+    crate_dir = workspace_directory / "crates" / "alpha"
+    crate_dir.mkdir(parents=True)
+    manifest_path = crate_dir / "Cargo.toml"
+    manifest_path.write_text(
+        '[package]\nname = "alpha"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+    (crate_dir / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+    _write_workspace_manifest(workspace_directory, ["crates/alpha"])
+    _mock_cargo_metadata(
+        cmd_mox,
+        workspace_directory,
+        packages=[_build_package_metadata("alpha", manifest_path, version="0.1.0")],
+        tracked_lockfiles="Cargo.lock\ncrates/alpha/Cargo.lock\n",
     )
 
 
@@ -201,7 +245,6 @@ def given_cargo_metadata_with_dev_dependency_cycle(
         cmd_mox,
         workspace_directory,
         packages=packages,
-        member_ids=["alpha-id", "beta-id"],
     )
 
 
@@ -254,7 +297,6 @@ def given_cargo_metadata_with_dependency_cycle(
         cmd_mox,
         workspace_directory,
         packages=packages,
-        member_ids=["alpha-id", "beta-id"],
     )
 
 
@@ -300,7 +342,6 @@ def given_cargo_metadata_two_crates(
         cmd_mox,
         workspace_directory,
         packages=crate_entries,
-        member_ids=[f"{name}-id" for name in crate_names],
     )
 
 
@@ -347,140 +388,4 @@ def given_cargo_metadata_with_internal_dependencies(
         cmd_mox,
         workspace_directory,
         packages=packages,
-        member_ids=["alpha-id", "beta-id"],
-    )
-
-
-def _install_publish_filter_metadata(
-    workspace_directory: Path,
-    crate_specs: cabc.Sequence[tuple[str, bool]],
-    *,
-    cmd_mox: CmdMox,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Stub ``cargo metadata`` responses for publish filtering exercises."""
-    install_cargo_stub(cmd_mox, monkeypatch)
-    packages: list[dict[str, typ.Any]] = []
-    member_entries: list[str] = []
-
-    for name, publishable in crate_specs:
-        crate_dir = workspace_directory / "crates" / name
-        crate_dir.mkdir(parents=True, exist_ok=True)
-        manifest_path = crate_dir / "Cargo.toml"
-        package_lines = [
-            "[package]",
-            f'name = "{name}"',
-            'version = "0.1.0"',
-        ]
-        if not publishable:
-            package_lines.append("publish = false")
-        manifest_path.write_text("\n".join(package_lines) + "\n", encoding="utf-8")
-        packages.append(
-            _build_package_metadata(
-                name,
-                manifest_path,
-                publish=None if publishable else False,
-            )
-        )
-        member_entries.append(f"crates/{name}")
-
-    _write_workspace_manifest(workspace_directory, member_entries)
-    _mock_cargo_metadata(
-        cmd_mox,
-        workspace_directory,
-        packages=packages,
-        member_ids=[f"{name}-id" for name, _ in crate_specs],
-    )
-
-
-@given("cargo metadata describes a workspace with publish filtering cases")
-def given_cargo_metadata_with_publish_filters(
-    cmd_mox: CmdMox,
-    monkeypatch: pytest.MonkeyPatch,
-    workspace_directory: Path,
-) -> None:
-    """Stub metadata illustrating publishable, skipped, and missing crates."""
-    _install_publish_filter_metadata(
-        workspace_directory,
-        (
-            ("alpha", True),
-            ("beta", False),
-            ("gamma", True),
-            ("delta", True),
-        ),
-        cmd_mox=cmd_mox,
-        monkeypatch=monkeypatch,
-    )
-
-
-@given("cargo metadata describes a workspace with no publishable crates")
-def given_cargo_metadata_without_publishable_crates(
-    cmd_mox: CmdMox,
-    monkeypatch: pytest.MonkeyPatch,
-    workspace_directory: Path,
-) -> None:
-    """Stub metadata where manifest settings block every crate from publishing."""
-    _install_publish_filter_metadata(
-        workspace_directory,
-        (
-            ("alpha", False),
-            ("beta", False),
-        ),
-        cmd_mox=cmd_mox,
-        monkeypatch=monkeypatch,
-    )
-
-
-@given("cargo metadata describes a workspace with a publish dependency chain")
-def given_cargo_metadata_with_dependency_chain(
-    cmd_mox: CmdMox,
-    monkeypatch: pytest.MonkeyPatch,
-    workspace_directory: Path,
-) -> None:
-    """Stub metadata for crates that depend on one another in sequence."""
-    install_cargo_stub(cmd_mox, monkeypatch)
-
-    alpha_manifest = _create_test_crate(workspace_directory, "alpha", "0.1.0")
-    beta_manifest = _create_test_crate(
-        workspace_directory,
-        "beta",
-        "0.1.0",
-        dependencies_toml="""
-            [dependencies]
-            alpha = { version = "0.1.0", path = "../alpha" }
-        """,
-    )
-    gamma_manifest = _create_test_crate(
-        workspace_directory,
-        "gamma",
-        "0.1.0",
-        dependencies_toml="""
-            [dependencies]
-            beta = { version = "0.1.0", path = "../beta" }
-        """,
-    )
-    _write_workspace_manifest(
-        workspace_directory,
-        ["crates/alpha", "crates/beta", "crates/gamma"],
-    )
-
-    packages = [
-        _build_package_metadata("alpha", alpha_manifest),
-        _build_package_metadata(
-            "beta",
-            beta_manifest,
-            dependencies=[{"name": "alpha", "package": "alpha-id"}],
-        ),
-        _build_package_metadata(
-            "gamma",
-            gamma_manifest,
-            dependencies=[{"name": "beta", "package": "beta-id"}],
-        ),
-    ]
-
-    _mock_cargo_metadata(
-        cmd_mox,
-        workspace_directory,
-        packages=packages,
-        member_ids=["alpha-id", "beta-id", "gamma-id"],
     )
