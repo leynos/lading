@@ -54,7 +54,7 @@ def test_configured_member_lockfile_is_not_reported_as_bypassed(
 
     plan = plan_lockfiles(root, ("crates/app/Cargo.toml",), runner=runner, environ={})
 
-    assert plan.bypassed == (), (
+    assert not plan.bypassed, (
         "a configured manifest is an explicit request, not a silent drop"
     )
 
@@ -76,7 +76,7 @@ def test_a_standalone_nested_workspace_is_not_bypassed(tmp_path: Path) -> None:
     assert plan.lockfiles == (root / "Cargo.lock", nested.parent / "Cargo.lock"), (
         "the nested workspace lockfile must remain a planned destination"
     )
-    assert plan.bypassed == (), (
+    assert not plan.bypassed, (
         "a regenerated lockfile must never be reported as bypassed"
     )
 
@@ -96,4 +96,4 @@ def test_root_lockfile_is_not_bypassed(tmp_path: Path) -> None:
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "the root lockfile must remain the only destination"
     )
-    assert plan.bypassed == (), "the root lockfile is regenerated, not bypassed"
+    assert not plan.bypassed, "the root lockfile is regenerated, not bypassed"

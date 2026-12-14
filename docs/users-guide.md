@@ -498,20 +498,19 @@ adjacent `Cargo.toml`, plus any additional manifests listed in
 `bump.lockfile_manifests` for lockfiles that git does not track or for nested
 lockfiles when the workspace is outside a Git repository. A tracked lockfile
 that sits beside a workspace **member** is discovered too, but Cargo reports
-the outer workspace root for that manifest, so the member's own file is not
-the lockfile Cargo writes. `lading bump` names such a file in the result body
-with `(lockfile, not regenerated: member of the root workspace; Cargo reads
-Cargo.lock)` instead of refreshing it, so a committed snapshot beside a member
-is never left stale without comment. The result header counts each changed
-category, e.g. "N manifest(s)", "N documentation file(s)", "N readme file(s)",
-"N lockfile(s)", joined with Oxford-comma grammar; a not-regenerated file does
-not count as a changed lockfile. In the per-file body list, manifest paths
-carry no suffix; the other categories carry a parenthetical suffix:
-`(documentation)` for Markdown docs whose TOML code fences were updated,
-`(readme)` for crate READMEs adopted from the workspace README, and
-`(lockfile)` for regenerated `Cargo.lock` files. In dry-run mode, every file is
-listed, but none are modified (lockfile discovery still runs `git ls-files`,
-which is read-only).
+the outer workspace root for that manifest, so the member's own file is not the
+lockfile Cargo writes. `lading bump` lists such a file in the result body
+without refreshing it, annotated as not regenerated, to say which lockfile
+Cargo reads instead. A committed snapshot beside a member is therefore never
+left stale without comment. The result header counts each changed category,
+e.g. "N manifest(s)", "N documentation file(s)", "N readme file(s)", "N
+lockfile(s)", joined with Oxford-comma grammar; a not-regenerated file does not
+count as a changed lockfile. In the per-file body list, manifest paths carry no
+suffix; the other categories carry a parenthetical suffix: `(documentation)`
+for Markdown docs whose TOML code fences were updated, `(readme)` for crate
+READMEs adopted from the workspace README, and `(lockfile)` for regenerated
+`Cargo.lock` files. In dry-run mode, every file is listed, but none are
+modified (lockfile discovery still runs `git ls-files`, which is read-only).
 
 Where a member crate sets `readme.workspace = true`, `lading bump` also adopts
 the workspace `README.md` into that crate's directory and rewrites relative
@@ -793,10 +792,10 @@ Cargo reports. A member manifest therefore contributes the outer workspace
 lockfile. Duplicate destinations are reported once. A configured member
 manifest is an explicit request and is not reported as not-regenerated; only a
 git-discovered lockfile is. A same-version rerun makes no manifest changes and
-therefore does not regenerate lockfiles; repair a stale lockfile with `cargo
-update --workspace --manifest-path <manifest>` instead. Run that command from
-the workspace root, or pass an absolute manifest path, because a relative path
-resolves against the shell's current directory.
+therefore does not regenerate lockfiles; repair a stale lockfile with
+`cargo update --workspace --manifest-path <manifest>` instead. Run that command
+from the workspace root, or pass an absolute manifest path, because a relative
+path resolves against the shell's current directory.
 
 ### 3. Publish in dry-run mode
 
@@ -1832,8 +1831,8 @@ stderr_tail_lines = 40
   validated as a confined regular file and resolved through Cargo to the
   workspace root that owns it; a member manifest reports the outer lockfile,
   while a standalone nested workspace reports its own. A manifest listed here
-  is an explicit request and is never reported as not-regenerated, even when
-  it is a member; only a git-discovered member lockfile is. Staging copies such
+  is an explicit request and is never reported as not-regenerated, even when it
+  is a member; only a git-discovered member lockfile is. Staging copies such
   fixtures into the staged workspace regardless of `.gitignore`, because it
   filters only by `publish.stage_exclude`; see
   [staging exclusions](#staging-exclusions). The workspace root `Cargo.toml` is

@@ -31,11 +31,10 @@ All notable changes to `lading` are recorded here. The format follows
 
 ### Changed
 
-- `lading bump` reports a git-tracked `Cargo.lock` that sits beside a workspace
-  member instead of leaving it silently stale. Cargo reads the outer workspace
+- `lading bump` reports a git-tracked `Cargo.lock` beside a workspace member
+  instead of leaving it silently stale. Cargo reads the outer workspace
   lockfile for a member manifest, so the member's own file is not regenerated;
-  the result body now names it as `(lockfile, not regenerated: member of the
-  root workspace; Cargo reads Cargo.lock)` in both live and dry runs. The
-  users' guide sentence describing automatic lockfile refresh now matches this
-  behaviour
+  the result body now names it as not regenerated, and says which lockfile
+  Cargo reads instead. The users' guide sentence describing automatic lockfile
+  refresh now matches this behaviour
   ([#451](https://github.com/leynos/lading/issues/451)).

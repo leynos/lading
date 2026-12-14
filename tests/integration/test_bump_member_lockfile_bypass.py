@@ -205,7 +205,7 @@ def test_a_standalone_nested_workspace_is_not_reported_as_bypassed(
 
     plan = plan_lockfiles(root, (), environ={})
 
-    assert plan.bypassed == (), (
+    assert not plan.bypassed, (
         "a regenerated nested lockfile must never be reported as bypassed"
     )
     assert nested_lockfile in plan.lockfiles, (

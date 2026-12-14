@@ -57,7 +57,7 @@ def test_bypassed_lockfile_defaults_to_empty(tmp_path: Path) -> None:
 
     changes = changes_from_plan(plan)
 
-    assert changes.bypassed == (), "the projection defaults to no bypassed files"
+    assert not changes.bypassed, "the projection defaults to no bypassed files"
 
 
 def _confined(root: Path, relative: str) -> ConfinedPath:
