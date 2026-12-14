@@ -87,12 +87,23 @@ def classify_bypassed(
     Examples
     --------
     A member manifest resolves to the outer lockfile, so its adjacent file is
-    bypassed:
+    bypassed. ``ConfinedPath`` is a value object, so the example runs without
+    touching the filesystem:
 
     ```python
+    from pathlib import Path
+
+    from lading.commands.bump_lockfile_bypass import (
+        ManifestLockfile,
+        classify_bypassed,
+    )
+    from lading.utils.confinement import ConfinedPath
+
     classify_bypassed((
         ManifestLockfile(
-            manifest=member_manifest,
+            manifest=ConfinedPath(
+                root=Path("/ws"), parts=("member", "Cargo.toml")
+            ),
             resolved=Path("/ws/Cargo.lock"),
             is_discovered=True,
         ),

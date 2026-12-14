@@ -25,7 +25,7 @@ from tomlkit import array
 from lading import config as config_module
 from lading.testing import toml_utils
 
-from .metadata_fixtures import given_cargo_metadata_with_dependency_chain
+from .publish_metadata_fixtures import given_cargo_metadata_with_dependency_chain
 from .test_publish_infrastructure import (
     PreflightTestContext,
     ResponseProvider,

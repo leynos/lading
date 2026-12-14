@@ -10,8 +10,9 @@ Status: IN PROGRESS
 Branch:
 `issue-451-bump-a-tracked-lockfile-beside-a-workspace-member-is-discovered-then-silently-left-stale`
 
-Roadmap item: none. The work closes
-[leynos/lading#451](https://github.com/leynos/lading/issues/451).
+Roadmap item: none. The work closes this issue.[^1]
+
+[^1]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
 
 ## Purpose / big picture
 

@@ -36,5 +36,6 @@ All notable changes to `lading` are recorded here. The format follows
   lockfile for a member manifest, so the member's own file is not regenerated;
   the result body now names it as not regenerated, and says which lockfile
   Cargo reads instead. The users' guide sentence describing automatic lockfile
-  refresh now matches this behaviour
-  ([#451](https://github.com/leynos/lading/issues/451)).
+  refresh now matches this behaviour.[^1]
+
+[^1]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
