@@ -29,6 +29,7 @@ item continues on an indented line, which this module does examine.
 """
 
 import collections.abc as cabc
+import dataclasses as dc
 import re
 from pathlib import Path
 
@@ -142,32 +143,60 @@ def _container_indent(levels: _ListLevels, depth: int, raw: str) -> int:
     return list_context(raw, levels.setdefault(depth, []))
 
 
-type _Comment = tuple[int, bool]
+@dc.dataclass(frozen=True, slots=True)
+class _Container:
+    """Where a line sits: its header prefix and the list item it continues.
+
+    ``prefix`` collapses the whitespace that marks containers: the block-quote
+    markers and the list-item indentation. Two lines with the same prefix are
+    in the same container, which is what decides whether an HTML comment
+    opened on one still covers the other.
+    """
+
+    prefix: str
 
 
-def _comment_state(
-    state: _Comment,
-    depth: int,
-    content: str,
-) -> _Comment:
-    """Return the comment state after one line, given the state before it.
-
-    An HTML block ends with its containing block, so a comment opened inside a
-    block quote ends when the quote does, even with no ``-->``. An unclosed
-    top-level comment runs to the end of the document.
+def _container(depth: int, list_indent: int) -> _Container:
+    """Return the container key for a line at ``depth`` and ``list_indent``.
 
     Returns
     -------
-    _Comment
-        The quote depth that owns any open comment, and whether one is open
-        after this line.
+    _Container
+        The immutable container key.
     """
-    depth_open, is_open = state
-    if is_open and depth < depth_open:
-        is_open = False
-    if not is_open:
-        return (depth, True) if _opens_comment(content) else (depth_open, False)
-    return (depth_open, _inside_comment(content))
+    return _Container(f"{'>' * depth}/{list_indent}")
+
+
+@dc.dataclass(slots=True)
+class _CommentState:
+    """The open HTML comment, if any, and the container that owns it."""
+
+    owner: _Container | None = None
+
+
+def _comment_after(state: _CommentState, container: _Container, content: str) -> bool:
+    """Update ``state`` for one line and return whether it lies in a comment.
+
+    An HTML block ends with its containing block, so a comment opened in one
+    container does not outlive it. A line in a different container therefore
+    starts clean, and is examined rather than skipped. An unclosed comment in
+    the document's own container runs to the end.
+
+    Returns
+    -------
+    bool
+        Whether the line is comment content and must not be read as Markdown.
+    """
+    if state.owner is not None and state.owner != container:
+        state.owner = None
+    if state.owner is not None:
+        if _COMMENT_CLOSE in content:
+            state.owner = None
+        return True
+    if _opens_comment(content):
+        state.owner = container
+        return True
+    return False
 
 
 def numbered_section_violations(lines: cabc.Sequence[str]) -> list[Violation]:
@@ -191,18 +220,19 @@ def numbered_section_violations(lines: cabc.Sequence[str]) -> list[Violation]:
     """
     found: list[Violation] = []
     levels: _ListLevels = {}
-    comment: _Comment = (0, False)
+    comment = _CommentState()
     index = 0
     while index < len(lines):
         raw = lines[index]
         depth = quote_depth(raw)
         content = strip_quotes(raw, depth) or ""
-        was_open = comment[1]
-        comment = _comment_state(comment, depth, content)
-        if was_open or comment[1]:
+        list_indent = _container_indent(levels, depth, raw)
+        container = _container(depth, list_indent)
+        # The container is known before the comment is read, so a line that
+        # leaves the comment's container is examined rather than skipped.
+        if _comment_after(comment, container, dedent(content, list_indent)):
             index += 1
             continue
-        list_indent = _container_indent(levels, depth, raw)
         fence_end = unmarked_fence_end(lines, index, list_indent)
         if fence_end is not None:
             index = fence_end

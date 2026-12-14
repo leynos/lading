@@ -238,6 +238,61 @@ def test_a_defect_after_an_html_comment_is_reported() -> None:
     )
 
 
+def test_the_first_line_outside_a_quoted_comment_is_examined() -> None:
+    """An unterminated comment ends with its quote, so the next line counts."""
+    lines = ["# Document", "> <!--", "# 252)). Tail."]
+
+    assert numbered_section_violations(lines) == [(3, "# 252)). Tail.")], (
+        "leaving the comment's container ends the comment on that line"
+    )
+
+
+def test_a_comment_indented_inside_a_list_item_is_recognised() -> None:
+    """A list item's content is four spaces in, but still an HTML block."""
+    lines = [
+        "# Document",
+        "",
+        "- Item",
+        "",
+        "    <!--",
+        "    # 1. Draft",
+        "    -->",
+        "",
+        "# 252)). Real.",
+    ]
+
+    assert numbered_section_violations(lines) == [(9, "# 252)). Real.")], (
+        "the commented line is hidden and the real defect is reported"
+    )
+
+
+def test_a_list_owned_comment_ends_when_its_item_ends() -> None:
+    """An unclosed comment inside a list item does not outlive the item."""
+    lines = ["# Document", "", "- Item", "", "  <!--", "", "# 252)). Tail."]
+
+    assert numbered_section_violations(lines) == [(7, "# 252)). Tail.")], (
+        "the unindented heading is outside the list item that owned the comment"
+    )
+
+
+def test_a_comment_does_not_cross_into_a_differently_indented_item() -> None:
+    """The container key includes the list indentation, not only the quote."""
+    lines = [
+        "# Document",
+        "",
+        "- Outer",
+        "  <!--",
+        "  # 1. Draft",
+        "",
+        "  - Inner",
+        "    # 252)). Tail.",
+    ]
+
+    assert numbered_section_violations(lines) == [(8, "# 252)). Tail.")], (
+        "a deeper list item is a different container, so the comment ends"
+    )
+
+
 def test_a_one_line_html_comment_does_not_hide_later_lines() -> None:
     """A comment opened and closed on one line ends there."""
     lines = ["# Document", "", "<!-- note -->", "", "# 252)). Tail."]

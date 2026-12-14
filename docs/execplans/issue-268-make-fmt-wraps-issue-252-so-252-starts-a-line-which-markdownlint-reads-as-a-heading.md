@@ -161,7 +161,7 @@ list containers, and deleted index entries.
 
 Create `tests/workflow_contracts/test_markdown_format_gate.py`: assert CI's
 `lint-test` job runs `make check-fmt`, and that `make -n check-fmt` renders an
-mdtablefix `--check` invocation with the four formatting rules and no
+mdtablefix `--check` invocation with the five formatting rules and no
 `--in-place`.
 
 Acceptance: both modules collect and pass under `make test`; a temporary
@@ -195,7 +195,7 @@ fail on a deliberately reverted `#252)` line.
 Invariant V2: CI continues to run `make check-fmt`. Method: the EP-M2 workflow
 contract asserts the `lint-test` job's `Check formatting` step runs
 `make check-fmt`; the `make -n` assertion confirms the target still renders a
-`--check` mdtablefix call with all four rules. Non-vacuity: the contract fails
+`--check` mdtablefix call with all five rules. Non-vacuity: the contract fails
 if the step is removed or the rules list loses an entry.
 
 Invariant V3: a linked reference survives mdtablefix and markdownlint without
@@ -230,6 +230,11 @@ repository's tracked content is stable under it.
       quote), treat backticks inside a comment as comment content, and prove
       the wrapper's `--include-untracked` selection directly against the real
       formatter.
+- [x] EP-M2 third review round: key the comment state by its owning container
+      (quote depth and list indentation), so a comment cannot outlive or cross
+      into another container and the first line outside it is examined; use
+      distinct, non-nesting fixture names in the selection proof; and correct
+      the formatter-rule count from four to five in the guide and this plan.
 
 ## Surprises & discoveries
 

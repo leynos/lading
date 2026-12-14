@@ -7,7 +7,7 @@ tests hold that wiring in place, so a later edit cannot drop the step or quietly
 turn the check into a rewrite.
 
 The second half inspects the recipe itself with ``make -n``: the check must
-invoke the mdtablefix wrapper in ``check`` mode with the four formatting rules,
+invoke the mdtablefix wrapper in ``check`` mode with the five formatting rules,
 and must never carry ``--in-place``, which would rewrite the tree instead of
 reporting drift.
 """
@@ -212,8 +212,8 @@ def test_the_check_formats_tracked_and_untracked_markdown(tmp_path: Path) -> Non
     assert git is not None, "git executable not found on PATH"
     git = str(git)
     long_line = "word " * 40
-    (tmp_path / "tracked.md").write_text(f"# T\n\n{long_line}\n", encoding="utf-8")
-    (tmp_path / "untracked.md").write_text(f"# U\n\n{long_line}\n", encoding="utf-8")
+    (tmp_path / "committed.md").write_text(f"# C\n\n{long_line}\n", encoding="utf-8")
+    (tmp_path / "pending.md").write_text(f"# P\n\n{long_line}\n", encoding="utf-8")
     subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
         [git, "init", "-q"],
         cwd=tmp_path,
@@ -222,7 +222,7 @@ def test_the_check_formats_tracked_and_untracked_markdown(tmp_path: Path) -> Non
         timeout=60,
     )
     subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
-        [git, "add", "tracked.md"],
+        [git, "add", "committed.md"],
         cwd=tmp_path,
         check=True,
         capture_output=True,
@@ -248,9 +248,8 @@ def test_the_check_formats_tracked_and_untracked_markdown(tmp_path: Path) -> Non
     )
 
     assert completed.returncode != 0, "both files drift, so the check must fail"
-    assert "tracked.md" in completed.stdout, completed.stdout + completed.stderr
-    assert "untracked.md" in completed.stdout, (
-        "untracked, non-ignored Markdown must be selected too:\n"
-        + completed.stdout
-        + completed.stderr
-    )
+    reported = completed.stdout + completed.stderr
+    # Distinct, non-nesting names: neither assertion can pass on the other's
+    # file, so dropping one population fails its own check and no other.
+    assert "committed.md" in reported, reported
+    assert "pending.md" in reported, reported

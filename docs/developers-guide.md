@@ -163,7 +163,7 @@ the baseline writer, the lane's report archive, the token's scope, the
 
 `tests/workflow_contracts/test_markdown_format_gate.py` holds the formatting
 gate itself: that `lint-test` runs `make check-fmt`; that the rendered recipe
-(read through `make -n check-fmt`) still passes the four formatting rules in
+(read through `make -n check-fmt`) still passes the five formatting rules in
 `--check` mode and never `--in-place`; and that the wrapper, run against the
 real formatter in a scratch repository, still asks mdtablefix for its
 `--git --include-untracked` selection, so an untracked file reaches the check.
