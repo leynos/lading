@@ -275,8 +275,13 @@ def test_a_list_owned_comment_ends_when_its_item_ends() -> None:
     )
 
 
-def test_a_comment_does_not_cross_into_a_differently_indented_item() -> None:
-    """The container key includes the list indentation, not only the quote."""
+def test_a_comment_spans_deeper_items_within_its_own_item() -> None:
+    """A nested item is still inside the outer item that owns the comment.
+
+    ``markdownlint`` reports no heading here: the comment opened in ``- Outer``
+    still covers the deeper ``- Inner`` item, so its digit-led line is commented
+    content rather than a heading.
+    """
     lines = [
         "# Document",
         "",
@@ -288,8 +293,35 @@ def test_a_comment_does_not_cross_into_a_differently_indented_item() -> None:
         "    # 252)). Tail.",
     ]
 
+    assert not numbered_section_violations(lines), (
+        "the comment spans the whole outer item, nested items included"
+    )
+
+
+def test_a_list_marker_inside_a_comment_does_not_end_it() -> None:
+    """A list marker in a comment is comment text, not a new list item."""
+    lines = ["# Document", "", "<!--", "- item", "# 1. Draft", "-->", ""]
+
+    assert not numbered_section_violations(lines), (
+        "the marker must not shrink the comment's container"
+    )
+
+
+def test_a_defect_after_a_comment_with_a_list_marker_is_reported() -> None:
+    """Closing the comment restores heading detection below it."""
+    lines = [
+        "# Document",
+        "",
+        "<!--",
+        "- item",
+        "# 1. Draft",
+        "-->",
+        "",
+        "# 252)). Tail.",
+    ]
+
     assert numbered_section_violations(lines) == [(8, "# 252)). Tail.")], (
-        "a deeper list item is a different container, so the comment ends"
+        "the real heading after the comment is reported"
     )
 
 

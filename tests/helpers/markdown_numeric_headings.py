@@ -54,11 +54,18 @@ _CANDIDATE = re.compile(r"^ {0,3}#{1,6}[ \t]+(?P<text>\d.*)$")
 _COMMENT_OPEN = re.compile(r"^ {0,3}<!--")
 _COMMENT_CLOSE = "-->"
 
-#: Numbered section headings that end a number run with punctuation:
-#: ``1. Overview``, ``4a. Title``, ``1.2. Step``, ``7.6.5. Caller``,
-#: ``1) Design``, ``0.1: text``. The leading number is capped at two digits so
-#: a wrapped issue number such as ``252)`` cannot pass as a section number.
-_TERMINATED_SECTION = re.compile(r"^\d{1,2}[A-Za-z]?(?:[.-]\d+[A-Za-z]?)*[.):][ \t]+\S")
+#: Sections ending a number run with ``.`` or ``:``: ``1. Overview``,
+#: ``4a. Title``, ``1.2. Step``, ``7.6.5. Caller``, ``0.1: text``. The leading
+#: number is capped at two digits so a wrapped ``252.`` cannot pass as one.
+_DOT_OR_COLON = re.compile(r"^\d{1,2}[A-Za-z]?(?:[.-]\d+[A-Za-z]?)*[.:][ \t]+\S")
+#: Sections ending in ``)``: ``1) Design``, ``11) References``. A wrapped issue
+#: reference is the reason this needs care: ``55) and more`` is prose that the
+#: formatter wrapped out of a sentence, not a section, so the ``)`` form must be
+#: followed by a heading-like word. This repository titles sections in sentence
+#: case, and a following capital, digit, or code span is the observable signal;
+#: ``252)`` never qualifies, having too many digits, and ``55) and`` fails the
+#: capital test.
+_PAREN_SECTION = re.compile(r"^\d{1,2}\)[ \t]+(?:[A-Z`]|\d)")
 #: Unpunctuated dotted headings: ``7.1 A bounded policy``,
 #: ``5.2-5.4 Adopt the abstraction``.
 _DOTTED_SECTION = re.compile(r"^\d{1,2}(?:[.-]\d+)+[ \t]+\S")
@@ -66,7 +73,12 @@ _DOTTED_SECTION = re.compile(r"^\d{1,2}(?:[.-]\d+)+[ \t]+\S")
 #: ``2026-11-22: Issue #256 artefact layout``.
 _DATED_SECTION = re.compile(r"^\d{4}-\d{2}-\d{2}[.:]?[ \t]+\S")
 
-_SECTION_SHAPES = (_TERMINATED_SECTION, _DOTTED_SECTION, _DATED_SECTION)
+_SECTION_SHAPES = (
+    _DOT_OR_COLON,
+    _PAREN_SECTION,
+    _DOTTED_SECTION,
+    _DATED_SECTION,
+)
 
 #: Why a violation is reported, quoted in every message.
 HINT = (
@@ -143,60 +155,53 @@ def _container_indent(levels: _ListLevels, depth: int, raw: str) -> int:
     return list_context(raw, levels.setdefault(depth, []))
 
 
-@dc.dataclass(frozen=True, slots=True)
-class _Container:
-    """Where a line sits, as a key two lines can be compared on.
-
-    ``prefix`` encodes the block-quote markers and the list-item indentation,
-    the two things that define a container. Two lines with the same prefix are
-    in the same container, which is what decides whether an HTML comment
-    opened on one still covers the other.
-    """
-
-    prefix: str
-
-
-def _container(depth: int, list_indent: int) -> _Container:
-    """Return the container key for a line at ``depth`` and ``list_indent``.
-
-    Returns
-    -------
-    _Container
-        The immutable container key.
-    """
-    return _Container(f"{'>' * depth}/{list_indent}")
-
-
 @dc.dataclass(slots=True)
 class _CommentState:
-    """The open HTML comment, if any, and the container that owns it."""
+    """The open HTML comment, if any, and the container that owns it.
 
-    owner: _Container | None = None
+    A comment is owned by a quote depth and a list-item content column. It ends
+    when that container ends, or when its closing delimiter is read. While it
+    is open, list markers inside it are comment text and must not change the
+    list state, so its owner is recorded here rather than recomputed.
+    """
+
+    depth: int = 0
+    list_indent: int = 0
+    is_open: bool = False
 
 
-def _comment_after(state: _CommentState, container: _Container, content: str) -> bool:
-    """Update ``state`` for one line and return whether it lies in a comment.
-
-    An HTML block ends with its containing block, so a comment opened in one
-    container does not outlive it. A line in a different container therefore
-    starts clean, and is examined rather than skipped. An unclosed comment in
-    the document's own container runs to the end.
+def _advance_comment(
+    state: _CommentState,
+    depth: int,
+    indentation_width: int,
+    content: str,
+) -> bool:
+    """Update ``state`` for one line and say whether to skip the line.
 
     Returns
     -------
     bool
-        Whether the line is comment content and must not be read as Markdown.
+        ``True`` when the line is comment content, including the line carrying
+        the closing delimiter; ``False`` when it is outside the comment and
+        must be read as Markdown.
     """
-    if state.owner is not None and state.owner != container:
-        state.owner = None
-    if state.owner is not None:
-        if _COMMENT_CLOSE in content:
-            state.owner = None
-        return True
+    if not state.is_open:
+        return False
+    if depth < state.depth or indentation_width < state.list_indent:
+        state.is_open = False
+        return False
+    state.is_open = _COMMENT_CLOSE not in content
+    return True
+
+
+def _open_comment(
+    state: _CommentState, depth: int, list_indent: int, content: str
+) -> None:
+    """Open a comment on ``content`` when it starts one it does not also close."""
     if _opens_comment(content):
-        state.owner = container
-        return True
-    return False
+        state.depth = depth
+        state.list_indent = list_indent
+        state.is_open = True
 
 
 @dc.dataclass(slots=True)
@@ -215,10 +220,10 @@ def _hidden_end(
 ) -> int | None:
     """Return where a fence or comment starting at ``index`` ends, if any.
 
-    The comment is updated for this line before the fence is looked for, so
-    backticks inside a comment are comment content rather than a fence opener,
-    and a line that leaves the comment's container is examined rather than
-    skipped.
+    ``list_indent`` must be the state *before* this line changes it, so it is
+    computed against the enclosing item, and the comment check runs before any
+    list marker on the line. A list marker inside an open comment is therefore
+    comment text, not a new item.
 
     Returns
     -------
@@ -229,10 +234,11 @@ def _hidden_end(
     raw = lines[index]
     depth = quote_depth(raw)
     content = strip_quotes(raw, depth) or ""
-    container = _container(depth, list_indent)
-    if _comment_after(cursor.comment, container, dedent(content, list_indent)):
+    if _advance_comment(cursor.comment, depth, list_indent, content):
         return index + 1
-    return unmarked_fence_end(lines, index, list_indent)
+    if unmarked_fence_end(lines, index, list_indent) is not None:
+        return unmarked_fence_end(lines, index, list_indent)
+    return None
 
 
 def _is_violation(lines: cabc.Sequence[str], index: int, text: str) -> bool:
@@ -267,11 +273,14 @@ def numbered_section_violations(lines: cabc.Sequence[str]) -> list[Violation]:
         raw = lines[index]
         depth = quote_depth(raw)
         content = strip_quotes(raw, depth) or ""
-        list_indent = _container_indent(cursor.levels, depth, raw)
-        resume = _hidden_end(lines, index, list_indent, cursor)
+        enclosing = cursor.levels.get(depth, [])
+        pending_indent = list_context(raw, list(enclosing))
+        resume = _hidden_end(lines, index, pending_indent, cursor)
         if resume is not None:
             index = resume
             continue
+        list_indent = _container_indent(cursor.levels, depth, raw)
+        _open_comment(cursor.comment, depth, list_indent, dedent(content, list_indent))
         match = _CANDIDATE.match(dedent(content, list_indent))
         if match is not None and _is_violation(lines, index, match.group("text")):
             found.append((index + 1, raw.strip()))

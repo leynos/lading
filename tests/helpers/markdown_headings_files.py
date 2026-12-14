@@ -139,10 +139,15 @@ def _is_present(path: Path) -> bool:
 
 
 def discovered_markdown(root: Path) -> list[str]:
-    """Return the Markdown files ``markdownlint-cli2`` would lint, sorted.
+    """Return the ``*.md`` files Git tracks or leaves untracked, sorted.
 
-    Git supplies the set: tracked files plus untracked files it does not
-    ignore, which is the same population ``make check-fmt`` formats.
+    The population is every tracked file plus every untracked file Git does
+    not ignore, whose name ends in the lowercase ``.md`` extension. That is
+    narrower than ``make check-fmt``: ``mdtablefix --git`` also selects ``mdc``
+    and ``markdown`` and folds the extension to lower case, so an uppercase
+    ``.MD`` or a ``.markdown`` file is formatted but not scanned here. Every
+    Markdown file in this repository is lowercase ``.md``; if one gains another
+    spelling, widen the Git pathspec and the linter's ``globs`` together.
 
     Parameters
     ----------
