@@ -149,6 +149,15 @@ def given_cargo_metadata_with_member_lockfile(
     reports the outer workspace root for its manifest. Its adjacent
     ``Cargo.lock`` is therefore discovered but never regenerated, which is the
     case the bump summary must name.
+
+    Parameters
+    ----------
+    cmd_mox : CmdMox
+        Command-double fixture used to stub Git, Cargo, and metadata commands.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture used to install the Cargo command shim for the scenario.
+    workspace_directory : Path
+        Temporary workspace containing the member and its tracked lockfile.
     """
     install_cargo_stub(cmd_mox, monkeypatch)
     crate_dir = workspace_directory / "crates" / "alpha"

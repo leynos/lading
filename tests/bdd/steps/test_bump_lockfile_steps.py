@@ -151,7 +151,15 @@ def then_bump_reports_bypassed_member_lockfile(
     cli_run: CliRunResult,
     path: str,
 ) -> None:
-    """Assert the summary names a member lockfile Cargo silently bypasses."""
+    """Assert the summary names a member lockfile Cargo silently bypasses.
+
+    Parameters
+    ----------
+    cli_run : CliRunResult
+        Captured result of the completed ``lading bump`` invocation.
+    path : str
+        Workspace-relative lockfile path the summary must name.
+    """
     assert cli_run["returncode"] == 0, (
         f"the bump must succeed; stderr:\n{cli_run['stderr']}"
     )

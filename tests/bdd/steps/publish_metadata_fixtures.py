@@ -72,7 +72,17 @@ def given_cargo_metadata_with_publish_filters(
     monkeypatch: pytest.MonkeyPatch,
     workspace_directory: Path,
 ) -> None:
-    """Stub metadata illustrating publishable, skipped, and missing crates."""
+    """Stub metadata illustrating publishable, skipped, and missing crates.
+
+    Parameters
+    ----------
+    cmd_mox : CmdMox
+        Command-double fixture used to stub Git, Cargo, and metadata commands.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture used to install the Cargo command shim for the scenario.
+    workspace_directory : Path
+        Temporary workspace whose crates span the publish filtering cases.
+    """
     _install_publish_filter_metadata(
         workspace_directory,
         (
@@ -92,7 +102,17 @@ def given_cargo_metadata_without_publishable_crates(
     monkeypatch: pytest.MonkeyPatch,
     workspace_directory: Path,
 ) -> None:
-    """Stub metadata where manifest settings block every crate from publishing."""
+    """Stub metadata where manifest settings block every crate from publishing.
+
+    Parameters
+    ----------
+    cmd_mox : CmdMox
+        Command-double fixture used to stub Git, Cargo, and metadata commands.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture used to install the Cargo command shim for the scenario.
+    workspace_directory : Path
+        Temporary workspace whose crates are all unpublishable.
+    """
     _install_publish_filter_metadata(
         workspace_directory,
         (
@@ -110,7 +130,17 @@ def given_cargo_metadata_with_dependency_chain(
     monkeypatch: pytest.MonkeyPatch,
     workspace_directory: Path,
 ) -> None:
-    """Stub metadata for crates that depend on one another in sequence."""
+    """Stub metadata for crates that depend on one another in sequence.
+
+    Parameters
+    ----------
+    cmd_mox : CmdMox
+        Command-double fixture used to stub Git, Cargo, and metadata commands.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture used to install the Cargo command shim for the scenario.
+    workspace_directory : Path
+        Temporary workspace whose crates form the dependency chain.
+    """
     install_cargo_stub(cmd_mox, monkeypatch)
 
     alpha_manifest = _create_test_crate(workspace_directory, "alpha", "0.1.0")
