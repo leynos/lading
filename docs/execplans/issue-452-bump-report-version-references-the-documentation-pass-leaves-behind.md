@@ -188,7 +188,18 @@ budget is set slightly above those plans.
       `make markdownlint`, `make nixie`, `make spelling`; BDD and e2e 203
       passed. Draft PR
       [#457](https://github.com/leynos/lading/pull/457) opened.
-- [ ] CodeRabbit review cleared and required checks green.
+- [x] (2026-12-14 08:10Z) Rebased onto `origin/main` (`7d6475fb`, the
+      mapsplice roadmap reformat) and resolved the `docs/roadmap.md` conflict by
+      adding the task as 2.2.4 and renumbering README handling to 2.2.5.
+- [x] (2026-12-14 09:30Z) CodeRabbit review completed (13 findings) and every
+      finding addressed: ADR-014 default-output amendment, ADR-018 rerun,
+      transposition, and command-language limitations, the ExecPlan exemption
+      model and `L-exempt` lemma, `source_lines` imported from its owner,
+      token-passing to avoid a second parse, an explicit `REGENERATED` clause,
+      the public `prepare_documentation_pass`, and four strengthened tests.
+      CodeScene flagged new test duplication; both instances were shared into
+      helpers and the delta is now clean. CodeScene and Gecko pass on the PR.
+- [ ] Required CI checks green; PR marked ready and merged.
 
 ## Surprises & discoveries
 
