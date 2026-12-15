@@ -77,39 +77,37 @@ def test_session_repository_rebinds_the_exact_builtin(tmp_path: Path) -> None:
     assert result.trust is session.trust, "the trust decision must be forwarded"
 
 
-def test_session_repository_keeps_a_subclass() -> None:
-    """A caller subclass is returned unchanged, preserving its overrides."""
-    session = _session_stub()
-    subclass = _SubclassedRepository()
-    options = _options(subclass)
-
-    assert bump_cargo_wiring.session_repository(options, session, session.trust) is (
-        subclass
-    ), "a subclass override must survive"
+class _Foreign:
+    """A repository double that is not the built-in adapter."""
 
 
-def test_session_repository_keeps_a_foreign_repository() -> None:
-    """An arbitrary caller repository is trusted and returned unchanged."""
+@pytest.mark.parametrize(
+    ("label", "repository", "with_session"),
+    [
+        ("subclass", _SubclassedRepository(), True),
+        ("foreign", _Foreign(), True),
+        ("configured-without-session", bump_lockfiles.CargoLockfileRepository(), False),
+    ],
+    ids=["subclass", "foreign", "configured-without-session"],
+)
+def test_session_repository_leaves_unrebindable_repositories_unchanged(
+    label: str,
+    repository: object,
+    *,
+    with_session: bool,
+) -> None:
+    """Only the exact built-in adapter under a session is rebound.
 
-    class _Foreign:
-        """A repository double that is not the built-in adapter."""
+    A caller subclass keeps its overrides, a foreign repository is trusted
+    programmatic code, and no session means nothing to bind to. Each must come
+    back as the very object supplied, so identity is the assertion.
+    """
+    session = _session_stub() if with_session else None
+    trust = session.trust if session is not None else None
 
-    foreign = _Foreign()
-    options = _options(foreign)
+    result = bump_cargo_wiring.session_repository(_options(repository), session, trust)
 
-    assert bump_cargo_wiring.session_repository(options, None, None) is foreign, (
-        "a caller-supplied repository is not rebound"
-    )
-
-
-def test_session_repository_returns_configured_without_a_session() -> None:
-    """With no session, the configured repository is returned unchanged."""
-    configured = bump_lockfiles.CargoLockfileRepository()
-    options = _options(configured)
-
-    assert bump_cargo_wiring.session_repository(options, None, None) is configured, (
-        "no session must leave the repository unchanged"
-    )
+    assert result is repository, f"{label} must be returned unchanged"
 
 
 def test_base_runner_returns_the_builtin_runner_only() -> None:
