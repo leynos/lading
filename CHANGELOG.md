@@ -50,17 +50,19 @@ All notable changes to `lading` are recorded here. The format follows
   directory or `/etc/cargo/config.toml`, and runs every bump-owned Cargo
   command with a private `CARGO_HOME` and temporary directory, a
   checkout-filtered `PATH`, and no inherited Cargo, Rust-wrapper,
-  registry-token, or Git variables. A reviewed workspace configuration is
-  loaded only with the new `--trust-workspace-cargo-config` flag, which cannot
-  be set from `lading.toml` or the environment. See the
-  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^2]
+  registry-token, or Git variables — the one exception being
+  `CARGO_NET_OFFLINE`, which is preserved so an operator who asked for an
+  offline run keeps that policy. A reviewed workspace configuration is loaded
+  only with the new `--trust-workspace-cargo-config` flag, which cannot be set
+  from `lading.toml` or the environment. See the
+  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^1]
 
 - `lading bump` reports a git-tracked `Cargo.lock` beside a workspace member
   instead of leaving it silently stale. Cargo reads the outer workspace
   lockfile for a member manifest, so the member's own file is not regenerated;
   the result body now names it as not regenerated, and says which lockfile
   Cargo reads instead. The users' guide sentence describing automatic lockfile
-  refresh now matches this behaviour.[^1]
+  refresh now matches this behaviour.[^2]
 
-[^1]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
-[^2]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
+[^1]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
+[^2]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).

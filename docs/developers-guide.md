@@ -1232,10 +1232,12 @@ The Cargo-configuration trust lane lives in
 `tests/integration/test_bump_cargo_trust_cargo.py`. It runs the installed
 `cargo` against a hand-built directory registry so an approved source
 replacement resolves offline. The default case proves the refusal writes
-nothing (file bytes, not only the inventory, are compared); the trusted case
-passes `--trust-workspace-cargo-config` and asserts a live `cargo update`
-succeeds. The trusted case skips when the host ancestry carries Cargo
-configuration, because the trust decision probes every real ancestor.
+nothing (file bytes, not only the inventory, are compared). The trusted case
+calls `bump.run` with `BumpOptions(trust_workspace_cargo_config=True)` — the
+library entry point, not the CLI flag — and asserts a live `cargo update`
+succeeds; CLI flag handling is covered separately by `tests/unit`. The trusted
+case skips when the host ancestry carries Cargo configuration, because the
+trust decision probes every real ancestor.
 
 ## Bump documentation test infrastructure
 

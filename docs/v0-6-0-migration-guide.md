@@ -6,9 +6,13 @@ Maintainers who run `lading bump` in a workspace that carries a Cargo
 configuration file (`.cargo/config.toml` or `.cargo/config`) should read this
 guide. Lading 0.6.0 confines the Cargo configuration a bump may load: by
 default the release helper refuses to run `cargo metadata` and `cargo update`
-under Cargo configuration it cannot vouch for. A workspace with no Cargo
-configuration in the checkout, its ancestry, the ambient Cargo home, or `/etc`
-needs no change.
+under Cargo configuration it cannot vouch for. A workspace that keeps all its
+Cargo settings in the checkout and its lineage — with no ancestor or system
+configuration, and no reliance on an ambient cache or registry — needs no
+change. A workspace that relies on ambient Cargo settings, including an ambient
+cache used with `CARGO_NET_OFFLINE` set, must follow
+[section 3](#3-workspaces-that-relied-on-ambient-cargo-settings): the private
+`CARGO_HOME` cannot use that cache.
 
 ## Impact at a glance
 
@@ -33,7 +37,15 @@ checkout could therefore execute commands during a release.
 
 From 0.6.0, a bump validates the configuration sources before the first Cargo
 launch and refuses by default. To load a reviewed workspace `.cargo` config,
-and the files it includes inside the workspace, opt in:
+and the files it includes inside the workspace, add the consent flag:
+
+Before:
+
+```bash
+lading bump 1.2.3
+```
+
+After:
 
 ```bash
 lading bump 1.2.3 --trust-workspace-cargo-config
@@ -88,8 +100,8 @@ read is not rolled back.
 
 ## Symptoms and remedies
 
-- `Preflight error: bump refused the workspace Cargo configuration ...` — review
-  the named file, then rerun with `--trust-workspace-cargo-config`.
+- `Preflight error: bump refused the Cargo configuration ...` — review the
+  named file, then rerun with `--trust-workspace-cargo-config`.
 - A `Preflight error` naming an ancestor Cargo configuration — remove the
   named ancestor file, or move the workspace.
 - A `Preflight error` saying a system Cargo configuration is present — remove

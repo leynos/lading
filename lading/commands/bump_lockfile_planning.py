@@ -111,10 +111,13 @@ def plan_lockfiles(  # ruff: ignore[too-many-arguments] - cohesive star-only Car
         ambient command runner.
     environ : cabc.Mapping[str, str] | None
         Environment to check for a lockfile-path override. ``None`` reads
-        :data:`os.environ`; the CLI supplies it explicitly.
+        :data:`os.environ`; the CLI supplies it explicitly. A standalone caller
+        is checked against this mapping only.
     trust : CargoTrustSnapshot | None
         The bump trust decision under a confined session; its approved sources
-        replace ambient discovery for the override check. ``None`` keeps the
+        replace ambient discovery for the override check, and the ambient
+        ``CARGO_RESOLVER_LOCKFILE_PATH`` is also refused because the session
+        stripped it from the child. ``None`` keeps the
         standalone ambient behaviour.
 
     Returns
@@ -132,11 +135,14 @@ def plan_lockfiles(  # ruff: ignore[too-many-arguments] - cohesive star-only Car
         If a configured manifest or Cargo query cannot be examined.
     """  # ruff: ignore[docstring-extraneous-exception]  # delegated to the helpers
     environment = os.environ if environ is None else environ
-    # Capture the operator's ambient override once here, at the edge, so the
-    # override check never reads os.environ itself. A confined session strips
-    # the variable from the child, so this ambient read is what still refuses
-    # an override the operator requested.
-    ambient_override = os.environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
+    # Capture the operator's ambient override here, at the edge, so the check
+    # never reads os.environ itself. Only the confined path needs it: a
+    # standalone caller that supplies its own mapping is honoured against that
+    # mapping alone, while a confined session strips the variable from the
+    # child, so the ambient value is the only place its request survives.
+    ambient_override = (
+        os.environ.get(_LOCKFILE_OVERRIDE_ENV_VAR) if trust is not None else None
+    )
     require_no_lockfile_override(
         environment, workspace_root, trust, ambient_override=ambient_override
     )
