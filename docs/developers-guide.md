@@ -1321,8 +1321,11 @@ has one owner:
   read from a probed directory and reads one file into a parsed document plus a
   digest from the same bytes. It owns `ConfigSource`, `SelectedConfig`,
   `CargoConfigCandidates`, `config_file`, `examine_or_none` and `load_source`.
-- `lading/commands/bump_cargo_config_sources.py` owns the `include` grammar and
-  traversal: `select_config`, `_scan_includes`, and the depth/source bounds.
+- `lading/commands/bump_cargo_config_includes.py` owns one file's `include`
+  grammar: `included_path`, `scan_includes`, how an entry becomes a path, and
+  the shared per-entry source bound.
+- `lading/commands/bump_cargo_config_sources.py` owns the graph walk:
+  `select_config`, the include traversal, and the depth bound.
 - `lading/commands/bump_cargo_trust.py` owns the trust decision
   (`establish_cargo_trust`): it refuses or approves each selected source by
   provenance and records a `CargoTrustSnapshot`.

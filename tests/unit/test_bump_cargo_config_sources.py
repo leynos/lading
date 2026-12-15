@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from lading.commands.bump_cargo_config_includes import included_path
 from lading.commands.bump_cargo_config_sources import (
     CargoConfigCandidates,
     cargo_config_candidates,
     config_file,
-    included_path,
     load_config,
     select_config,
     source_paths,

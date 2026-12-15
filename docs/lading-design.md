@@ -804,11 +804,15 @@ that, because the execution happens inside Cargo. Bump therefore treats a
 bump-owned Cargo invocation as a trust decision, recorded in
 [ADR-019](adrs/adr-0019-confine-the-cargo-configuration-a-bump-may-load.md).
 
-Three cohesive modules own the boundary and are used only by bump:
+These cohesive modules own the boundary and are used only by bump:
 
+- `bump_cargo_config_probe` probes the candidate directories and reads one file
+  into a parsed document and a digest from the same bytes.
 - `bump_cargo_config_sources` selects the files Cargo would read and traverses
   their `include` graph with `tomlkit` (Cargo accepts TOML 1.1 syntax that
-  `tomllib` rejects). It follows the legacy `config`-over-`config.toml`
+  `tomllib` rejects); `bump_cargo_config_includes` owns one file's include
+  grammar and the shared per-entry source bound, so the walk and the syntax are
+  separate modules. It follows the legacy `config`-over-`config.toml`
   precedence and Cargo's lowest-to-highest precedence ordering. It is shared
   with the lockfile override check, which keeps its standalone behaviour of
   also inspecting the ambient home.
