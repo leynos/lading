@@ -53,6 +53,11 @@ __all__ = [
 _CONFIG_NAME = "config"
 _CONFIG_TOML_NAME = "config.toml"
 
+#: Upper bound on a configuration file's size. Cargo configuration is small; a
+#: file beyond this is not a genuine configuration, and reading it whole before
+#: the approval check would let an untrusted checkout exhaust memory.
+MAX_CONFIG_BYTES: typ.Final[int] = 1 << 20
+
 
 @dc.dataclass(frozen=True, slots=True)
 class CargoConfigCandidates:
@@ -181,6 +186,8 @@ def _account_cargo_home() -> Path:
 def cargo_config_candidates(
     workspace_root: Path,
     environ: cabc.Mapping[str, str],
+    *,
+    resolve_home: bool = True,
 ) -> CargoConfigCandidates:
     """Return the directories Cargo probes for configuration.
 
@@ -190,6 +197,10 @@ def cargo_config_candidates(
         Canonical workspace root.
     environ : cabc.Mapping[str, str]
         Environment used to resolve ``CARGO_HOME``.
+    resolve_home : bool
+        Resolve the ambient Cargo home. A confined bump excludes that layer, so
+        it passes ``False`` and the home is set to a placeholder without calling
+        ``Path.home()``, which would fail on an account with no resolvable home.
 
     Returns
     -------
@@ -198,9 +209,10 @@ def cargo_config_candidates(
         directory.
     """
     workspace = (workspace_root, *workspace_root.parents)
+    home = cargo_home(workspace_root, environ) if resolve_home else Path()
     return CargoConfigCandidates(
         workspace=workspace,
-        home=cargo_home(workspace_root, environ),
+        home=home,
         system=Path("/etc/cargo"),
     )
 
@@ -280,6 +292,10 @@ def examine_or_none(
 def load_source(config_path: Path) -> tuple[cabc.Mapping[str, typ.Any], str]:
     """Read ``config_path`` once into its parsed document and a digest.
 
+    The read is bounded before parsing: source selection runs before the
+    approval check, so an oversized regular file named ``config`` in an
+    untrusted checkout must not be read whole into memory.
+
     Parameters
     ----------
     config_path : Path
@@ -294,8 +310,10 @@ def load_source(config_path: Path) -> tuple[cabc.Mapping[str, typ.Any], str]:
     Raises
     ------
     BumpPreflightError
-        If the file cannot be read, decoded, or parsed as TOML.
+        If the file cannot be examined or read, exceeds the size bound, cannot
+        be decoded, or is not valid TOML.
     """
+    _require_within_size_bound(config_path)
     try:
         raw = config_path.read_bytes()
     except OSError as exc:
@@ -312,3 +330,27 @@ def load_source(config_path: Path) -> tuple[cabc.Mapping[str, typ.Any], str]:
         message = f"cannot read Cargo configuration {config_path}: {exc}"
         raise BumpPreflightError(message) from exc
     return document, hashlib.sha256(raw).hexdigest()
+
+
+def _require_within_size_bound(config_path: Path) -> None:
+    """Reject a configuration file larger than :data:`MAX_CONFIG_BYTES`.
+
+    Raises
+    ------
+    BumpPreflightError
+        If the file cannot be examined or exceeds the size bound.
+    """
+    try:
+        size = config_path.stat().st_size
+    except FileNotFoundError:
+        # The subsequent read reports the standard missing-file diagnostic.
+        return
+    except OSError as exc:
+        message = f"cannot examine Cargo configuration {config_path}: {exc}"
+        raise BumpPreflightError(message) from exc
+    if size > MAX_CONFIG_BYTES:
+        message = (
+            f"Cargo configuration {config_path} is {size} bytes, larger than the "
+            f"{MAX_CONFIG_BYTES}-byte bound a bump will read"
+        )
+        raise BumpPreflightError(message)

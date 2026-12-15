@@ -1,0 +1,155 @@
+"""Choose and recheck the temporary parent for a confined Cargo session.
+
+The session's private ``CARGO_HOME`` and temporary directory must lie outside
+the checkout. Choosing the parent before allocating keeps a checkout-local
+``TMPDIR`` (or a Windows ``TMP``/``TEMP``) from defeating the session: the
+containment check would otherwise reject a directory ``tempfile`` had already
+created inside the workspace. This module owns that selection and the
+defensive recheck the session runs after allocation.
+
+Examples
+--------
+>>> select_temp_parent
+<function select_temp_parent at ...>
+"""
+
+import collections.abc as cabc
+import os
+import tempfile
+from pathlib import Path
+
+from lading.utils.confinement import BumpPreflightError
+
+__all__ = ["is_within", "require_outside_workspace", "select_temp_parent"]
+
+#: Fallback search roots, used after the environment's own temporary directory.
+#: They are search roots, not fixed files written through: the session allocates
+#: a fresh private directory beneath whichever qualifies.
+_POSIX_FALLBACK_ROOTS: cabc.Sequence[Path] = (
+    Path("/var/tmp"),  # ruff: ignore[hardcoded-temp-file]  # search root
+    Path("/tmp"),  # ruff: ignore[hardcoded-temp-file]  # search root
+)
+
+
+def select_temp_parent(workspace_root: Path) -> Path:
+    """Return a writable temporary parent outside the checkout.
+
+    Each candidate is measured against the checkout and writability; the first
+    that qualifies is returned. Candidates come from the environment's own
+    temporary-directory lookup (which honours ``TMPDIR`` and, on Windows,
+    ``TEMP`` and ``TMP``) followed by the POSIX fallback roots.
+
+    Parameters
+    ----------
+    workspace_root : Path
+        Canonical workspace root the parent must lie outside.
+
+    Returns
+    -------
+    Path
+        An existing, writable directory outside ``workspace_root``.
+
+    Raises
+    ------
+    BumpPreflightError
+        If no candidate directory lies outside the checkout and is writable.
+    """
+    resolved_root = workspace_root.resolve()
+    candidates: list[Path] = [Path(tempfile.gettempdir())]
+    candidates.extend(_extra_temp_roots())
+    candidates.extend(_POSIX_FALLBACK_ROOTS)
+    for candidate in candidates:
+        if _is_eligible(candidate, resolved_root):
+            return candidate.resolve()
+    message = (
+        "no writable temporary directory lies outside the workspace root "
+        f"{workspace_root}; set TMPDIR (or TEMP on Windows) to a writable "
+        "directory outside the checkout so the bump can create its private "
+        "Cargo home"
+    )
+    raise BumpPreflightError(message)
+
+
+def _extra_temp_roots() -> tuple[Path, ...]:
+    """Return the ``TEMP`` and ``TMP`` roots the environment names, if any.
+
+    ``tempfile.gettempdir()`` may already return one of these, but if it does
+    not (for example when ``TMPDIR`` names a checkout-local directory it chose
+    first), these can still name an eligible external directory.
+
+    Returns
+    -------
+    tuple[Path, ...]
+        Each non-empty ``TEMP``/``TMP`` value as a path.
+    """
+    roots: list[Path] = []
+    for name in ("TEMP", "TMP"):
+        value = os.environ.get(name)
+        if value:
+            roots.append(Path(value))
+    return tuple(roots)
+
+
+def _is_eligible(candidate: Path, resolved_root: Path) -> bool:
+    """Return whether ``candidate`` is an existing writable external directory.
+
+    Returns
+    -------
+    bool
+        ``True`` when the candidate is a directory outside the checkout with
+        write and search permission.
+    """
+    if not candidate.is_dir():
+        return False
+    resolved = candidate.resolve()
+    if is_within(resolved, resolved_root):
+        return False
+    return os.access(resolved, os.W_OK | os.X_OK)
+
+
+def is_within(candidate: Path, root: Path) -> bool:
+    """Return whether ``candidate`` is ``root`` or beneath it.
+
+    Parameters
+    ----------
+    candidate : Path
+        Path to test.
+    root : Path
+        Directory that may contain ``candidate``.
+
+    Returns
+    -------
+    bool
+        ``True`` when ``candidate`` is ``root`` or a descendant of it.
+    """
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
+def require_outside_workspace(base_dir: Path, workspace_root: Path) -> None:
+    """Reject a session temporary directory inside the checkout.
+
+    The private Cargo home must not sit inside the workspace: a later walk, or
+    Cargo itself, would then treat it as workspace content, and the trust
+    preflight's ancestor scan would see it. Selection chooses an external parent
+    before allocation, so this is a defensive recheck against a parent swapped
+    for a symlink between selection and creation.
+
+    Raises
+    ------
+    BumpPreflightError
+        If ``base_dir`` lies inside ``workspace_root``.
+    """
+    try:
+        inside = is_within(base_dir, workspace_root.resolve())
+    except OSError:  # pragma: no cover - resolution should not fail here
+        inside = False
+    if inside:
+        message = (
+            "the bump session's temporary directory must lie outside the "
+            f"workspace root {workspace_root}: {base_dir}"
+        )
+        raise BumpPreflightError(message)

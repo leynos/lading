@@ -9,8 +9,10 @@ This module makes the trust decision explicit and auditable. Without consent the
 run refuses any selected workspace-root configuration. With consent only the
 canonical workspace root's own ``.cargo`` configuration and its validated
 in-workspace includes are approved. Ancestor sources are refused by provenance,
-whatever they resolve to, and the ambient Cargo home and system directory are
-refused outright. The decision records the digest of the exact bytes each
+whatever they resolve to; the ambient Cargo home is excluded by replacement (the
+session runs the child with a private home, so it is neither loaded nor refused
+for its contents); and the system directory is refused outright. The decision
+records the digest of the exact bytes each
 approved file was parsed from; the rechecks that keep it fresh live in
 :mod:`lading.commands.bump_cargo_freshness`.
 
@@ -137,7 +139,7 @@ def establish_cargo_trust(
         location is present and cannot be cleared.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
     refuse_system_config(probe_system_config if system_probe is None else system_probe)
-    candidates = cargo_config_candidates(workspace_root, environ)
+    candidates = cargo_config_candidates(workspace_root, environ, resolve_home=False)
     # The ambient Cargo home is excluded by replacement: the session runs the
     # child with a private home, so nothing under the operator's home is loaded
     # or copied. Only the workspace chain is selected here.
@@ -285,8 +287,8 @@ def _raise_outside(workspace_root: Path, source: ConfigSource) -> typ.NoReturn:
     message = (
         f"Cargo configuration {source.path} is outside the workspace root "
         f"{workspace_root} ({origin}); a bump will not load it. Remove it or "
-        "run the bump in a checkout whose ancestry and Cargo home carry no "
-        "Cargo configuration."
+        "run the bump from a checkout whose ancestry carries no Cargo "
+        "configuration."
     )
     raise BumpPreflightError(message)
 

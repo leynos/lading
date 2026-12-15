@@ -194,6 +194,24 @@ def test_fresh_trust_detects_an_edited_approved_file(tmp_path: Path) -> None:
     assert "changed during the bump" in str(excinfo.value), "the drift must be reported"
 
 
+def test_fresh_trust_rejects_a_provenance_swap(tmp_path: Path) -> None:
+    """An ancestor symlink resolving to the approved file is refused.
+
+    The resolved path and digest coincide with the approved workspace file, but
+    the source's provenance changed, so the recheck must refuse it.
+    """
+    root = _root(tmp_path)
+    approved = _write(root / ".cargo" / "config.toml")
+    snapshot = _trust(root, consent=True)
+    # Replace the ancestor ``.cargo`` directory with a symlink to the approved
+    # one so the ancestor layer now resolves to the same bytes.
+    ancestor = tmp_path / ".cargo"
+    ancestor.symlink_to(approved.parent, target_is_directory=True)
+
+    with pytest.raises(BumpPreflightError):
+        require_fresh_trust(snapshot, system_probe=_no_system)
+
+
 def test_fresh_trust_detects_a_newly_active_optional_include(
     tmp_path: Path,
 ) -> None:

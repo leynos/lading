@@ -186,6 +186,44 @@ Seven findings; all actioned:
   toolchain-location and TLS/proxy variables the child needs to reach the
   network, while still dropping registry tokens, wrappers, and Git config.
 
+## Review round 3 (CodeRabbit `--agent`)
+
+Actioned:
+
+- Bound the configuration read before parsing (`load_source` size cap) so an
+  oversized `config` file cannot exhaust memory during selection.
+- `included_path` returns targets in declaration order, matching Cargo, while
+  traversal keeps the existing/absent partition.
+- Reject an include graph that exceeds an explicit depth or total-source limit
+  with a `BumpPreflightError`, instead of hitting Python's recursion limit.
+- Resolve the ambient home only when a selection includes that layer, so a bump
+  with no resolvable home and no `CARGO_HOME` does not fail in `Path.home()`.
+- Reject provenance changes in the freshness recheck: compare each fresh
+  source's role and resolved destination with the recorded entry, so an
+  ancestor symlink pointing at the approved file, or an approved symlink
+  retargeted outside the workspace, is refused.
+- The post-commit freshness refusal (a configuration file that became invalid
+  after manifests were written) names the lockfile repair step.
+- Session: set `TMP` and `TEMP` alongside `TMPDIR`; consider `TEMP`/`TMP` when
+  choosing an external parent; split temporary-parent selection into
+  `bump_cargo_temp` to keep the session module under 400 lines.
+- Describe the ambient Cargo home as excluded, not refused, in the module,
+  parameter and outside-workspace diagnostics.
+- ADR-0012: add an `## Amendments` entry recording the ADR-0018 correction.
+
+Declined with reason:
+
+- Inline ADR-018 links in the design doc: the document uses inline ADR links
+  throughout and the style guide permits inline links for references.
+- The lockfile-destination overlap of the write-plan guard (unverified): the
+  approved configuration cannot name a lockfile destination the plan writes,
+  because the lockfile destinations are `Cargo.lock` files, which are never
+  Cargo configuration sources. The trust decision governs configuration files,
+  which the guard already covers. Offline registry-cache note: the users' guide
+  already directs a workspace that relies on an ambient cache to refresh its
+  lockfile separately or use `--no-rebuild-lockfiles`; the private home is the
+  deliberate isolation boundary and is now documented as such.
+
 ## Lessons
 
 - `tempfile.TemporaryDirectory` cleanup lists through an `os.scandir` file

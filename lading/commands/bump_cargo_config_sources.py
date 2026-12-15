@@ -57,6 +57,12 @@ __all__ = [
 _INCLUDE_KEY = "include"
 _TOML_SUFFIX = ".toml"
 
+#: Bounds on the include graph a bump will traverse. Cargo configuration is
+#: shallow and small; the limits keep a pathological chain from exhausting the
+#: Python recursion limit or memory before returning a preflight error.
+_MAX_INCLUDE_DEPTH: typ.Final[int] = 32
+_MAX_INCLUDE_SOURCES: typ.Final[int] = 256
+
 
 def load_config(config_path: Path) -> cabc.Mapping[str, typ.Any]:
     """Return the parsed configuration file, reporting read failures.
@@ -164,9 +170,15 @@ def _collect_into(
     Raises
     ------
     BumpPreflightError
-        If an include repeats within this layer, a cycle is found, or a file
-        cannot be read.
+        If an include repeats within this layer, a cycle is found, the graph
+        exceeds its depth or total-source bound, or a file cannot be read.
     """
+    if len(traversal.ancestors) >= _MAX_INCLUDE_DEPTH:
+        message = (
+            f"Cargo configuration include chain at {path} is deeper than "
+            f"{_MAX_INCLUDE_DEPTH} levels"
+        )
+        raise BumpPreflightError(message)
     canonical = path.resolve(strict=False)
     if canonical in traversal.ancestors:
         message = f"Cargo configuration include cycle at {path}"
@@ -176,9 +188,15 @@ def _collect_into(
         # fails on a repeat, so a duplicate or diamond is an error, not a skip.
         message = f"Cargo configuration include is repeated within its layer: {path}"
         raise BumpPreflightError(message)
+    if len(traversal.seen) >= _MAX_INCLUDE_SOURCES:
+        message = (
+            "Cargo configuration include graph exceeds "
+            f"{_MAX_INCLUDE_SOURCES} sources at {path}"
+        )
+        raise BumpPreflightError(message)
     traversal.seen.add(canonical)
     document, digest = load_source(path)
-    includes, missing = _partition_includes(document, path)
+    _ordered, includes, missing = _scan_includes(document, path)
     traversal.absent.extend(missing)
     nested = traversal.descend(canonical)
     for target in includes:
@@ -235,56 +253,76 @@ def included_path(
     Returns
     -------
     tuple[Path, ...]
-        The include targets, including any absent required or optional ones.
-        Callers distinguish absence with their own probe.
+        The include targets in declaration order, including any absent required
+        or optional ones. Callers distinguish absence with their own probe.
 
     Raises
     ------
     BumpPreflightError
         If a directive is malformed or an include path does not end in
         ``.toml``.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the partition helper
-    targets, missing = _partition_includes(document, config_path)
-    return (*targets, *missing)
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the scan helper
+    ordered, _existing, _absent = _scan_includes(document, config_path)
+    return ordered
 
 
-def _partition_includes(
+def _scan_includes(
     document: cabc.Mapping[str, typ.Any],
     config_path: Path,
-) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
-    """Split include targets into existing files and absent optional ones.
+) -> tuple[tuple[Path, ...], tuple[Path, ...], tuple[Path, ...]]:
+    """Resolve every include once, partitioned and in declaration order.
 
     Returns
     -------
-    tuple[tuple[Path, ...], tuple[Path, ...]]
-        Existing include targets to traverse, and absent optional targets to
-        record. A missing required include is in the first tuple so the read
-        that follows reports the standard failure.
+    tuple[tuple[Path, ...], tuple[Path, ...], tuple[Path, ...]]
+        All targets in declaration order, the existing ones to traverse, and the
+        absent optional ones to record. A missing required include is in the
+        existing tuple so the read that follows reports the standard failure.
 
     Raises
     ------
     BumpPreflightError
         If a directive is malformed or an include target exists as a
         non-regular file.
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    ordered: list[Path] = []
+    existing: list[Path] = []
+    absent: list[Path] = []
+    for entry in _include_value(document, config_path):
+        target, optional = _include_entry(entry, config_path)
+        ordered.append(target)
+        if _include_exists(target) or not optional:
+            # A missing required include is kept so the read that follows
+            # reports the standard failure.
+            existing.append(target)
+        else:
+            absent.append(target)
+    return tuple(ordered), tuple(existing), tuple(absent)
+
+
+def _include_value(
+    document: cabc.Mapping[str, typ.Any],
+    config_path: Path,
+) -> cabc.Sequence[object]:
+    """Return the raw include array, rejecting a non-array directive.
+
+    Returns
+    -------
+    cabc.Sequence[object]
+        The declared include entries, or an empty tuple when none is declared.
+
+    Raises
+    ------
+    BumpPreflightError
+        If ``include`` is a bare string or otherwise not an array.
     """
     value = document.get(_INCLUDE_KEY)
     if value is None:
-        return (), ()
+        return ()
     if isinstance(value, str | bytes) or not isinstance(value, cabc.Sequence):
         message = f"{config_path}: include must be an array of paths or tables"
         raise BumpPreflightError(message)
-    targets: list[Path] = []
-    absent: list[Path] = []
-    for entry in value:
-        target, optional = _include_entry(entry, config_path)
-        if _include_exists(target):
-            targets.append(target)
-        elif optional:
-            absent.append(target)
-        else:
-            # A missing required include is reported by the read that follows.
-            targets.append(target)
-    return tuple(targets), tuple(absent)
+    return value
 
 
 def _include_entry(entry: object, config_path: Path) -> tuple[Path, bool]:

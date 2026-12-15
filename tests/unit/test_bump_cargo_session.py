@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 
 from lading.commands.bump_cargo_session import (
-    _require_outside_workspace,
     build_cargo_environment,
     filter_path,
     open_session,
 )
+from lading.commands.bump_cargo_temp import require_outside_workspace
 from lading.commands.bump_cargo_trust import CargoTrustSnapshot, establish_cargo_trust
 from lading.utils.confinement import BumpPreflightError
 
@@ -227,7 +227,7 @@ def test_a_temporary_directory_inside_the_workspace_is_refused(
     inside.mkdir()
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        _require_outside_workspace(inside, root)
+        require_outside_workspace(inside, root)
 
     assert "must lie outside the workspace" in str(excinfo.value), (
         "a temp dir inside the checkout must be refused"

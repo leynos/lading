@@ -185,19 +185,32 @@ def _require_unchanged_chain(
 ) -> None:
     """Raise when the recomputed selection differs from the recorded one.
 
+    Provenance is compared as well as bytes: a fresh source is matched to the
+    recorded entry with the same role and path spelling, so an ancestor symlink
+    that resolves to the approved file, or an approved symlink retargeted to a
+    byte-identical external file, is refused even though the resolved path and
+    digest coincide.
+
     Raises
     ------
     BumpPreflightError
         If the fresh selection names a file the snapshot did not record, omits
-        a recorded one, or finds a recorded file whose bytes changed.
+        a recorded one, changes a source's provenance, or finds a recorded file
+        whose bytes changed. A file that became unreadable or unparsable is also
+        reported with the lockfile repair step, because the refusal can arrive
+        after manifests were already rewritten.
     """
-    fresh = select_config(candidates, include_home=False)
-    recorded = {source.path.resolve(): source for source in snapshot.sources}
+    try:
+        fresh = select_config(candidates, include_home=False)
+    except BumpPreflightError as exc:
+        # A configuration file that became invalid TOML after the manifest
+        # commit would otherwise stop the bump without naming the repair step.
+        raise BumpPreflightError(_drift_message(str(exc))) from exc
+    recorded = {(source.role, source.path): source for source in snapshot.sources}
     fresh_paths = [source.path.resolve() for source in fresh.sources]
     for source in fresh.sources:
-        canonical = source.path.resolve()
-        prior = recorded.get(canonical)
-        if prior is None:
+        prior = recorded.get((source.role, source.path))
+        if prior is None or source.path.resolve() != prior.path.resolve():
             message = _drift_message(
                 f"Cargo configuration {source.path} became active during the bump"
             )
@@ -207,7 +220,8 @@ def _require_unchanged_chain(
                 f"approved Cargo configuration {source.path} changed during the bump"
             )
             raise BumpPreflightError(message)
-    removed = set(recorded) - set(fresh_paths)
+    recorded_resolved = {source.path.resolve() for source in snapshot.sources}
+    removed = recorded_resolved - set(fresh_paths)
     if removed:
         missing = min(removed)
         message = _drift_message(

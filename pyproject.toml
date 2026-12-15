@@ -697,6 +697,9 @@ reason = "Type-checking import blocks only: each lists the context, configuratio
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/bump_cargo_trust.py::_raise_role", "lading/commands/bump_cargo_trust.py::_raise_outside"]
 reason = "Two sibling diagnostics in one module that differ only in their wording: one explains a source refused for its provenance (an ancestor or Cargo-home role), the other a source whose resolved path escapes the workspace. Both read the shared _describe_origin helper and raise BumpPreflightError; merging them behind a message-selecting flag would hide which invariant each protects and make the two refusal reasons harder to test independently."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump_cargo_temp.py", "lading/commands/clean.py"]
+reason = "A two-line 'is it a directory' guard only: the temp-parent selector returns False for a non-directory candidate, and the staging-copy inspector returns False for a non-directory staging entry. The surrounding predicates and their subjects differ (a temporary search root versus a staging directory named with the staging prefix), so a shared guard would couple Cargo session setup to workspace cleanup for two lines."
 
 [tool.df12_skylos]
 roots = ["lading"]

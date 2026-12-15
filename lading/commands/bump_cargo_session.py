@@ -39,9 +39,13 @@ import os
 import tempfile
 from pathlib import Path
 
+from lading.commands.bump_cargo_temp import (
+    is_within,
+    require_outside_workspace,
+    select_temp_parent,
+)
 from lading.commands.bump_cargo_trust import CargoTrustSnapshot, require_fresh_trust
 from lading.runtime import CaptureControls, CommandRunner, subprocess_runner
-from lading.utils.confinement import BumpPreflightError
 
 __all__ = [
     "CargoSession",
@@ -198,7 +202,11 @@ def build_cargo_environment(
     environment.update({name: base[name] for name in _KEPT_EXCEPTIONS if name in base})
     environment["PATH"] = filter_path(environment.get("PATH", ""), workspace_root)
     environment["CARGO_HOME"] = str(cargo_home)
-    environment["TMPDIR"] = str(temporary_dir)
+    # Windows temporary lookup reads TMP and TEMP before TMPDIR, so set all
+    # three to the private directory; otherwise a parent value pointing into the
+    # checkout would survive and let a child write there.
+    for name in ("TMPDIR", "TMP", "TEMP"):
+        environment[name] = str(temporary_dir)
     return environment
 
 
@@ -230,19 +238,10 @@ def filter_path(path_value: str, workspace_root: Path) -> str:
         candidate = Path(entry)
         if not candidate.is_absolute():
             continue
-        if _is_within(candidate.resolve(), resolved_root):
+        if is_within(candidate.resolve(), resolved_root):
             continue
         kept.append(entry)
     return os.pathsep.join(kept)
-
-
-def _is_within(candidate: Path, root: Path) -> bool:
-    """Return whether ``candidate`` is ``root`` or beneath it."""
-    try:
-        candidate.relative_to(root)
-    except ValueError:
-        return False
-    return True
 
 
 def _is_dropped(name: str) -> bool:
@@ -316,9 +315,9 @@ def open_session(
     ------
     BumpPreflightError
         If the private directories cannot be created outside the checkout.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by _select_temp_parent
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by select_temp_parent
     ambient = dict(os.environ) if base is None else dict(base)
-    parent = _select_temp_parent(workspace_root)
+    parent = select_temp_parent(workspace_root)
     # ``ignore_cleanup_errors`` keeps a failure to remove the private tree from
     # masking the bump's real outcome: cleanup runs in a context manager's
     # ``__exit__``, and a raising directory listing there would replace the
@@ -331,7 +330,7 @@ def open_session(
         base_dir = Path(root_directory).resolve()
         # Recheck after allocation: the chosen parent could have been swapped
         # for a symlink into the checkout between selection and creation.
-        _require_outside_workspace(base_dir, workspace_root)
+        require_outside_workspace(base_dir, workspace_root)
         cargo_home = base_dir / "cargo-home"
         temporary_dir = base_dir / "tmp"
         cargo_home.mkdir()
@@ -355,73 +354,3 @@ def open_session(
             trust=trust,
             base_runner=subprocess_runner if base_runner is None else base_runner,
         )
-
-
-def _select_temp_parent(workspace_root: Path) -> Path:
-    """Return a writable temporary parent outside the checkout.
-
-    Choosing the parent before allocating keeps a checkout-local ``TMPDIR``
-    from defeating the session: the containment check would otherwise reject a
-    directory ``tempfile`` had already created inside the workspace. Each
-    candidate is measured against the checkout and writability; the first that
-    qualifies is returned.
-
-    Returns
-    -------
-    Path
-        An existing, writable directory outside ``workspace_root``.
-
-    Raises
-    ------
-    BumpPreflightError
-        If no candidate directory lies outside the checkout and is writable.
-    """
-    resolved_root = workspace_root.resolve()
-    # These are search roots for a writable parent, not files written through a
-    # fixed path: the session then allocates a fresh private directory beneath
-    # one of them with tempfile, which is the secure creation step.
-    fallbacks = (
-        Path(tempfile.gettempdir()),
-        Path("/var/tmp"),  # ruff: ignore[hardcoded-temp-file]  # search root
-        Path("/tmp"),  # ruff: ignore[hardcoded-temp-file]  # search root
-    )
-    for candidate in fallbacks:
-        if not candidate.is_dir():
-            continue
-        resolved = candidate.resolve()
-        if _is_within(resolved, resolved_root):
-            continue
-        if not os.access(resolved, os.W_OK | os.X_OK):
-            continue
-        return resolved
-    message = (
-        "no writable temporary directory lies outside the workspace root "
-        f"{workspace_root}; set TMPDIR to a writable directory outside the "
-        "checkout so the bump can create its private Cargo home"
-    )
-    raise BumpPreflightError(message)
-
-
-def _require_outside_workspace(base_dir: Path, workspace_root: Path) -> None:
-    """Reject a session temporary directory inside the checkout.
-
-    The private Cargo home must not sit inside the workspace: a later walk, or
-    Cargo itself, would then treat it as workspace content, and the trust
-    preflight's ancestor scan would see it. ``_select_temp_parent`` chooses an
-    external parent before allocation, so this is a defensive recheck.
-
-    Raises
-    ------
-    BumpPreflightError
-        If ``base_dir`` lies inside ``workspace_root``.
-    """
-    try:
-        inside = _is_within(base_dir, workspace_root.resolve())
-    except OSError:  # pragma: no cover - resolution should not fail here
-        inside = False
-    if inside:
-        message = (
-            "the bump session's temporary directory must lie outside the "
-            f"workspace root {workspace_root}: {base_dir}"
-        )
-        raise BumpPreflightError(message)

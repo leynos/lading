@@ -296,3 +296,41 @@ def test_cargo_home_resolves_relative_and_default(tmp_path: Path) -> None:
     assert default.home == Path.home() / ".cargo", (
         "an unset CARGO_HOME falls back to the account's ~/.cargo"
     )
+
+
+def test_included_path_preserves_declaration_order(tmp_path: Path) -> None:
+    """An absent optional include does not reorder later targets."""
+    root = tmp_path / "workspace"
+    config = _write(
+        root / ".cargo" / "config.toml",
+        'include = [{ path = "absent.toml", optional = true }, "b.toml"]\n',
+    )
+    present = _write(root / ".cargo" / "b.toml", "")
+
+    assert included_path(load_config(config), config) == (
+        root / ".cargo" / "absent.toml",
+        present,
+    ), "targets must be returned in declaration order, matching Cargo"
+
+
+def test_a_deep_include_chain_is_rejected(tmp_path: Path) -> None:
+    """A chain deeper than the bound is a preflight error, not a recursion crash."""
+    root = tmp_path / "workspace"
+    home = tmp_path / "home"
+    home.mkdir()
+    # Each file includes the next, beyond the depth bound.
+    depth = 40
+    _write(root / ".cargo" / "config.toml", 'include = ["f1.toml"]\n')
+    for index in range(1, depth):
+        _write(
+            root / ".cargo" / f"f{index}.toml",
+            f'include = ["f{index + 1}.toml"]\n',
+        )
+    _write(root / ".cargo" / f"f{depth}.toml", "")
+
+    with pytest.raises(BumpPreflightError) as excinfo:
+        select_config(_candidates(root, home), include_home=False)
+
+    assert "deeper than" in str(excinfo.value), (
+        "an over-deep include chain must be a preflight error"
+    )
