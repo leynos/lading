@@ -70,8 +70,10 @@ def select_temp_parent(
     explicit.extend(_extra_temp_roots(environ))
     explicit.extend(_POSIX_FALLBACK_ROOTS)
     # The explicit TMPDIR/TEMP/TMP values, then the POSIX fallbacks, are tried
-    # before querying the process-global temporary directory, which may raise
-    # or resolve inside the checkout when the operator set an unusable TMPDIR.
+    # before querying the process-global temporary directory, so a candidate
+    # the operator named is returned without ever reaching that lookup. The
+    # lookup may resolve inside the checkout; a raising one is reported by
+    # _global_temp_root as a preflight error rather than an empty list.
     for candidate in explicit:
         if _is_eligible(candidate, resolved_root):
             return candidate.resolve()

@@ -23,10 +23,12 @@ the private `CARGO_HOME` cannot use that cache.
 | Required if called | Workspace `.cargo` config | Review it and pass `--trust-workspace-cargo-config` to load it. |
 | Required           | Ancestor Cargo config     | Remove it, or run from a checkout with clear ancestry.          |
 | Required           | `/etc/cargo/config.toml`  | Remove it; moving the checkout does not help on the same host.  |
-| Recommended        | Ambient registry or cache | Commit reviewed source settings, or refresh separately.         |
+| Required if called | Ambient registry or cache | Commit reviewed source settings, or refresh separately.         |
 
 _Table 1: Obligations when moving from v0.5.0 to v0.6.0. "Required if called"
-means the action applies only when the described configuration is present._
+means the action applies only when the described configuration is present, and
+is required for a workspace that has it: an offline workspace that relied on
+its ambient cache must change its workflow before a bump will resolve._
 
 ## 1. Workspace Cargo configuration now needs explicit consent
 

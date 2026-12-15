@@ -45,6 +45,28 @@ def _is_within(candidate: str, root: Path) -> bool:
     return True
 
 
+def _is_order_preserving_subsequence(subset: list[str], whole: list[str]) -> bool:
+    """Return whether ``subset`` appears in ``whole`` in order.
+
+    Each retained entry consumes one occurrence, so a repeated value that
+    legitimately appears twice in the input is matched twice rather than
+    collapsing onto its first position.
+
+    Returns
+    -------
+    bool
+        ``True`` when every entry was matched, in order, before ``whole`` ran
+        out.
+    """
+    cursor = 0
+    for entry in subset:
+        try:
+            cursor = whole.index(entry, cursor) + 1
+        except ValueError:
+            return False
+    return True
+
+
 # ``filter_path`` resolves every absolute entry against the real filesystem, so
 # its examples create and read real paths; opt out of the per-example deadline.
 @filesystem_property_settings()
@@ -61,11 +83,10 @@ def test_filter_path_keeps_no_empty_relative_or_checkout_entries(
     for entry in kept:
         assert Path(entry).is_absolute(), "no relative entry survives filtering"
         assert not _is_within(entry, _ROOT), "no checkout entry survives filtering"
-    # Because every retained entry is a unique absolute path present in the
-    # input, ``index`` finds its true position, so order is checked exactly.
     inputs = path_value.split(os.pathsep)
-    positions = [inputs.index(entry) for entry in kept]
-    assert positions == sorted(positions), "retained entries keep input order"
+    assert _is_order_preserving_subsequence(kept, inputs), (
+        "retained entries keep input order"
+    )
 
 
 _DROPPED_PREFIXES = ("CARGO_", "RUST", "RUSTUP_", "SCCACHE_", "GIT_", "LD_", "DYLD_")

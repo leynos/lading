@@ -244,6 +244,38 @@ Declined with reason:
   document uses inline ADR links for every ADR reference, and the style guide
   permits inline links.
 
+## Review round 8 (thread reconciliation)
+
+Actioned:
+
+- `test_compose_base_options` was duplicated: two tests asserted the same
+  `is True` over a flag and a default. Replaced by one parametrized table over a
+  `_RebuildCase` record, covering flag-wins, unset-takes-default,
+  explicit-false-wins, and both-false. The old pair would have passed even if
+  the resolution made either input authoritative, so the table is a stronger
+  test, not only a shorter one.
+- `test_filter_path_keeps_no_empty_relative_or_checkout_entries` checked order
+  with `list.index`, which returns the first match. For `/a:/b:/a` the
+  positions were `[0, 1, 0]` and a correct result failed. Order is now checked
+  by consuming input occurrences through a moving cursor, so a repeated entry
+  is matched as often as it appears.
+- v0.6.0 migration guide: the ambient-registry row moved from "Optional" to
+  "Required if called", and the caption states that the obligation is required
+  for a workspace that has the named configuration.
+- `select_temp_parent`: corrected the stale comment claiming the fallback
+  "may raise"; `_global_temp_root` converts a raising lookup into a
+  `BumpPreflightError` with its cause.
+
+Already fixed before the reply, so declined as no-change-needed:
+
+- The codex P2 (lockfile destinations missing from the configuration overlap
+  check): `_reject_config_targets` already appends `plan.lockfiles.lockfiles`
+  and runs before `_commit_with_metrics`.
+- The CodeRabbit temporary-parent ordering finding: explicit `TMPDIR`,
+  `TEMP`/`TMP`, then the POSIX roots are tried in a loop that returns on the
+  first eligible candidate; `_global_temp_root()` is reached only after that
+  loop finds nothing.
+
 ## Review round 7 (hosted CodeRabbit, second re-review)
 
 Actioned:

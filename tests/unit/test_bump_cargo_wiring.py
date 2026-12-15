@@ -1,6 +1,7 @@
 """Unit tests for the bump Cargo session wiring helpers."""
 
 import collections.abc as cabc
+import dataclasses as dc
 import typing as typ
 from pathlib import Path
 
@@ -126,36 +127,81 @@ def test_base_runner_returns_the_builtin_runner_only() -> None:
     )
 
 
-def test_compose_base_options_honours_the_explicit_rebuild_flag(tmp_path: Path) -> None:
-    """An explicit rebuild flag overrides the configuration default."""
+@dc.dataclass(frozen=True, slots=True)
+class _RebuildCase:
+    """One row of the rebuild-flag resolution table.
+
+    The row is a record rather than a parameter tuple so each field is named
+    at the table and a generated case reads as one case, not four unrelated
+    positional values.
+    """
+
+    flag: bool | None
+    configured: bool
+    expected: bool
+    reason: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            _RebuildCase(
+                flag=True,
+                configured=False,
+                expected=True,
+                reason="the explicit flag must win",
+            ),
+            id="flag-wins",
+        ),
+        pytest.param(
+            _RebuildCase(
+                flag=None,
+                configured=True,
+                expected=True,
+                reason="an unset flag takes the default",
+            ),
+            id="flag-unset-default-true",
+        ),
+        pytest.param(
+            _RebuildCase(
+                flag=False,
+                configured=True,
+                expected=False,
+                reason="an explicit false must win",
+            ),
+            id="flag-false-wins",
+        ),
+        pytest.param(
+            _RebuildCase(
+                flag=None,
+                configured=False,
+                expected=False,
+                reason="an unset flag inherits false",
+            ),
+            id="both-false",
+        ),
+    ],
+)
+def test_compose_base_options_resolves_the_rebuild_flag(
+    tmp_path: Path, case: _RebuildCase
+) -> None:
+    """The explicit flag wins; an unset flag falls back to the configuration.
+
+    The table pins both halves of the resolution rule in one place, so a change
+    that makes the flag or the default authoritative in every case fails a
+    named row rather than passing one of two near-identical tests.
+    """
     configuration = config_module.LadingConfig(
-        bump=config_module.BumpConfig(rebuild_lockfiles=False)
+        bump=config_module.BumpConfig(rebuild_lockfiles=case.configured)
     )
-    options = BumpOptions(rebuild_lockfiles=True, configuration=configuration)
+    options = BumpOptions(rebuild_lockfiles=case.flag, configuration=configuration)
 
     composed = bump_cargo_wiring.compose_base_options(
         options, configuration, _make_workspace(tmp_path), (None, None)
     )
 
-    assert composed.rebuild_lockfiles is True, (
-        "the explicit flag must win over the configuration default"
-    )
-
-
-def test_compose_base_options_falls_back_to_configuration(tmp_path: Path) -> None:
-    """An absent rebuild flag resolves to the configuration default."""
-    configuration = config_module.LadingConfig(
-        bump=config_module.BumpConfig(rebuild_lockfiles=True)
-    )
-    options = BumpOptions(rebuild_lockfiles=None, configuration=configuration)
-
-    composed = bump_cargo_wiring.compose_base_options(
-        options, configuration, _make_workspace(tmp_path), (None, None)
-    )
-
-    assert composed.rebuild_lockfiles is True, (
-        "an unset flag must resolve to the configuration default"
-    )
+    assert composed.rebuild_lockfiles is case.expected, case.reason
 
 
 def test_compose_base_options_forwards_dependency_settings(tmp_path: Path) -> None:
