@@ -228,7 +228,7 @@ def test_a_repeated_include_within_a_layer_is_rejected(tmp_path: Path) -> None:
             "optional must be a boolean",
             id="non-bool-optional",
         ),
-        pytest.param('include = ["x.conf"]\n', "must end with .toml", id="non-toml"),
+        pytest.param('include = ["x.conf"]\n', "must name a .toml file", id="non-toml"),
     ],
 )
 def test_malformed_include_directives_are_rejected(

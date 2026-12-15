@@ -55,7 +55,20 @@ def _plan_with_proposal(root: Path, relative: str) -> BumpPlan:
 
 
 def _approved_trust(root: Path) -> CargoTrustSnapshot:
-    """Return a trust snapshot approving the workspace Cargo configuration."""
+    """Return a trust snapshot approving the workspace Cargo configuration.
+
+    The trust decision probes every real ancestor of ``root``; skip when the
+    host ancestry already carries Cargo configuration it does not control.
+
+    Returns
+    -------
+    CargoTrustSnapshot
+        The decision approving the workspace configuration.
+    """
+    for ancestor in root.parents:
+        cargo_dir = ancestor / ".cargo"
+        if (cargo_dir / "config").is_file() or (cargo_dir / "config.toml").is_file():
+            pytest.skip("host ancestry carries Cargo configuration")
     (root / ".cargo").mkdir(parents=True, exist_ok=True)
     (root / ".cargo" / "config.toml").write_text("[alias]\na = 1\n", encoding="utf-8")
     return bump_cargo_trust.establish_cargo_trust(

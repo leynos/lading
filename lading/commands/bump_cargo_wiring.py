@@ -10,8 +10,9 @@ silently drop that rule.
 
 Examples
 --------
->>> base_runner
-<function base_runner at ...>
+>>> from lading.commands.bump import BumpOptions
+>>> base_runner(BumpOptions()) is None
+True
 """
 
 import typing as typ

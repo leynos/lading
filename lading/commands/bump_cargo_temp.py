@@ -9,8 +9,12 @@ defensive recheck the session runs after allocation.
 
 Examples
 --------
->>> select_temp_parent
-<function select_temp_parent at ...>
+>>> import tempfile
+>>> with tempfile.TemporaryDirectory() as directory:
+...     root = Path(directory)
+...     selected = select_temp_parent(root, {"TMPDIR": directory})
+...     selected == root.resolve()
+False
 """
 
 import collections.abc as cabc
@@ -59,16 +63,21 @@ def select_temp_parent(
         If no candidate directory lies outside the checkout and is writable.
     """
     resolved_root = workspace_root.resolve()
-    candidates: list[Path] = []
+    explicit: list[Path] = []
     tmpdir = environ.get("TMPDIR")
     if tmpdir:
-        candidates.append(Path(tmpdir))
-    candidates.extend(_extra_temp_roots(environ))
-    candidates.append(Path(tempfile.gettempdir()))
-    candidates.extend(_POSIX_FALLBACK_ROOTS)
-    for candidate in candidates:
+        explicit.append(Path(tmpdir))
+    explicit.extend(_extra_temp_roots(environ))
+    explicit.extend(_POSIX_FALLBACK_ROOTS)
+    # The explicit TMPDIR/TEMP/TMP values, then the POSIX fallbacks, are tried
+    # before querying the process-global temporary directory, which may raise
+    # or resolve inside the checkout when the operator set an unusable TMPDIR.
+    for candidate in explicit:
         if _is_eligible(candidate, resolved_root):
             return candidate.resolve()
+    global_default = _global_temp_root()
+    if global_default is not None and _is_eligible(global_default, resolved_root):
+        return global_default.resolve()
     message = (
         "no writable temporary directory lies outside the workspace root "
         f"{workspace_root}; set TMPDIR (or TEMP on Windows) to a writable "
@@ -76,6 +85,21 @@ def select_temp_parent(
         "Cargo home"
     )
     raise BumpPreflightError(message)
+
+
+def _global_temp_root() -> Path | None:
+    """Return ``tempfile.gettempdir()``, or :data:`None` if it raises.
+
+    Returns
+    -------
+    Path | None
+        The process-global temporary directory, or :data:`None` when the lookup
+        itself fails.
+    """
+    try:
+        return Path(tempfile.gettempdir())
+    except OSError, RuntimeError:  # pragma: no cover - platform dependent
+        return None
 
 
 def _extra_temp_roots(environ: cabc.Mapping[str, str]) -> tuple[Path, ...]:

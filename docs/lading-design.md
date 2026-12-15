@@ -789,7 +789,7 @@ changed category, so the header counts and the no-change message are unchanged
 
 Cargo merges configuration from the workspace root and every ancestor, the
 ambient `$CARGO_HOME`, and each file named by a top-level `include` key. Any of
-those files can replace a registry or install a `credential-process`, which
+those files can replace a registry or install a `credential-provider`, which
 runs a command as the invoking user. Write-target confinement cannot govern
 that, because the execution happens inside Cargo. Bump therefore treats a
 bump-owned Cargo invocation as a trust decision, recorded in

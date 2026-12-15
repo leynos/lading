@@ -10,7 +10,7 @@ Lody session: the working session for this plan.[^lody]
 
 `lading bump` runs `cargo metadata` and `cargo update` from the workspace root.
 Cargo merges configuration from every source it can see, and any of those
-sources can replace a registry under `[source]` or set `credential-process`,
+sources can replace a registry under `[source]` or set `credential-provider`,
 which runs an arbitrary command as the invoking user. The write-target
 confinement preflight added for issue #409 proves which paths a plan may write,
 but it does not govern Cargo, so a planted `.cargo/config.toml` in an untrusted
@@ -243,6 +243,35 @@ Declined with reason:
 - Footnote conversion of the design doc's two ADR-019 inline links: the design
   document uses inline ADR links for every ADR reference, and the style guide
   permits inline links.
+
+## Review round 6 (local `coderabbit review --agent`)
+
+Actioned:
+
+- Replace the bare `credential-process` references with Cargo's current
+  `credential-provider` name across code, docs and ADRs.
+- Bound the configuration read on the *opened handle*, not a preceding
+  `stat`, so a file swapped after the check cannot be read past the limit.
+- Validate the include target's `Path.suffix` and non-empty stem, so a file
+  literally named `.toml` is rejected as Cargo does.
+- Charge every declared include entry, including absent optionals, to the
+  source bound before probing.
+- Try explicit `TMPDIR`/`TEMP`/`TMP` and POSIX roots before querying the
+  process-global temporary directory, and guard that query.
+- Replace the module function-address doctests with real usage examples.
+- Property tests: prefix-biased key generation, unique PATH entries, a
+  `Path`-based containment check, and the filesystem deadline opt-out.
+- Guard the session, gating, and config trust helpers against host ancestor
+  configuration; fix the config test's include overwrite and add a
+  last-declaration case.
+- Migration guide: conditional impact table, separate `/etc` remedy.
+
+Accepted with reason (not changed):
+
+- A trust failure raised by the final `require_fresh_trust` after the commit
+  does not enumerate the written files. `_drift_message` already states the
+  manifests may carry the target version and names the lockfile repair step,
+  and AGENTS.md documents that the bump does not roll back executed writes.
 
 ## Review round 5 (hosted CodeRabbit, CHANGES_REQUESTED)
 

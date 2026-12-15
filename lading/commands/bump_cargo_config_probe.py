@@ -313,12 +313,7 @@ def load_source(config_path: Path) -> tuple[cabc.Mapping[str, typ.Any], str]:
         If the file cannot be examined or read, exceeds the size bound, cannot
         be decoded, or is not valid TOML.
     """
-    _require_within_size_bound(config_path)
-    try:
-        raw = config_path.read_bytes()
-    except OSError as exc:
-        message = f"cannot read Cargo configuration {config_path}: {exc}"
-        raise BumpPreflightError(message) from exc
+    raw = _read_bounded(config_path)
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -332,25 +327,34 @@ def load_source(config_path: Path) -> tuple[cabc.Mapping[str, typ.Any], str]:
     return document, hashlib.sha256(raw).hexdigest()
 
 
-def _require_within_size_bound(config_path: Path) -> None:
-    """Reject a configuration file larger than :data:`MAX_CONFIG_BYTES`.
+def _read_bounded(config_path: Path) -> bytes:
+    """Read at most :data:`MAX_CONFIG_BYTES` from one opened handle.
+
+    The bound is enforced on the opened handle rather than a preceding
+    ``stat``, so a file replaced between check and read cannot be read to an
+    unbounded end: at most one byte past the bound is read, purely to detect an
+    oversized file.
+
+    Returns
+    -------
+    bytes
+        The file's bytes, which are no longer than the bound.
 
     Raises
     ------
     BumpPreflightError
-        If the file cannot be examined or exceeds the size bound.
+        If the file cannot be opened or read, or exceeds the bound.
     """
     try:
-        size = config_path.stat().st_size
-    except FileNotFoundError:
-        # The subsequent read reports the standard missing-file diagnostic.
-        return
+        with config_path.open("rb") as handle:
+            raw = handle.read(MAX_CONFIG_BYTES + 1)
     except OSError as exc:
-        message = f"cannot examine Cargo configuration {config_path}: {exc}"
+        message = f"cannot read Cargo configuration {config_path}: {exc}"
         raise BumpPreflightError(message) from exc
-    if size > MAX_CONFIG_BYTES:
+    if len(raw) > MAX_CONFIG_BYTES:
         message = (
-            f"Cargo configuration {config_path} is {size} bytes, larger than the "
+            f"Cargo configuration {config_path} is larger than the "
             f"{MAX_CONFIG_BYTES}-byte bound a bump will read"
         )
         raise BumpPreflightError(message)
+    return raw

@@ -8,8 +8,17 @@ boundary lets launch policy and write-target validation change independently.
 
 Examples
 --------
->>> protected_config_paths
-<function protected_config_paths at ...>
+>>> from pathlib import Path
+>>> from lading.commands.bump_cargo_trust import CargoTrustSnapshot
+>>> snapshot = CargoTrustSnapshot(
+...     workspace_root=Path("/ws"),
+...     consent=False,
+...     sources=(),
+...     digests={},
+...     absent_optionals=(),
+... )
+>>> protected_config_paths(snapshot)
+frozenset()
 """
 
 import collections.abc as cabc

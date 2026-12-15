@@ -9,8 +9,8 @@ changed or appeared cannot reach Cargo unrecorded.
 
 Examples
 --------
->>> require_fresh_trust
-<function require_fresh_trust at ...>
+>>> probe_system_config(Path("/nonexistent-system-root"))
+()
 """
 
 import collections.abc as cabc

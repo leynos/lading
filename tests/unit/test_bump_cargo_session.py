@@ -26,8 +26,22 @@ def _no_system(_root: Path) -> tuple[Path, ...]:
 
 
 def _root(tmp_path: Path) -> Path:
-    """Return a canonical workspace root with a root manifest."""
+    """Return a canonical workspace root with a root manifest.
+
+    The trust decision probes every real ancestor of the workspace root, so a
+    host whose ancestry already holds Cargo configuration would perturb these
+    cases; skip rather than fail on host state the test does not control.
+
+    Returns
+    -------
+    Path
+        The canonical workspace root.
+    """
     root = (tmp_path / "workspace").resolve()
+    for ancestor in root.parents:
+        cargo_dir = ancestor / ".cargo"
+        if (cargo_dir / "config").is_file() or (cargo_dir / "config.toml").is_file():
+            pytest.skip("host ancestry carries Cargo configuration")
     root.mkdir(parents=True)
     (root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
     return root

@@ -12,20 +12,22 @@ needs no change.
 
 ## Impact at a glance
 
-| Priority | Area                            | What to do                                              |
-| -------- | ------------------------------- | ------------------------------------------------------- |
-| Required | Workspace `.cargo` config       | Review it and pass `--trust-workspace-cargo-config`.    |
-| Required | Ancestor or `/etc` Cargo config | Remove it, or run from a checkout with clear ancestry.  |
-| Optional | Ambient registry or cache       | Commit reviewed source settings, or refresh separately. |
+| Priority    | Area                      | What to do                                                      |
+| ----------- | ------------------------- | --------------------------------------------------------------- |
+| Conditional | Workspace `.cargo` config | Review it and pass `--trust-workspace-cargo-config` to load it. |
+| Conditional | Ancestor Cargo config     | Remove it, or run from a checkout with clear ancestry.          |
+| Conditional | `/etc/cargo/config.toml`  | Remove it; moving the checkout does not help on the same host.  |
+| Optional    | Ambient registry or cache | Commit reviewed source settings, or refresh separately.         |
 
-_Table 1: Obligations when moving from v0.5.0 to v0.6.0._
+_Table 1: Obligations when moving from v0.5.0 to v0.6.0. "Conditional" means
+the obligation applies only when the described configuration is present._
 
 ## 1. Workspace Cargo configuration now needs explicit consent
 
 Before 0.6.0, `lading bump` ran Cargo under whatever configuration the checkout
 and environment supplied. Any `.cargo/config.toml` in the workspace, its
 ancestors, the ambient `$CARGO_HOME`, or a file those name through `include`
-could replace a registry under `[source]` or install a `credential-process`,
+could replace a registry under `[source]` or install a `credential-provider`,
 which runs a command as the invoking user. A planted file in an untrusted
 checkout could therefore execute commands during a release.
 
@@ -44,10 +46,13 @@ variable, because the checkout must not authorize itself.
 ## 2. Ancestor, Cargo-home and system configuration
 
 An ancestor directory above the workspace that holds Cargo configuration (for
-example `~/projects/.cargo/config.toml` above `~/projects/myrepo`), or
-`/etc/cargo/config.toml` on Unix, is refused whatever the consent flag says.
-Remove the source, or run the bump from a checkout whose ancestry carries no
-Cargo configuration.
+example `~/projects/.cargo/config.toml` above `~/projects/myrepo`) is refused
+whatever the consent flag says. Remove that source, or run the bump from a
+checkout whose ancestry carries no Cargo configuration.
+
+`/etc/cargo/config.toml` on Unix is likewise refused regardless of consent, but
+moving the checkout cannot avoid it on the same host: remove the system file,
+or run where no system Cargo configuration exists.
 
 The ambient Cargo home is different: a file only there is not refused. The bump
 runs Cargo with a private `CARGO_HOME` and a private temporary directory
@@ -58,7 +63,7 @@ inherited Cargo, Rust-wrapper, registry-token, and Git configuration variables.
 ## 3. Workspaces that relied on ambient Cargo settings
 
 A workspace that relied on an ambient registry, an authenticated cache, or an
-inherited `credential-process` to resolve a lockfile fails closed until it
+inherited `credential-provider` to resolve a lockfile fails closed until it
 either commits the reviewed source settings under `.cargo` and runs with
 `--trust-workspace-cargo-config`, or runs with `--no-rebuild-lockfiles` and
 refreshes the lockfile separately in a trusted environment.
@@ -74,8 +79,10 @@ read is not rolled back.
 
 - [ ] Review the workspace `.cargo/config.toml` and its in-workspace includes.
 - [ ] Pass `--trust-workspace-cargo-config` for an approved workspace config.
-- [ ] Remove any ancestor or `/etc/cargo/config.toml` Cargo configuration, or
-      run from a checkout whose ancestry carries none.
+- [ ] Remove any ancestor Cargo configuration, or run from a checkout whose
+      ancestry carries none.
+- [ ] Remove any `/etc/cargo/config.toml`; moving the checkout does not avoid
+      a system file on the same host.
 - [ ] If the workspace relied on an ambient registry or cache, commit reviewed
       source settings or refresh the lockfile separately.
 

@@ -342,7 +342,7 @@ nested workspace contributes neither manifests nor inherited names.
 The Decision above confines the paths a bump *writes*; it does not govern the
 Cargo configuration Cargo *loads* while running `cargo metadata` and
 `cargo update`. A layered `.cargo/config.toml` can replace a registry or
-install a `credential-process`, so a planted file could run commands as the
+install a `credential-provider`, so a planted file could run commands as the
 maintainer. ADR-0019 records the correction: bump now refuses untrusted Cargo
 configuration by default, approves only a reviewed workspace-root configuration
 with explicit consent, and runs every bump-owned Cargo invocation in one

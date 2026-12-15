@@ -2,7 +2,7 @@
 
 Cargo layers configuration from the workspace root and its ancestors, the
 ambient ``CARGO_HOME``, and every ``include`` those files name. Any of them can
-replace a registry or install a ``credential-process``, so the bump command
+replace a registry or install a ``credential-provider``, so the bump command
 treats them as untrusted code until the caller opts in.
 
 This module makes the trust decision explicit and auditable. Without consent the

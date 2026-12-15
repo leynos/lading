@@ -20,7 +20,7 @@ the working directory through every ancestor, the same files under
 `$CARGO_HOME`, and `/etc/cargo/config.toml` on Unix. Within a directory the
 legacy `.cargo/config` wins over `.cargo/config.toml`, and every top-level
 `include` key loads further files ranked below the including file. Any of those
-sources can replace a registry under `[source]` or set `credential-process` and
+sources can replace a registry under `[source]` or set `credential-provider` and
 `cargo:token-from-stdout`, which run an arbitrary command with the invoking
 user's privileges.
 

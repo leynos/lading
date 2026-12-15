@@ -1,21 +1,16 @@
 """Traverse Cargo's ``include`` graph over the files it would read.
 
-Cargo merges configuration from every ancestor of its working directory, the
-ambient ``CARGO_HOME``, and the top-level ``include`` key of each file it
-selects. This module owns the include grammar and traversal; directory probing
-and single-file reading live in
-:mod:`lading.commands.bump_cargo_config_probe`, so a change to Cargo's include
-grammar is reviewed apart from filesystem probing.
-
-The traversal is scoped to ``lading bump``: it reads configuration files to
-prove their identity, and it never launches ``cargo config get``.
+Cargo merges configuration from every ancestor, the ambient ``CARGO_HOME``, and
+the top-level ``include`` key of each file it selects. This module owns the
+include grammar and traversal; directory probing and single-file reading live in
+:mod:`lading.commands.bump_cargo_config_probe`. The traversal never launches
+``cargo config get``.
 
 Examples
 --------
 >>> from pathlib import Path
->>> candidates = cargo_config_candidates(Path("/workspace"), {})
->>> candidates.workspace[0]
-PosixPath('/workspace')
+>>> select_config(cargo_config_candidates(Path("/workspace"), {}), include_home=False)
+SelectedConfig(sources=(), absent_optionals=())
 """
 
 import collections.abc as cabc
@@ -176,25 +171,11 @@ def _collect_into(
     nested = traversal.descend(canonical)
     for target in includes:
         _collect_into(target, "include", path, nested)
-    traversal.ordered.append(
-        ConfigSource(
-            path=path,
-            role=role,
-            included_from=included_from,
-            digest=digest,
-            document=document,
-        )
-    )
+    traversal.ordered.append(ConfigSource(path, role, included_from, digest, document))
 
 
 def _admit_into_traversal(path: Path, traversal: _Traversal) -> Path:
-    """Admit ``path`` into ``traversal``, rejecting a cycle, repeat, or oversize.
-
-    Returns
-    -------
-    Path
-        The resolved canonical path, now recorded as visited.
-    """  # ruff: ignore[docstring-missing-exception]  # select_config documents it
+    """Admit ``path``, rejecting a cycle, repeat, or oversize; return its path."""
     if len(traversal.ancestors) >= _MAX_INCLUDE_DEPTH:
         message = (
             f"Cargo configuration include chain at {path} is deeper than "
@@ -288,25 +269,33 @@ def _scan_includes(
     document: cabc.Mapping[str, typ.Any],
     config_path: Path,
 ) -> tuple[tuple[Path, ...], tuple[Path, ...], tuple[Path, ...]]:
-    """Resolve every include once, partitioned and in declaration order.
+    """Resolve every include once: all targets, the existing, the absent.
 
     Returns
     -------
     tuple[tuple[Path, ...], tuple[Path, ...], tuple[Path, ...]]
-        All targets in declaration order, the existing ones to traverse, and the
-        absent optional ones to record. A missing required include is in the
-        existing tuple so the read that follows reports the standard failure.
+        Targets in declaration order, those to traverse, and absent optionals.
 
     Raises
     ------
     BumpPreflightError
-        If a directive is malformed or an include target exists as a
-        non-regular file.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+        If a directive is malformed, a file exceeds the source bound, or a
+        target exists as a non-regular file.
+    """
     ordered: list[Path] = []
     existing: list[Path] = []
     absent: list[Path] = []
-    for entry in _include_value(document, config_path):
+    entries = _include_value(document, config_path)
+    # Absent optional includes are probed but never enter ``traversal.seen``,
+    # so they would escape the total-source bound. Charging every declared
+    # entry here, before probing, closes that gap.
+    if len(entries) > _MAX_INCLUDE_SOURCES:
+        message = (
+            f"{config_path} declares {len(entries)} include entries, more than "
+            f"the {_MAX_INCLUDE_SOURCES}-source bound"
+        )
+        raise BumpPreflightError(message)
+    for entry in entries:
         target, optional = _include_entry(entry, config_path)
         ordered.append(target)
         if _include_exists(target) or not optional:
@@ -322,12 +311,12 @@ def _include_value(
     document: cabc.Mapping[str, typ.Any],
     config_path: Path,
 ) -> cabc.Sequence[object]:
-    """Return the raw include array, rejecting a non-array directive.
+    """Return the include array, or ``()``, rejecting a non-array directive.
 
     Returns
     -------
     cabc.Sequence[object]
-        The declared include entries, or an empty tuple when none is declared.
+        The declared entries, or an empty tuple when none is declared.
 
     Raises
     ------
@@ -375,12 +364,13 @@ def _include_table(
 
 def _include_path(path_text: str, config_path: Path) -> Path:
     """Return the resolved path for one include target."""
-    if not path_text.endswith(_TOML_SUFFIX):
-        message = (
-            f"{config_path}: included path must end with {_TOML_SUFFIX}: {path_text}"
-        )
-        raise BumpPreflightError(message)
     candidate = Path(path_text)
+    # Cargo requires a real ``.toml`` extension, so a file literally named
+    # ``.toml`` (suffix ``.toml`` but no stem) is rejected: ``Path.suffix``
+    # alone would accept it, so the stem must be non-empty too.
+    if candidate.suffix != _TOML_SUFFIX or not candidate.stem:
+        message = f"{config_path}: included path must name a .toml file: {path_text}"
+        raise BumpPreflightError(message)
     if not candidate.is_absolute():
         # Cargo resolves an include path against the file that includes it.
         candidate = config_path.parent / candidate

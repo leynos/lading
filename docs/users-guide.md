@@ -876,7 +876,7 @@ path resolves against the shell's current directory.
 `cargo metadata` and `cargo update` read Cargo configuration from the workspace
 root and its ancestors, the `$CARGO_HOME` directory, and every file those files
 pull in through `include`. Any of those files can replace a registry under
-`[source]` or install a `credential-process`, both of which run a command as
+`[source]` or install a `credential-provider`, both of which run a command as
 the invoking user. A planted `.cargo/config.toml` in an untrusted checkout
 would therefore execute commands during a release. Write-target confinement
 does not cover this, because the execution happens inside Cargo, not in a path

@@ -146,7 +146,7 @@ def test_an_include_cycle_is_reported(tmp_path: Path) -> None:
     [
         pytest.param(
             'include = ["redirect.conf"]\n',
-            "must end with .toml",
+            "must name a .toml file",
             id="non-toml-path",
         ),
         pytest.param(
@@ -283,9 +283,22 @@ def test_a_non_regular_include_is_rejected_without_opening_it(
 
 
 def _approved_trust(root: Path) -> CargoTrustSnapshot:
-    """Return a trust snapshot approving the workspace Cargo configuration."""
+    """Return a trust snapshot approving the workspace Cargo configuration.
+
+    The trust decision probes every real ancestor of ``root``; skip when the
+    host ancestry already carries Cargo configuration it does not control.
+
+    Returns
+    -------
+    CargoTrustSnapshot
+        The decision approving the workspace configuration.
+    """
     from lading.commands.bump_cargo_trust import establish_cargo_trust
 
+    for ancestor in root.parents:
+        cargo_dir = ancestor / ".cargo"
+        if (cargo_dir / "config").is_file() or (cargo_dir / "config.toml").is_file():
+            pytest.skip("host ancestry carries Cargo configuration")
     return establish_cargo_trust(
         root, {}, trust_workspace=True, system_probe=lambda _root: ()
     )
@@ -307,22 +320,22 @@ def test_require_no_override_accepts_a_trust_snapshot_without_an_override(
 def test_require_no_override_rejects_an_approved_config_override(
     tmp_path: Path,
 ) -> None:
-    """A resolver.lockfile-path in an approved source is rejected under trust."""
+    """A resolver.lockfile-path in an approved included file is rejected."""
     from lading.commands.bump_lockfile_config import require_no_lockfile_override
 
     root = tmp_path.resolve()
     write_workspace(root)
-    config = _write_redirect(_write_config(root, 'include = ["redirect.toml"]\n'))
-    (root / ".cargo" / "redirect.toml").write_text(
-        f"[resolver]\nlockfile-path = {_LOCKFILE_PATH}\n", encoding="utf-8"
-    )
+    # The workspace config includes a sibling that sets the override, so the
+    # approved source carrying the override is the included file.
+    _write_config(root, 'include = ["redirect.toml"]\n')
+    redirect = _write_redirect(root / ".cargo" / "redirect.toml")
     trust = _approved_trust(root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
         require_no_lockfile_override({}, root, trust)
 
-    assert str(config) in str(excinfo.value), (
-        "the approved file carrying the override must be named"
+    assert str(redirect) in str(excinfo.value), (
+        "the approved included file carrying the override must be named"
     )
 
 
@@ -353,11 +366,17 @@ def test_approved_lockfile_override_reads_the_last_declaration(tmp_path: Path) -
     (root / ".cargo" / "first.toml").write_text(
         '[resolver]\nlockfile-path = "/earlier/Cargo.lock"\n', encoding="utf-8"
     )
+    # The including file declares its own override, which ranks above the
+    # include, so a first-wins implementation would return the earlier value.
+    (root / ".cargo" / "config.toml").write_text(
+        'include = ["first.toml"]\n\n[resolver]\nlockfile-path = "/later/Cargo.lock"\n',
+        encoding="utf-8",
+    )
     trust = _approved_trust(root)
 
     found = approved_lockfile_override(trust)
 
     assert found is not None, "an approved override must be found"
-    assert found[1] == "/earlier/Cargo.lock", (
-        "the approved source's declared override must be returned"
+    assert found[1] == "/later/Cargo.lock", (
+        "the last declared override must win over the included file"
     )

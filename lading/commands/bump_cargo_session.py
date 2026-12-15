@@ -3,7 +3,7 @@
 A bump runs ``cargo metadata`` and ``cargo update``. Both inherit whatever
 ``CARGO_HOME``, wrapper variables, and registry tokens the operator's shell
 exports, so an ambient setting can redirect Cargo's cache, install a
-``credential-process``, or point a source at an attacker's registry. This
+``credential-provider``, or point a source at an attacker's registry. This
 module owns a single replacement environment for the whole run: a private
 ``CARGO_HOME`` outside the checkout, a private temporary directory, a ``PATH``
 filtered of checkout entries, and none of the inherited Cargo, Rust wrapper,
