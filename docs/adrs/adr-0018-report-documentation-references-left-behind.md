@@ -147,8 +147,10 @@ checked 2 file(s); lockfile regeneration skipped because no manifest changed.
 
 The lockfile clause distinguishes `skipped because no manifest changed` from
 `disabled` and from a run that reported destinations. The documentation clause
-is omitted when the pass selected no file, so a workspace without configured
-documentation keeps its established sentence.
+is omitted only when `documentation_checked is None`, which marks a caller that
+never ran the pass. A pass that ran and selected no file reports
+`Documentation pass checked 0 file(s);` and the lockfile clause, so a workspace
+whose globs match nothing still discloses that the pass ran.
 
 The advisory adds no configuration key, command-line flag, dependency, or
 persisted state. It cannot fail: text is arbitrary UTF-8 and versions are

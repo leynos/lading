@@ -492,7 +492,8 @@ the summary when a terminal merges both streams.
 `--diff` requires `--dry-run`. A live run rejects the flag with
 `--diff requires --dry-run` and modifies no files.
 
-When no fence needed rewriting, the diff section says what the pass checked:
+When neither a TOML fence nor a configured Cargo command needed rewriting, the
+diff section says what the pass checked:
 
 ```console
 Documentation diff:
@@ -524,11 +525,11 @@ before the bump, without the target. The report matches it as a whole token, so
 prefix is accepted. A token that is part of a longer word or tag is not
 matched, so a URL ending in `crate-v1.0.0` is left out unless the matched token
 stands alone. Each line is reported once per version it names. Line numbers
-describe the documentation pass's own proposal — the text `--diff` shows, which
-in a dry run is prospective. A later stage that replaces the same file, such as
-a transposed crate README, can shift those lines or remove the text they
-pointed at, so the advisory always describes the documentation pass's proposal
-rather than the file's final contents.
+describe the documentation pass's own proposal. A later stage that replaces the
+same file, such as a transposed crate README, can shift those lines or remove
+the text they pointed at, and the `--diff` output then shows the final planned
+text instead. The advisory therefore always describes the documentation pass's
+proposal rather than the file's final contents.
 
 To acknowledge a reference the release should not change, put
 `<!-- lading: no-bump -->` on the line itself. A marker that stands alone on

@@ -787,7 +787,7 @@ class BumpChanges:
     lockfiles: cabc.Sequence[Path] = ()
     transposed_readmes: cabc.Sequence[Path] = ()
     document_previews: cabc.Sequence[DocumentationPreview] = ()
-    documentation_checked: int = 0
+    documentation_checked: int | None = None
     remaining_references: cabc.Sequence[RemainingReference] = ()
     lockfile_stage: LockfileStage = LockfileStage.DISABLED
 
