@@ -246,35 +246,31 @@ Declined with reason:
 
 ## Delivery ledger
 
-- PR 459, base `a2f5b6b6` on `main`, ready, mergeable, `mergeStateStatus`
-  CLEAN.
-- Remote head `abee3bc0`: the marker-free empty commit that ran CI for the
-  ledger checkpoint `9fe3d91a`, whose own push carried `[skip ci]`. All
-  applicable hosted checks pass on it: `lint-test`, `build-dist`, CodeScene
-  Code Health Review (6 gates, no advisory), Gecko.
-- CodeRabbit's formal reviews cover heads up to `afbd51bf`. The pinned review of
-  `abee3bc0` was running when this entry was written, after the queued
-  `@coderabbitai resume` (`comenq` id `cb2f25c1`) posted at
-  issuecomment-7743496977.
-- Review threads: 23 total, 0 open. Every round's findings carry a disposition
-  below, and every reply that asked for confirmation was answered.
-- Merge gate: `lint-test` is the only required status check on `main`; there is
-  no required-review rule. Only CodeRabbit's CHANGES_REQUESTED, from an older
-  head, keeps the PR from an equilibrium merge.
-- Two commits are held locally and deliberately unpushed, to batch with the next
-  push rather than start two more CI and review cycles:
-  - `7f3cb29f` names `CargoBindings` in the developers'-guide module map.
-  - `cf88facf` splits the include grammar into
-    `bump_cargo_config_includes`, bringing `bump_cargo_config_sources` back
-    under the 400-line limit after this round's `Returns` addition took it to
-    404. Gates re-run for it locally: `ruff` clean, `make typecheck`,
-    `make lint`, `make check-fmt`, `make markdownlint`, and the affected unit
-    suites; the full suite was running.
-- The full local suite is otherwise green except one environmental artefact: a
-  run that finished at 15:57 reported 19 failures in
-  `tests/bdd/steps/test_common_steps.py` with `Shim template not found`, from a
-  `.venv` rebuilt underneath it by an overlapping run; the same file passes
-  90/90 in isolation.
+- PR 459, base `a2f5b6b6` on `main`, ready, mergeable.
+- Remote head `dc51bc43`. Hosted checks, all passing: `lint-test`,
+  `build-dist`, CodeScene Code Health Review (6 gates, no advisory), Gecko
+  Security Review.
+- Local gates on `dc51bc43`: `make check-fmt`, `make lint`, `make typecheck`,
+  `make markdownlint`, `make nixie`, and the full suite (3464 passed, 31
+  skipped, 0 failed).
+- Review threads: 24 total, 0 open. Every round's findings carry a disposition
+  below.
+- CodeRabbit reviewed `c42df466` with CHANGES_REQUESTED; after the
+  `@coderabbitai approve` request at issuecomment-7744673060 it approved
+  `dc51bc43` at 18:00:39.
+- Merged as squash `95cdf1c0` at 18:01:06, titled
+  "bump: confine the Cargo configuration a release may load (#438) (#459)".
+  Post-merge on `main`: `lint-test`, `build-dist`, `coverage-upload`, the `CI`
+  workflow and the `Coverage (main)` workflow all pass. The `Dependabot` job
+  for the same SHA fails with `dependency_file_not_resolvable` for
+  `cmd-mox==0.2.0`, a release that does not exist; `cmd-mox` is pinned to a Git
+  revision and neither that pin nor `uv.lock` changed in this work, so the
+  failure is a pre-existing dependency-update problem.
+- History worth keeping: the five e2e failures seen at 15:57 and the five at
+  17:0x were a `.venv` rebuilt underneath a running suite by an overlapping run
+  (`Shim template not found`, and one assertion that then saw a traceback
+  instead of a diagnostic); every affected test passes in isolation, and the
+  clean run above had 0 failures.
 
 ## Review round 10 (review of `abee3bc0`)
 
