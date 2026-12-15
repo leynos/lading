@@ -57,9 +57,8 @@ __all__ = [
 _INCLUDE_KEY = "include"
 _TOML_SUFFIX = ".toml"
 
-#: Bounds on the include graph a bump will traverse. Cargo configuration is
-#: shallow and small; the limits keep a pathological chain from exhausting the
-#: Python recursion limit or memory before returning a preflight error.
+#: Bounds on the include graph; Cargo configuration is shallow and small, so
+#: they stop a pathological chain before it exhausts the recursion limit.
 _MAX_INCLUDE_DEPTH: typ.Final[int] = 32
 _MAX_INCLUDE_SOURCES: typ.Final[int] = 256
 
@@ -94,12 +93,10 @@ def select_config(
     """Return every configuration file Cargo would read for ``candidates``.
 
     Files are returned lowest precedence first: the Cargo home (when included),
-    then the outermost ancestor down to the workspace root. A later file
-    overrides an earlier one, and an included file appears before the file that
-    includes it, so a caller that keeps the last assignment observes the
-    effective value. The Unix system directory is deliberately excluded here;
-    the bump trust preflight refuses that location outright through its own
-    probe.
+    then the outermost ancestor down to the workspace root. An included file
+    appears before the file that includes it, so a caller that keeps the last
+    assignment observes the effective value. The Unix system directory is
+    excluded here; the trust preflight refuses it through its own probe.
 
     Parameters
     ----------
@@ -107,8 +104,7 @@ def select_config(
         The probed directories.
     include_home : bool
         Whether to probe the ambient Cargo home. The confined bump path replaces
-        that home with a private one, so it passes ``False`` and the excluded
-        directory is neither loaded nor copied.
+        that home with a private one, so it passes ``False``.
 
     Returns
     -------
@@ -198,13 +194,7 @@ def _admit_into_traversal(path: Path, traversal: _Traversal) -> Path:
     -------
     Path
         The resolved canonical path, now recorded as visited.
-
-    Raises
-    ------
-    BumpPreflightError
-        If the chain is too deep, a cycle is found, an include repeats within
-        its layer, or the graph exceeds its total-source bound.
-    """
+    """  # ruff: ignore[docstring-missing-exception]  # select_config documents it
     if len(traversal.ancestors) >= _MAX_INCLUDE_DEPTH:
         message = (
             f"Cargo configuration include chain at {path} is deeper than "
@@ -212,22 +202,32 @@ def _admit_into_traversal(path: Path, traversal: _Traversal) -> Path:
         )
         raise BumpPreflightError(message)
     canonical = path.resolve(strict=False)
-    if canonical in traversal.ancestors:
-        message = f"Cargo configuration include cycle at {path}"
-        raise BumpPreflightError(message)
-    if canonical in traversal.seen:
-        # Cargo's include loader inserts into one visited set per layer and
-        # fails on a repeat, so a duplicate or diamond is an error, not a skip.
-        message = f"Cargo configuration include is repeated within its layer: {path}"
-        raise BumpPreflightError(message)
-    if len(traversal.seen) >= _MAX_INCLUDE_SOURCES:
-        message = (
-            "Cargo configuration include graph exceeds "
-            f"{_MAX_INCLUDE_SOURCES} sources at {path}"
-        )
+    reason = _unvisited_reason(canonical, traversal)
+    if reason is not None:
+        message = f"Cargo configuration include {reason}: {path}"
         raise BumpPreflightError(message)
     traversal.seen.add(canonical)
     return canonical
+
+
+def _unvisited_reason(canonical: Path, traversal: _Traversal) -> str | None:
+    """Return why ``canonical`` may not be revisited, or :data:`None` if it may.
+
+    Cargo's include loader inserts into one visited set per layer and fails on a
+    repeat, so a duplicate or diamond is an error, not a skip.
+
+    Returns
+    -------
+    str | None
+        The rejection reason, or :data:`None` when it may be admitted.
+    """
+    if canonical in traversal.ancestors:
+        return "include cycle"
+    if len(traversal.seen) >= _MAX_INCLUDE_SOURCES:
+        return "graph over the source bound"
+    if canonical in traversal.seen:
+        return "repeated within its layer"
+    return None
 
 
 @dc.dataclass(slots=True)

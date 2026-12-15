@@ -140,12 +140,25 @@ def require_fresh_trust(
         If a new system configuration appears, the selected chain differs from
         the recorded one, an approved file changed or vanished, or an absent
         optional include became active.
-    """
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
     probe = system_probe if system_probe is not None else snapshot.system_probe
     refuse_system_config(probe_system_config if probe is None else probe)
     if snapshot.candidates is not None:
         _require_unchanged_chain(snapshot, snapshot.candidates)
-    for option in snapshot.absent_optionals:
+    _require_absent_optionals_still_absent(snapshot.absent_optionals)
+
+
+def _require_absent_optionals_still_absent(
+    absent_optionals: cabc.Sequence[Path],
+) -> None:
+    """Raise if a recorded absent optional include has since appeared.
+
+    Raises
+    ------
+    BumpPreflightError
+        If any recorded absent optional include now exists.
+    """
+    for option in absent_optionals:
         if option.exists():
             message = _drift_message(
                 f"an optional Cargo configuration include {option} appeared "
@@ -201,14 +214,24 @@ def _require_unchanged_chain(
         whose bytes changed. A file that became unreadable or unparsable is also
         reported with the lockfile repair step, because the refusal can arrive
         after manifests were already rewritten.
-    """
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
     fresh = _reselect(candidates)
     recorded = {(source.role, source.path): source for source in snapshot.sources}
     for source in fresh.sources:
         _require_matching_source(source, recorded)
+    _require_none_removed(snapshot, fresh)
+
+
+def _require_none_removed(snapshot: CargoTrustSnapshot, fresh: SelectedConfig) -> None:
+    """Raise if a recorded configuration file is no longer selected.
+
+    Raises
+    ------
+    BumpPreflightError
+        If a recorded source's resolved path is absent from the fresh selection.
+    """
     fresh_resolved = {source.path.resolve() for source in fresh.sources}
-    recorded_resolved = {source.path.resolve() for source in snapshot.sources}
-    removed = recorded_resolved - fresh_resolved
+    removed = {s.path.resolve() for s in snapshot.sources} - fresh_resolved
     if removed:
         missing = min(removed)
         message = _drift_message(
