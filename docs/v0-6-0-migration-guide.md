@@ -91,8 +91,18 @@ exist only in the ambient cache. The private `CARGO_HOME` never reads that
 cache, so provide the dependencies in the checkout where Cargo can find them:
 vendor them with `cargo vendor` and commit both the vendored directory and the
 `.cargo/config.toml` `[source]` replacement that points at it, then pass
-`--trust-workspace-cargo-config`. An authenticated registry with a reachable
-network needs only its reviewed `credential-provider` configuration.
+`--trust-workspace-cargo-config`.
+
+A private registry needs the same care with credentials. The bump strips every
+`CARGO_`-prefixed variable, including `CARGO_REGISTRY_TOKEN`, and its private
+`CARGO_HOME` holds no `credentials.toml`, so Cargo's built-in `cargo:token`
+provider finds nothing to read. A reviewed `credential-provider` in the
+workspace configuration must therefore obtain its credential from a source the
+confined environment still has: a command it runs, a file it reads from a path
+the configuration names, or an allowed proxy or TLS setting. A provider that
+reads the ambient Cargo home or an inherited `CARGO_` token variable will not
+work, whatever the consent flag says; use the separate-refresh route for such a
+registry.
 
 The boundary is a Cargo-configuration policy, not an OS sandbox: approved
 settings may themselves run programs, a trusted installed toolchain is assumed,
@@ -108,8 +118,9 @@ read is not rolled back.
 - [ ] Remove any `/etc/cargo/config.toml`; moving the checkout does not avoid
       a system file on the same host.
 - [ ] If the workspace relied on an ambient registry or cache, supply the
-      dependencies (vendored, with their `[source]` config) and the reviewed
-      source settings, or refresh the lockfile separately.
+      dependencies (vendored, with their `[source]` config) and a credential
+      provider the confined environment can satisfy, or refresh the lockfile
+      separately.
 
 ## Symptoms and remedies
 
