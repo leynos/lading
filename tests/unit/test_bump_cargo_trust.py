@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands import bump_cargo_trust
+from lading.commands import bump_cargo_freshness
+from lading.commands.bump_cargo_config_overlap import reject_config_write_overlap
 from lading.commands.bump_cargo_config_sources import source_paths
 from lading.commands.bump_cargo_trust import (
     CargoTrustSnapshot,
     establish_cargo_trust,
-    reject_config_write_overlap,
     require_fresh_trust,
 )
 from lading.utils.confinement import BumpPreflightError
@@ -105,6 +105,24 @@ def test_an_ancestor_config_is_refused_even_with_consent(tmp_path: Path) -> None
     )
 
 
+def test_an_ancestor_config_resolving_into_the_workspace_is_still_refused(
+    tmp_path: Path,
+) -> None:
+    """An ancestor source is refused by provenance, whatever it resolves to."""
+    root = _root(tmp_path)
+    # The ancestor .cargo directory is a symlink into the workspace, so the
+    # ancestor file's resolved path is inside the workspace; provenance must
+    # still refuse it because workspace consent covers only the root layer.
+    inside = _write(root / "planted.toml")
+    (tmp_path / ".cargo").symlink_to(inside.parent, target_is_directory=True)
+    (tmp_path / ".cargo" / "config.toml").write_text(
+        "[alias]\nx = 1\n", encoding="utf-8"
+    )
+
+    with pytest.raises(BumpPreflightError):
+        _trust(root, consent=True)
+
+
 def test_an_include_escaping_the_workspace_is_refused(tmp_path: Path) -> None:
     """An include that leaves the workspace is refused."""
     root = _root(tmp_path)
@@ -191,8 +209,41 @@ def test_fresh_trust_detects_a_newly_active_optional_include(
     with pytest.raises(BumpPreflightError) as excinfo:
         require_fresh_trust(snapshot, system_probe=_no_system)
 
-    assert "appeared during the bump" in str(excinfo.value), (
+    assert "became active during the bump" in str(excinfo.value), (
         "a newly active optional include must be reported"
+    )
+
+
+def test_fresh_trust_detects_a_newly_created_workspace_config(
+    tmp_path: Path,
+) -> None:
+    """A configuration file created after a confined decision is caught."""
+    root = _root(tmp_path)
+    snapshot = _trust(root, consent=False)
+    _write(root / ".cargo" / "config.toml")
+
+    with pytest.raises(BumpPreflightError) as excinfo:
+        require_fresh_trust(snapshot, system_probe=_no_system)
+
+    assert "became active during the bump" in str(excinfo.value), (
+        "a newly created configuration file must be reported"
+    )
+    assert "cargo update --workspace --manifest-path" in str(excinfo.value), (
+        "the drift refusal must name the lockfile repair step"
+    )
+
+
+def test_fresh_trust_detects_a_new_ancestor_config(tmp_path: Path) -> None:
+    """An ancestor configuration created after the decision is caught."""
+    root = _root(tmp_path)
+    snapshot = _trust(root, consent=True)
+    _write(tmp_path / ".cargo" / "config.toml")
+
+    with pytest.raises(BumpPreflightError) as excinfo:
+        require_fresh_trust(snapshot, system_probe=_no_system)
+
+    assert "became active during the bump" in str(excinfo.value), (
+        "a new ancestor configuration must be reported"
     )
 
 
@@ -250,7 +301,7 @@ def test_the_system_probe_reports_real_files(tmp_path: Path) -> None:
     system_root = tmp_path / "etc"
     _write(system_root / "cargo" / "config")
 
-    found = bump_cargo_trust._probe_system_config(system_root)
+    found = bump_cargo_freshness.probe_system_config(system_root)
 
     assert found == (system_root / "cargo" / "config",), (
         "the legacy system config is reported"
@@ -259,6 +310,6 @@ def test_the_system_probe_reports_real_files(tmp_path: Path) -> None:
 
 def test_the_system_probe_is_empty_without_files(tmp_path: Path) -> None:
     """An empty system directory contributes nothing."""
-    assert not bump_cargo_trust._probe_system_config(tmp_path / "etc"), (
+    assert not bump_cargo_freshness.probe_system_config(tmp_path / "etc"), (
         "a missing system directory is clear"
     )

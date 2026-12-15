@@ -8,28 +8,102 @@ plan does not name.
 
 The file selection and include traversal live in
 :mod:`lading.commands.bump_cargo_config_sources`, shared with the bump trust
-preflight. This module only adds the ``resolver.lockfile-path`` value check on
-top, and keeps the standalone adapter's behaviour of inspecting the ambient
-Cargo home as well as the workspace chain.
+preflight. This module adds the ``resolver.lockfile-path`` value checks and the
+override rejection that planning calls, keeping every override concern together
+and the standalone adapter's behaviour of inspecting the ambient Cargo home as
+well as the workspace chain.
 """
 
 import collections.abc as cabc
+import os
 import typing as typ
 from pathlib import Path
 
 from lading.commands.bump_cargo_config_sources import (
+    ConfigSource,
     cargo_config_candidates,
     load_config,
     select_config,
 )
+from lading.utils.confinement import BumpPreflightError
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from lading.commands.bump_cargo_trust import CargoTrustSnapshot
 
-__all__ = ["approved_lockfile_override", "configured_lockfile_override"]
+__all__ = [
+    "approved_lockfile_override",
+    "configured_lockfile_override",
+    "reject_lockfile_override",
+    "require_no_lockfile_override",
+]
 
 _LOCKFILE_PATH_KEY = "lockfile-path"
 _RESOLVER_TABLE = "resolver"
+_LOCKFILE_OVERRIDE_ENV_VAR = "CARGO_RESOLVER_LOCKFILE_PATH"
+
+
+def reject_lockfile_override(
+    environ: cabc.Mapping[str, str],
+    workspace_root: Path,
+) -> None:
+    """Reject a Cargo lockfile-path override before planning.
+
+    Parameters
+    ----------
+    environ : cabc.Mapping[str, str]
+        Environment to inspect.
+    workspace_root : Path
+        Canonical workspace root, used to locate layered configuration files.
+
+    Raises
+    ------
+    BumpPreflightError
+        If the environment variable or a configuration file sets a non-empty
+        lockfile path.
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the helper
+    require_no_lockfile_override(environ, workspace_root, None)
+
+
+def require_no_lockfile_override(
+    environ: cabc.Mapping[str, str],
+    workspace_root: Path,
+    trust: CargoTrustSnapshot | None,
+) -> None:
+    """Reject a lockfile-path override from the environment or configuration.
+
+    The variable is read from the given mapping; a standalone caller that omits
+    it is honoured. Only a confined session (``trust`` set) strips the variable
+    from its child, so its ambient value is checked too and still refused. The
+    configuration check uses the approved sources under a trust decision.
+
+    Raises
+    ------
+    BumpPreflightError
+        If the environment variable or a configuration file sets a non-empty
+        lockfile path.
+    """
+    override = environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
+    if override is None and trust is not None:
+        # Only a confined session strips the variable from its child; recover
+        # the operator's ambient request so it is still refused.
+        override = os.environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
+    if override:
+        message = (
+            f"{_LOCKFILE_OVERRIDE_ENV_VAR} is set to {override!r}; unset it so "
+            "Cargo writes the lockfiles the bump plan validated"
+        )
+        raise BumpPreflightError(message)
+    if trust is None:
+        found = configured_lockfile_override(workspace_root, environ)
+    else:
+        found = approved_lockfile_override(trust)
+    if found is not None:
+        config_path, configured = found
+        message = (
+            f"{config_path} sets resolver.lockfile-path to {configured!r}; "
+            "remove it so Cargo writes the lockfiles the bump plan validated"
+        )
+        raise BumpPreflightError(message)
 
 
 def configured_lockfile_override(
@@ -61,17 +135,7 @@ def configured_lockfile_override(
         cargo_config_candidates(workspace_root, environ),
         include_home=True,
     )
-    setting: tuple[Path, str] | None = None
-    # The selection is ordered lowest precedence first and lists an included
-    # file before the file that includes it, so assigning as we walk leaves the
-    # effective value with the layer Cargo ranks highest.
-    for source in selection.sources:
-        declared = _declared_path(load_config(source.path))
-        if declared is not None:
-            setting = (source.path, declared)
-    if setting is None or not setting[1]:
-        return None
-    return setting
+    return _last_declared_override(selection.sources)
 
 
 def approved_lockfile_override(
@@ -100,10 +164,26 @@ def approved_lockfile_override(
     BumpPreflightError
         If an approved file cannot be read or parsed.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by load_config
+    return _last_declared_override(trust.sources)
+
+
+def _last_declared_override(
+    sources: cabc.Iterable[ConfigSource],
+) -> tuple[Path, str] | None:
+    """Return the effective non-empty override across ``sources``.
+
+    The sources are ordered lowest precedence first and list an included file
+    before the file that includes it, so keeping the last declaration observes
+    the layer Cargo ranks highest. An empty declaration clears an earlier value.
+
+    Returns
+    -------
+    tuple[Path, str] | None
+        The file that supplied the effective non-empty value and the value, or
+        ``None`` when no source sets one.
+    """
     setting: tuple[Path, str] | None = None
-    # ``trust.sources`` is ordered lowest precedence first, so the last
-    # assignment carries the effective value.
-    for source in trust.sources:
+    for source in sources:
         declared = _declared_path(load_config(source.path))
         if declared is not None:
             setting = (source.path, declared)

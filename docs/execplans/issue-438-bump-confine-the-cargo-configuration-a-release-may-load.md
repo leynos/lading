@@ -2,10 +2,9 @@
 
 Status: IN PROGRESS
 
-Issue: <https://github.com/leynos/lading/issues/438>
+Issue: confine the Cargo configuration a release may load.[^issue]
 
-Lody session:
-<https://lody.ai/leynos/sessions/f3256980-0d43-4040-b66a-8e85045de319>
+Lody session: the working session for this plan.[^lody]
 
 ## Purpose
 
@@ -122,6 +121,52 @@ The full repository gates: `make check-fmt`, `make lint`, `make typecheck`,
 - [x] EP-M5 evidence and documentation: unit and real-Cargo integration tests,
   the users' guide, the design note, and ADR-019.
 
+## Review round 1 (CodeRabbit `--agent`)
+
+Findings to action, grouped. All are now addressed:
+
+- New modules: `bump_cargo_config_probe` (probing + single-read parse/digest),
+  `bump_cargo_freshness` (rechecks + system probe), `bump_cargo_config_overlap`
+  (write-plan overlap), `bump_cargo_wiring` (session binding). Every module is
+  now under 400 lines.
+
+- File-size limits (400 lines): split `bump_cargo_config_sources` (546) into a
+  probing module and an include-grammar/traversal module, and move
+  `reject_config_write_overlap` out of `bump_cargo_trust` (411) to the
+  write-plan boundary.
+- Correctness:
+  - Refuse an `ancestor`-role source by provenance, not only by resolved path.
+  - `require_fresh_trust` must re-scan the selected chain so a new configuration
+    file created after the decision is caught, not only changed recorded files.
+  - Parse and hash each source from the same bytes so the include graph and the
+    digest describe one observation.
+  - A changed approved-file destination must raise `BumpPreflightError`, not
+    `KeyError`.
+  - `_session_repository`/`_base_runner` must rebind only the exact
+    `CargoLockfileRepository`, preserving caller subclasses.
+  - A same-version retry after a freshness refusal must not report success with
+    a
+    stale lockfile: name the repair step in the freshness error.
+  - `config_file` must stop after the first selected regular candidate, so a
+    `config.toml` directory beside a valid legacy `config` is not rejected.
+  - Reject a repeated include (diamond or duplicate) within one configuration
+    layer, matching Cargo.
+  - Select an external temporary parent for the session before allocating, so a
+    checkout-local `TMPDIR` does not just fail.
+- Doc/style: second-person in the users' guide; footnotes for ADR/ExecPlan
+  references; document the ancestor-configuration recovery path.
+- Tests: compare file bytes in the refusal test; keep the shared stdout
+  assertion for the bump dispatch case.
+
+Unverified findings:
+
+- Whether metadata and update can observe different Cargo homes — refuted by
+  inspection (both go through the session runner, which passes one environment)
+  and covered by `test_metadata_and_update_observe_the_same_cargo_home`.
+- Standalone planning ambient-override fallback — tightened so a standalone
+  caller that supplies its own mapping without the variable is honoured, and
+  only a confined session (`trust` set) also reads the ambient value.
+
 ## Lessons
 
 - `tempfile.TemporaryDirectory` cleanup lists through an `os.scandir` file
@@ -135,3 +180,6 @@ The full repository gates: `make check-fmt`, `make lint`, `make typecheck`,
 - The Cargo home ranks *lowest* in Cargo's merge order, not highest. The source
   selection walks from the Cargo home through the ancestors to the workspace
   root, so a caller that keeps the last assignment observes the effective value.
+
+[^issue]: <https://github.com/leynos/lading/issues/438>
+[^lody]: <https://lody.ai/leynos/sessions/f3256980-0d43-4040-b66a-8e85045de319>

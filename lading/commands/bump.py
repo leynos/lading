@@ -18,6 +18,7 @@ from lading import config as config_module
 from lading.commands import (
     bump_cargo_session,
     bump_cargo_trust,
+    bump_cargo_wiring,
     bump_diff,
     bump_lockfiles,
     bump_manifests,
@@ -37,7 +38,6 @@ from lading.workspace.graph_paths import graph_relative_manifest
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from lading.commands.bump_manifests import _BumpContext
     from lading.config import LadingConfig
-    from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceGraph
 
 LOGGER = logging.getLogger(__name__)
@@ -173,7 +173,7 @@ def _run_initialised(
         trust_workspace=options.trust_workspace_cargo_config,
     )
     with bump_cargo_session.open_session(
-        root_path, trust, base_runner=_base_runner(options)
+        root_path, trust, base_runner=bump_cargo_wiring.base_runner(options)
     ) as session:
         context = _initialize_bump_context(
             root_path, options, session=session, trust=trust
@@ -259,7 +259,9 @@ def _initialize_bump_context(
         rebuild_lockfiles=rebuild_lockfiles,
         configuration=configuration,
         workspace=workspace,
-        lockfile_repository=_session_repository(resolved_options, session, trust),
+        lockfile_repository=bump_cargo_wiring.session_repository(
+            resolved_options, session, trust
+        ),
         dependency_sections=resolved_options.dependency_sections,
         include_workspace_sections=resolved_options.include_workspace_sections,
         trust_workspace_cargo_config=resolved_options.trust_workspace_cargo_config,
@@ -277,55 +279,6 @@ def _initialize_bump_context(
         excluded=excluded,
         updated_crate_names=updated_crate_names,
         trust=trust,
-    )
-
-
-def _base_runner(options: BumpOptions) -> CommandRunner | None:
-    """Return the caller's selected runner for the Cargo session to wrap.
-
-    The CLI threads its selected runner through the built-in Cargo lockfile
-    adapter rather than a raw runner field on :class:`BumpOptions`, so a
-    programmatic caller that supplies a non-Cargo repository keeps the default
-    subprocess adapter. ``None`` selects that default.
-
-    Returns
-    -------
-    CommandRunner | None
-        The runner to wrap, or ``None`` for the production adapter.
-    """
-    configured = options.lockfile_repository
-    if isinstance(configured, bump_lockfiles.CargoLockfileRepository):
-        return configured.runner
-    return None
-
-
-def _session_repository(
-    options: BumpOptions,
-    session: bump_cargo_session.CargoSession | None,
-    trust: bump_cargo_trust.CargoTrustSnapshot | None,
-) -> bump_lockfiles.LockfileRepository | None:
-    """Return the repository bound to ``session`` for lockfile work.
-
-    A caller-supplied repository is trusted programmatic code and is returned
-    unchanged. The built-in adapter, and the ``None`` default, are rebound so
-    that planning and regeneration observe the same confined environment and
-    the approved configuration rather than rediscovering ambient files. With
-    no session, the configured repository (or ``None``) is returned unchanged.
-
-    Returns
-    -------
-    bump_lockfiles.LockfileRepository | None
-        The session-bound repository, the caller's repository, or ``None``.
-    """
-    configured = options.lockfile_repository
-    if configured is not None and not isinstance(
-        configured, bump_lockfiles.CargoLockfileRepository
-    ):
-        return configured
-    if session is None:
-        return configured
-    return bump_lockfiles.CargoLockfileRepository(
-        runner=session.runner, trust=trust, environ=session.environ
     )
 
 

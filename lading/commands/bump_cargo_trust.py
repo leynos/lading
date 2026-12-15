@@ -6,13 +6,13 @@ replace a registry or install a ``credential-process``, so the bump command
 treats them as untrusted code until the caller opts in.
 
 This module makes the trust decision explicit and auditable. Without consent the
-run refuses any selected file outside the workspace root, and refuses a
-workspace-root configuration too. With consent only the canonical workspace
-root's own ``.cargo`` configuration and its validated in-workspace includes are
-approved; ancestor, Cargo-home, and system files stay refused. The decision
-records a content digest for every approved file and every genuinely absent
-optional include, so the process can prove later that neither changed while a
-bump was running.
+run refuses any selected workspace-root configuration. With consent only the
+canonical workspace root's own ``.cargo`` configuration and its validated
+in-workspace includes are approved. Ancestor sources are refused by provenance,
+whatever they resolve to, and the ambient Cargo home and system directory are
+refused outright. The decision records the digest of the exact bytes each
+approved file was parsed from; the rechecks that keep it fresh live in
+:mod:`lading.commands.bump_cargo_freshness`.
 
 Examples
 --------
@@ -23,6 +23,7 @@ Examples
 ...     sources=(),
 ...     digests={},
 ...     absent_optionals=(),
+...     candidates=None,
 ... )
 >>> snapshot.consent
 False
@@ -30,38 +31,38 @@ False
 
 import collections.abc as cabc
 import dataclasses as dc
-import hashlib
 import logging
-import stat
 import typing as typ
 from pathlib import Path
 
-from lading.commands.bump_cargo_config_sources import (
+from lading.commands.bump_cargo_config_probe import (
+    CargoConfigCandidates,
     ConfigSource,
     cargo_config_candidates,
-    examine_or_none,
-    select_config,
+)
+from lading.commands.bump_cargo_config_sources import select_config
+from lading.commands.bump_cargo_freshness import (
+    SystemConfigProbe,
+    probe_system_config,
+    refuse_system_config,
+)
+from lading.commands.bump_cargo_freshness import (
+    require_fresh_trust as require_fresh_trust,
 )
 from lading.utils.confinement import BumpPreflightError, relative_to_root
-
-type SystemConfigProbe = cabc.Callable[[Path], tuple[Path, ...]]
-"""Return the configuration files a system directory contributes."""
 
 __all__ = [
     "CargoTrustSnapshot",
     "SystemConfigProbe",
     "establish_cargo_trust",
-    "reject_config_write_overlap",
     "require_fresh_trust",
 ]
 
 _LOGGER = logging.getLogger(__name__)
 
-#: Unix system directory Cargo may probe for configuration. The issue's
-#: reference nightly is a validation target rather than a runtime requirement,
-#: so the directory is treated as a conservative policy check: present means
-#: refuse, absent means there is nothing to load.
-_SYSTEM_CONFIG = Path("/etc")
+#: Roles an approved source may carry. ``ancestor`` and ``cargo-home`` are never
+#: approvable, so a review approves only the workspace root and its includes.
+_APPROVABLE_ROLES = frozenset({"workspace", "include"})
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -78,9 +79,13 @@ class CargoTrustSnapshot:
     sources : tuple[ConfigSource, ...]
         The approved configuration files, outermost layer first.
     digests : cabc.Mapping[Path, str]
-        Content digest for each approved file, keyed by canonical path.
+        Digest of the bytes each approved file was parsed from, keyed by the
+        file's canonical path.
     absent_optionals : tuple[Path, ...]
         Optional include targets that were genuinely absent at decision time.
+    candidates : CargoConfigCandidates | None
+        The probed locations, retained so a freshness check can recompute the
+        selected chain and catch a file that appeared after the decision.
     """
 
     workspace_root: Path
@@ -88,6 +93,7 @@ class CargoTrustSnapshot:
     sources: tuple[ConfigSource, ...]
     digests: cabc.Mapping[Path, str]
     absent_optionals: tuple[Path, ...]
+    candidates: CargoConfigCandidates | None = None
 
 
 def establish_cargo_trust(
@@ -122,12 +128,10 @@ def establish_cargo_trust(
     ------
     BumpPreflightError
         If a selected source is outside the approved boundary, a file cannot be
-        read, includes are malformed or cyclic, or the system location is
-        present and cannot be cleared.
+        read, includes are malformed, repeated, or cyclic, or the system
+        location is present and cannot be cleared.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
-    _refuse_system_config(
-        _probe_system_config if system_probe is None else system_probe
-    )
+    refuse_system_config(probe_system_config if system_probe is None else system_probe)
     candidates = cargo_config_candidates(workspace_root, environ)
     # The ambient Cargo home is excluded by replacement: the session runs the
     # child with a private home, so nothing under the operator's home is loaded
@@ -136,75 +140,16 @@ def establish_cargo_trust(
     approved = _approved_sources(
         workspace_root, selection.sources, trust_workspace=trust_workspace
     )
-    digests = {source.path.resolve(): _digest(source.path) for source in approved}
     snapshot = CargoTrustSnapshot(
         workspace_root=workspace_root,
         consent=trust_workspace,
         sources=approved,
-        digests=digests,
+        digests={source.path.resolve(): source.digest for source in approved},
         absent_optionals=selection.absent_optionals,
+        candidates=candidates,
     )
     _log_decision(snapshot)
     return snapshot
-
-
-def _refuse_system_config(system_probe: SystemConfigProbe) -> None:
-    """Refuse the run when the system directory contributes configuration.
-
-    Raises
-    ------
-    BumpPreflightError
-        If the system probe reports any file, or cannot rule the location out.
-    """
-    try:
-        found = system_probe(_SYSTEM_CONFIG)
-    except OSError as exc:
-        message = (
-            "cannot rule out a system Cargo configuration under "
-            f"{_SYSTEM_CONFIG / 'cargo'}: {exc}"
-        )
-        raise BumpPreflightError(message) from exc
-    if found:
-        message = (
-            f"system Cargo configuration is present and cannot be load-approved "
-            f"for a bump: {found[0]}. Remove it, or run the bump where no "
-            "system Cargo configuration exists."
-        )
-        raise BumpPreflightError(message)
-
-
-def _probe_system_config(system_root: Path) -> tuple[Path, ...]:
-    """Return the Cargo configuration files a system root contributes.
-
-    Parameters
-    ----------
-    system_root : Path
-        Root such as ``/etc`` under which Cargo would read ``cargo/config``.
-
-    Returns
-    -------
-    tuple[Path, ...]
-        Each regular ``cargo/config`` or ``cargo/config.toml`` present, in the
-        precedence Cargo applies. An empty tuple means the location is clear.
-
-    Raises
-    ------
-    BumpPreflightError
-        If a candidate exists but is not a regular file, so its contents cannot
-        be ruled out.
-    """
-    cargo_dir = system_root / "cargo"
-    found: list[Path] = []
-    for name in ("config", "config.toml"):
-        candidate = cargo_dir / name
-        status = examine_or_none(candidate, follow_links=False, subject="system config")
-        if status is None:
-            continue
-        if not stat.S_ISREG(status.st_mode):
-            message = f"system Cargo configuration is not a regular file: {candidate}"
-            raise BumpPreflightError(message)
-        found.append(candidate)
-    return tuple(found)
 
 
 def _approved_sources(
@@ -240,21 +185,45 @@ def _require_applicable(
 ) -> None:
     """Raise unless ``source`` is inside the approved boundary.
 
+    The check applies provenance first: an ``ancestor`` or ``cargo-home``
+    source is refused whatever path it resolves to, because workspace consent
+    covers only the workspace root's own layer and its includes. A ``workspace``
+    or ``include`` source must also resolve inside the workspace, and either
+    requires consent.
+
     Raises
     ------
     BumpPreflightError
-        If ``source`` is outside the workspace root, or it is a workspace file
-        and the caller has not consented.
-    """
+        If ``source`` is an ancestor or other non-approvable role, resolves
+        outside the workspace, or is the workspace layer or an include without
+        consent.
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    if source.role not in _APPROVABLE_ROLES:
+        _raise_role(workspace_root, source)
     if _within_workspace(workspace_root, source.path) is None:
         _raise_outside(workspace_root, source)
     if not trust_workspace:
-        message = (
-            f"bump refused the workspace Cargo configuration {source.path} "
-            f"({source.role}); review it and rerun with "
-            "--trust-workspace-cargo-config to load it."
-        )
-        raise BumpPreflightError(message)
+        _raise_withheld(source)
+
+
+def _raise_withheld(source: ConfigSource) -> typ.NoReturn:
+    """Raise the diagnostic for an approved-role source without consent.
+
+    Raises
+    ------
+    BumpPreflightError
+        Always. The message names the file and the consent flag.
+    """
+    origin = (
+        f"included by {source.included_from}"
+        if source.included_from is not None
+        else "the workspace"
+    )
+    message = (
+        f"bump refused the Cargo configuration {source.path} ({origin}); "
+        "review it and rerun with --trust-workspace-cargo-config to load it."
+    )
+    raise BumpPreflightError(message)
 
 
 def _within_workspace(workspace_root: Path, path: Path) -> Path | None:
@@ -267,6 +236,37 @@ def _within_workspace(workspace_root: Path, path: Path) -> Path | None:
         return None
 
 
+def _describe_origin(source: ConfigSource) -> str:
+    """Return how Cargo selected ``source`` for a diagnostic.
+
+    Returns
+    -------
+    str
+        ``included from <file>`` for an include, else ``selected as <role>
+        configuration``.
+    """
+    if source.included_from is not None:
+        return f"included from {source.included_from}"
+    return f"selected as {source.role} configuration"
+
+
+def _raise_role(workspace_root: Path, source: ConfigSource) -> typ.NoReturn:
+    """Raise the diagnostic for an ancestor or otherwise unapprovable source.
+
+    Raises
+    ------
+    BumpPreflightError
+        Always. The message names the file and its provenance.
+    """
+    origin = _describe_origin(source)
+    message = (
+        f"Cargo configuration {source.path} is {origin}, outside the only "
+        f"layer a bump may approve for {workspace_root}. Remove it, or run the "
+        "bump in a checkout whose ancestry carries no Cargo configuration."
+    )
+    raise BumpPreflightError(message)
+
+
 def _raise_outside(workspace_root: Path, source: ConfigSource) -> typ.NoReturn:
     """Raise the diagnostic for a configuration file outside the workspace.
 
@@ -275,11 +275,7 @@ def _raise_outside(workspace_root: Path, source: ConfigSource) -> typ.NoReturn:
     BumpPreflightError
         Always. The message names the file and where Cargo found it.
     """
-    origin = (
-        f"included from {source.included_from}"
-        if source.included_from is not None
-        else f"selected as {source.role} configuration"
-    )
+    origin = _describe_origin(source)
     message = (
         f"Cargo configuration {source.path} is outside the workspace root "
         f"{workspace_root} ({origin}); a bump will not load it. Remove it or "
@@ -287,110 +283,6 @@ def _raise_outside(workspace_root: Path, source: ConfigSource) -> typ.NoReturn:
         "Cargo configuration."
     )
     raise BumpPreflightError(message)
-
-
-def require_fresh_trust(
-    snapshot: CargoTrustSnapshot,
-    *,
-    system_probe: SystemConfigProbe = _probe_system_config,
-) -> None:
-    """Raise if the approved configuration changed since the decision.
-
-    The check re-probes the system location, re-reads every approved file, and
-    confirms each recorded absent optional include is still absent. It is
-    called before every Cargo spawn and before a commit, so a file that changed
-    on disk cannot reach Cargo unrecorded.
-
-    Parameters
-    ----------
-    snapshot : CargoTrustSnapshot
-        The decision recorded before the first Cargo launch.
-    system_probe : SystemConfigProbe
-        Callable returning the configuration files a system directory holds.
-
-    Raises
-    ------
-    BumpPreflightError
-        If a new system configuration appears, an approved file changed or
-        vanished, or an absent optional include became active.
-    """
-    _refuse_system_config(system_probe)
-    for source in snapshot.sources:
-        canonical = source.path.resolve()
-        if not source.path.is_file():
-            message = (
-                f"approved Cargo configuration {source.path} disappeared during "
-                "the bump; re-run the bump to rebuild the trust decision"
-            )
-            raise BumpPreflightError(message)
-        if _digest(source.path) != snapshot.digests[canonical]:
-            message = (
-                f"approved Cargo configuration {source.path} changed during the "
-                "bump; re-run the bump to rebuild the trust decision"
-            )
-            raise BumpPreflightError(message)
-    for option in snapshot.absent_optionals:
-        if option.exists():
-            message = (
-                f"an optional Cargo configuration include {option} appeared "
-                "during the bump; re-run the bump to rebuild the trust decision"
-            )
-            raise BumpPreflightError(message)
-
-
-def reject_config_write_overlap(
-    snapshot: CargoTrustSnapshot,
-    targets: cabc.Iterable[Path],
-) -> None:
-    """Refuse a write plan that would modify a configuration input.
-
-    A bump rewrites manifests and documentation, never Cargo configuration.
-    A planned target that lands on an approved file, or on a recorded absent
-    optional include, would change what Cargo loads, so the plan is rejected
-    before it is committed.
-
-    Parameters
-    ----------
-    snapshot : CargoTrustSnapshot
-        The trust decision in force for this run.
-    targets : cabc.Iterable[Path]
-        Every path the plan intends to write.
-
-    Raises
-    ------
-    BumpPreflightError
-        If a target is an approved file or a recorded absent optional include.
-    """
-    protected = {source.path.resolve() for source in snapshot.sources}
-    protected.update(option.resolve() for option in snapshot.absent_optionals)
-    for target in targets:
-        if target.resolve() in protected:
-            message = (
-                f"the bump write plan targets the Cargo configuration "
-                f"{target}, which the trust decision governs; refusing to "
-                "change configuration the run was approved to load"
-            )
-            raise BumpPreflightError(message)
-
-
-def _digest(path: Path) -> str:
-    """Return the SHA-256 digest of ``path``'s bytes.
-
-    Returns
-    -------
-    str
-        Lowercase hexadecimal digest.
-
-    Raises
-    ------
-    BumpPreflightError
-        If the file cannot be read.
-    """
-    try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as exc:
-        message = f"cannot read Cargo configuration {path}: {exc}"
-        raise BumpPreflightError(message) from exc
 
 
 def _log_decision(snapshot: CargoTrustSnapshot) -> None:

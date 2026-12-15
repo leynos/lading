@@ -45,7 +45,9 @@ class _RecordingRunner:
 
     def __init__(self) -> None:
         """Start with an empty journal."""
-        self.calls: list[tuple[tuple[str, ...], Path | None, object]] = []
+        self.calls: list[
+            tuple[tuple[str, ...], Path | None, cabc.Mapping[str, str] | None]
+        ] = []
 
     def __call__(
         self,
@@ -155,6 +157,45 @@ def test_the_session_runner_confines_cargo_only(tmp_path: Path) -> None:
     assert git_env is None, "a non-Cargo invocation keeps the caller's environment"
     assert cargo_env == environ, "a Cargo invocation gets the session environment"
     assert cargo_cwd == root, "Cargo runs from the canonical workspace root"
+
+
+def test_metadata_and_update_observe_the_same_cargo_home(tmp_path: Path) -> None:
+    """Discovery metadata and the update share one CARGO_HOME.
+
+    A caller supplies an ambient home that differs from any private one; both
+    Cargo subcommands must still receive the session's single home, so the plan
+    validated against metadata describes the update that runs later.
+    """
+    root = _root(tmp_path)
+    base = _RecordingRunner()
+
+    with open_session(
+        root,
+        _trust(root),
+        base_runner=base,
+        base={"PATH": "/usr/bin", "CARGO_HOME": str(tmp_path / "ambient-home")},
+    ) as s:
+        s.runner(("cargo", "metadata", "--format-version", "1", "--no-deps"))
+        s.runner(("cargo", "update", "--workspace", "--manifest-path", "Cargo.toml"))
+        private_home = s.environ["CARGO_HOME"]
+
+    metadata_env = base.calls[0][2]
+    update_env = base.calls[1][2]
+    assert metadata_env is not None, (
+        "the metadata invocation must carry the session environment"
+    )
+    assert update_env is not None, (
+        "the update invocation must carry the session environment"
+    )
+    assert metadata_env["CARGO_HOME"] == private_home, (
+        "metadata must use the session CARGO_HOME"
+    )
+    assert update_env["CARGO_HOME"] == private_home, (
+        "update must use the same session CARGO_HOME"
+    )
+    assert private_home != str(tmp_path / "ambient-home"), (
+        "the ambient home must be replaced, not inherited"
+    )
 
 
 def test_the_session_runner_rechecks_trust_before_cargo(tmp_path: Path) -> None:

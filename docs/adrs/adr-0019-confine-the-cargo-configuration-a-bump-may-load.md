@@ -103,7 +103,10 @@ injectable seam. `cli.bump` stops preloading the workspace so
 - A workspace that relies on ambient source replacement or an authenticated
   cache fails closed until it commits reviewed in-workspace settings and passes
   the flag, or runs `--no-rebuild-lockfiles` and refreshes the lockfile in a
-  trusted environment.
+  trusted environment. Neither option clears a refused *ancestor* source on its
+  own: if an ancestor directory holds a `.cargo/config.toml`, every mode
+  refuses until that source is removed or the bump runs from a checkout whose
+  ancestry carries no Cargo configuration.
 - The boundary is a Cargo-configuration policy, not an OS sandbox: approved
   settings may themselves run programs, a trusted installed toolchain is
   assumed, and a concurrent rewrite between the check and Cargo's read is not
@@ -113,9 +116,10 @@ injectable seam. `cli.bump` stops preloading the workspace so
 
 ## References
 
-- [Issue #438: confine the Cargo configuration a release may load][issue-438]
-- [ADR-012: confine every bump write target](adr-0012-confine-bump-write-targets.md)
-- [Cargo configuration reference][cargo-config]
+- Issue #438, confine the Cargo configuration a release may load.[^1]
+- ADR-012, confine every bump write target.[^2]
+- Cargo configuration reference.[^3]
 
-[issue-438]: https://github.com/leynos/lading/issues/438
-[cargo-config]: https://doc.rust-lang.org/cargo/reference/config.html
+[^1]: <https://github.com/leynos/lading/issues/438>
+[^2]: <adr-0012-confine-bump-write-targets.md>
+[^3]: <https://doc.rust-lang.org/cargo/reference/config.html>

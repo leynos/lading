@@ -11,7 +11,7 @@ import logging
 import typing as typ
 
 from lading.commands import bump_lockfiles, bump_prepare_manifest_rewrites
-from lading.commands.bump_cargo_trust import reject_config_write_overlap
+from lading.commands.bump_cargo_config_overlap import reject_config_write_overlap
 from lading.commands.bump_output import LockfileStage
 from lading.commands.bump_plan import (
     BumpPlan,

@@ -896,8 +896,8 @@ Before the first Cargo launch, and again before every Cargo invocation, the run
 validates Cargo's configuration sources. Without consent, any selected
 workspace-root configuration file refuses the run, and any ancestor,
 `$CARGO_HOME`, or system (`/etc/cargo/config.toml`) configuration is refused
-outright. To load a workspace `.cargo/config.toml` you have reviewed, and the
-files it includes inside the workspace, opt in:
+outright. To load a reviewed workspace `.cargo/config.toml`, and the files it
+includes inside the workspace, opt in:
 
 ```bash
 lading bump 1.2.3 --trust-workspace-cargo-config
@@ -915,12 +915,19 @@ create a recorded optional include that was absent at the start, is rejected.
 This is a Cargo configuration boundary, not an OS sandbox. Approved settings
 may themselves run programs, a trusted installed toolchain is assumed, and a
 concurrent process that rewrites a file between the check and Cargo's read is
-not rolled back. If your workspace relies on an ambient registry or an
+not rolled back. If the workspace relies on an ambient registry or an
 authenticated cache to resolve a lockfile, either commit the reviewed source
 settings under `.cargo` and run with the flag, or run with
 `--no-rebuild-lockfiles` and refresh the lockfile separately in a trusted
 environment. `--no-rebuild-lockfiles` skips lockfile-specific validation, but
 the workspace discovery it still performs goes through this same trust check.
+
+Neither option clears a refused source on its own. If an ancestor directory
+holds a `.cargo/config.toml` (for example `~/.cargo` above a project under the
+home directory), every mode refuses until that source is removed or the bump
+runs from a checkout whose ancestry carries no Cargo configuration;
+`--no-rebuild-lockfiles` still establishes trust before discovery, and copying
+the settings into the workspace leaves the ancestor file that refuses the run.
 
 ### 3. Publish in dry-run mode
 

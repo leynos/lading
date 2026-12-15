@@ -97,7 +97,14 @@ def test_default_refuses_a_workspace_config_before_cargo(tmp_path: Path) -> None
     root.mkdir()
     _write_root_workspace(root)
     _write_directory_source(root)
-    before = sorted(path.relative_to(root) for path in root.rglob("*"))
+    inventory = sorted(path.relative_to(root) for path in root.rglob("*"))
+    # Record file bytes too: an inventory alone would miss an in-place rewrite of
+    # an existing manifest before the refusal.
+    contents = {
+        path.relative_to(root): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
 
     with pytest.raises(BumpPreflightError) as excinfo:
         bump.run(root, "1.2.3")
@@ -108,8 +115,16 @@ def test_default_refuses_a_workspace_config_before_cargo(tmp_path: Path) -> None
     assert not (root / "Cargo.lock").exists(), (
         "the refused run must not let Cargo create a lockfile"
     )
-    after = sorted(path.relative_to(root) for path in root.rglob("*"))
-    assert after == before, "the refused run must leave the workspace unchanged"
+    after_inventory = sorted(path.relative_to(root) for path in root.rglob("*"))
+    assert after_inventory == inventory, "the refused run must not add or remove files"
+    after_contents = {
+        path.relative_to(root): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+    assert after_contents == contents, (
+        "the refused run must leave every file byte-for-byte unchanged"
+    )
 
 
 def test_trusted_release_resolves_through_approved_source_replacement(

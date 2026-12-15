@@ -60,6 +60,19 @@ def test_a_non_regular_config_is_rejected(tmp_path: Path) -> None:
     )
 
 
+def test_a_legacy_config_masks_a_config_toml_directory(tmp_path: Path) -> None:
+    """A valid legacy ``config`` is selected without examining ``config.toml``."""
+    directory = tmp_path / ".cargo"
+    legacy = _write(directory / "config", "[alias]\na = 1\n")
+    # Cargo ignores config.toml when the legacy file exists, so a directory at
+    # that spelling must not be examined or rejected.
+    (directory / "config.toml").mkdir()
+
+    assert config_file(directory) == legacy, (
+        "selection must stop at the first existing candidate"
+    )
+
+
 def test_ancestors_lay_below_the_workspace_and_home_lowest(tmp_path: Path) -> None:
     """The selection orders home, then ancestors, then the workspace file."""
     root = tmp_path / "outer" / "workspace"
@@ -178,6 +191,24 @@ def test_an_include_cycle_is_rejected(tmp_path: Path) -> None:
         select_config(_candidates(root, home), include_home=False)
 
     assert "include cycle" in str(excinfo.value), "the cycle must be reported"
+
+
+def test_a_repeated_include_within_a_layer_is_rejected(tmp_path: Path) -> None:
+    """A duplicate or diamond include is an error, matching Cargo."""
+    root = tmp_path / "workspace"
+    home = tmp_path / "home"
+    home.mkdir()
+    _write(root / ".cargo" / "config.toml", 'include = ["a.toml", "b.toml"]\n')
+    _write(root / ".cargo" / "a.toml", 'include = ["shared.toml"]\n')
+    _write(root / ".cargo" / "b.toml", 'include = ["shared.toml"]\n')
+    _write(root / ".cargo" / "shared.toml", "")
+
+    with pytest.raises(BumpPreflightError) as excinfo:
+        select_config(_candidates(root, home), include_home=False)
+
+    assert "repeated within its layer" in str(excinfo.value), (
+        "a diamond include must be reported"
+    )
 
 
 @pytest.mark.parametrize(

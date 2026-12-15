@@ -694,6 +694,9 @@ reason = "Two-line absence guards only: each helper returns early when the input
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/bump.py", "lading/commands/publish_result.py"]
 reason = "Type-checking import blocks only: each lists the context, configuration, workspace and runner types that module alone annotates with, in the conventional grouped order, followed by the module logger. The bump orchestration and the Cargo-result classifier share no behaviour; a shared typing module would couple bump to publish, the cross-layer coupling these blocks avoid."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump_cargo_trust.py::_raise_role", "lading/commands/bump_cargo_trust.py::_raise_outside"]
+reason = "Two sibling diagnostics in one module that differ only in their wording: one explains a source refused for its provenance (an ancestor or Cargo-home role), the other a source whose resolved path escapes the workspace. Both read the shared _describe_origin helper and raise BumpPreflightError; merging them behind a message-selecting flag would hide which invariant each protects and make the two refusal reasons harder to test independently."
 
 [tool.df12_skylos]
 roots = ["lading"]

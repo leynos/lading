@@ -67,39 +67,61 @@ def test_main_dispatches_command(
     captured_args = called["args"]
     captured_kwargs = called["kwargs"]
     if case.command_module is bump_command:
-        workspace_root_arg, version_arg = captured_args
-        assert workspace_root_arg == tmp_path.resolve(), (
-            "bump must receive the resolved workspace root"
-        )
-        assert version_arg == case.expected_version, (
-            "bump must receive the requested version"
-        )
-        options = captured_kwargs["options"]
-        assert isinstance(options, bump_command.BumpOptions), (
-            "the dispatched options must be BumpOptions"
-        )
-        assert isinstance(options.configuration, config_module.LadingConfig), (
-            "the bump configuration must be a LadingConfig"
-        )
-        assert options.workspace is None, (
-            "the CLI must not preload the bump workspace: bump.run discovers it "
-            "inside the Cargo trust decision"
-        )
-        assert options.dry_run is False, "a plain bump must not be a dry run"
-        return
+        _assert_bump_call(captured_args, captured_kwargs, tmp_path, case)
+    else:
+        _assert_publish_call(captured_args, workspace_graph, tmp_path)
+    captured = capsys.readouterr()
+    assert case.return_value in captured.out, (
+        "the command summary must be printed to stdout"
+    )
+
+
+def _assert_bump_call(
+    captured_args: tuple[object, ...],
+    captured_kwargs: dict[str, typ.Any],
+    tmp_path: Path,
+    case: CommandDispatchCase,
+) -> None:
+    """Assert the bump dispatch arguments and options."""
+    workspace_root_arg, version_arg = captured_args
+    assert workspace_root_arg == tmp_path.resolve(), (
+        "bump must receive the resolved workspace root"
+    )
+    assert version_arg == case.expected_version, (
+        "bump must receive the requested version"
+    )
+    options = captured_kwargs["options"]
+    assert isinstance(options, bump_command.BumpOptions), (
+        "the dispatched options must be BumpOptions"
+    )
+    assert isinstance(options.configuration, config_module.LadingConfig), (
+        "the bump configuration must be a LadingConfig"
+    )
+    assert options.workspace is None, (
+        "the CLI must not preload the bump workspace: bump.run discovers it "
+        "inside the Cargo trust decision"
+    )
+    assert options.dry_run is False, "a plain bump must not be a dry run"
+
+
+def _assert_publish_call(
+    captured_args: tuple[object, ...],
+    workspace_graph: object,
+    tmp_path: Path,
+) -> None:
+    """Assert the publish dispatch arguments."""
     workspace_root_arg, configuration, workspace_model = captured_args
     assert workspace_root_arg == tmp_path.resolve(), (
         "publish must receive the resolved workspace root"
+    )
+    assert isinstance(configuration, config_module.LadingConfig), (
+        "publish must receive a LadingConfig"
     )
     assert configuration.publish.strip_patches == "all", (
         "publish must receive the loaded configuration"
     )
     assert workspace_model is workspace_graph, (
         "the command must receive the loaded workspace"
-    )
-    captured = capsys.readouterr()
-    assert case.return_value in captured.out, (
-        "the command summary must be printed to stdout"
     )
 
 

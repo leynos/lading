@@ -23,9 +23,9 @@ from lading.commands.bump_lockfile_bypass import (
     classify_bypassed,
 )
 from lading.commands.bump_lockfile_config import (
-    approved_lockfile_override,
-    configured_lockfile_override,
+    reject_lockfile_override as reject_lockfile_override,
 )
+from lading.commands.bump_lockfile_config import require_no_lockfile_override
 from lading.commands.bump_lockfile_manifests import (
     ManifestCandidate,
     merge_manifest_candidates,
@@ -57,7 +57,6 @@ __all__ = [
 
 _ROOT_MANIFEST = "Cargo.toml"
 _ROOT_LOCKFILE = "Cargo.lock"
-_LOCKFILE_OVERRIDE_ENV_VAR = "CARGO_RESOLVER_LOCKFILE_PATH"
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -89,47 +88,6 @@ class LockfilePlan:
     bypassed: tuple[BypassedLockfile, ...] = ()
 
 
-def reject_lockfile_override(
-    environ: cabc.Mapping[str, str],
-    workspace_root: Path,
-) -> None:
-    """Reject a Cargo lockfile-path override before planning.
-
-    Cargo accepts the override from ``CARGO_RESOLVER_LOCKFILE_PATH`` or from
-    ``resolver.lockfile-path`` in any configuration file it layers. Either
-    route would make Cargo write a lockfile the validated plan does not name,
-    so both are rejected.
-
-    Parameters
-    ----------
-    environ : cabc.Mapping[str, str]
-        Environment to inspect.
-    workspace_root : Path
-        Canonical workspace root, used to locate layered configuration files.
-
-    Raises
-    ------
-    BumpPreflightError
-        If the environment variable or a configuration file sets a non-empty
-        lockfile path.
-    """
-    override = environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
-    if override:
-        message = (
-            f"{_LOCKFILE_OVERRIDE_ENV_VAR} is set to {override!r}; unset it so "
-            "Cargo writes the lockfiles the bump plan validated"
-        )
-        raise BumpPreflightError(message)
-    found = configured_lockfile_override(workspace_root, environ)
-    if found is not None:
-        config_path, configured = found
-        message = (
-            f"{config_path} sets resolver.lockfile-path to {configured!r}; "
-            "remove it so Cargo writes the lockfiles the bump plan validated"
-        )
-        raise BumpPreflightError(message)
-
-
 def plan_lockfiles(  # ruff: ignore[too-many-arguments] - cohesive star-only Cargo bindings
     workspace_root: Path,
     lockfile_manifests: cabc.Sequence[str],
@@ -154,10 +112,9 @@ def plan_lockfiles(  # ruff: ignore[too-many-arguments] - cohesive star-only Car
         Environment to check for a lockfile-path override. ``None`` reads
         :data:`os.environ`; the CLI supplies it explicitly.
     trust : CargoTrustSnapshot | None
-        The bump trust decision, when the plan belongs to a confined session.
-        Its approved sources replace ambient discovery for the override check,
-        so a confined bump never inspects files Cargo will not load. ``None``
-        keeps the standalone ambient behaviour.
+        The bump trust decision under a confined session; its approved sources
+        replace ambient discovery for the override check. ``None`` keeps the
+        standalone ambient behaviour.
 
     Returns
     -------
@@ -174,7 +131,7 @@ def plan_lockfiles(  # ruff: ignore[too-many-arguments] - cohesive star-only Car
         If a configured manifest or Cargo query cannot be examined.
     """  # ruff: ignore[docstring-extraneous-exception]  # delegated to the helpers
     environment = os.environ if environ is None else environ
-    _reject_override(environment, workspace_root, trust)
+    require_no_lockfile_override(environment, workspace_root, trust)
     merged = merge_manifest_candidates(
         workspace_root, lockfile_manifests, runner=runner
     )
@@ -182,51 +139,6 @@ def plan_lockfiles(  # ruff: ignore[too-many-arguments] - cohesive star-only Car
     return _resolve_destinations(
         workspace_root, validated, runner=runner, environ=environment
     )
-
-
-def _reject_override(
-    environ: cabc.Mapping[str, str],
-    workspace_root: Path,
-    trust: CargoTrustSnapshot | None,
-) -> None:
-    """Reject a lockfile-path override from the environment or configuration.
-
-    The environment variable is rejected from either the mapping this call was
-    given or the ambient process environment. A session-bound repository passes
-    its stripped replacement mapping, which never carries the variable, so the
-    ambient check is what catches an operator's request there: the session
-    strips the variable from the child, but the operator still asked for a
-    lockfile the plan does not name, and that must be rejected rather than
-    silently dropped. The configuration check uses the approved sources when a
-    trust decision is in force, so a confined bump inspects exactly the files
-    Cargo will load rather than ambient files the session excludes.
-
-    Raises
-    ------
-    BumpPreflightError
-        If either the environment variable or a configuration file sets a
-        non-empty lockfile path.
-    """
-    override = environ.get(_LOCKFILE_OVERRIDE_ENV_VAR) or os.environ.get(
-        _LOCKFILE_OVERRIDE_ENV_VAR
-    )
-    if override:
-        message = (
-            f"{_LOCKFILE_OVERRIDE_ENV_VAR} is set to {override!r}; unset it so "
-            "Cargo writes the lockfiles the bump plan validated"
-        )
-        raise BumpPreflightError(message)
-    if trust is None:
-        found = configured_lockfile_override(workspace_root, environ)
-    else:
-        found = approved_lockfile_override(trust)
-    if found is not None:
-        config_path, configured = found
-        message = (
-            f"{config_path} sets resolver.lockfile-path to {configured!r}; "
-            "remove it so Cargo writes the lockfiles the bump plan validated"
-        )
-        raise BumpPreflightError(message)
 
 
 # A confined manifest and whether git-tracked discovery contributed it.

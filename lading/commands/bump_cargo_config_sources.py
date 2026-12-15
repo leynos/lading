@@ -1,17 +1,14 @@
-"""Select and traverse the Cargo configuration files a bump may load.
+"""Traverse Cargo's ``include`` graph over the files it would read.
 
 Cargo merges configuration from every ancestor of its working directory, the
 ambient ``CARGO_HOME``, and the top-level ``include`` key of each file it
-selects. The bump preflight must know exactly which files those are before the
-first Cargo launch, so that the trust decision and the lockfile override check
-inspect the same set. This module owns selection and include traversal only; it
-holds no trust policy, so the bump preflight and the standalone lockfile helper
-can share it while keeping their own decisions.
+selects. This module owns the include grammar and traversal; directory probing
+and single-file reading live in
+:mod:`lading.commands.bump_cargo_config_probe`, so a change to Cargo's include
+grammar is reviewed apart from filesystem probing.
 
 The traversal is scoped to ``lading bump``: it reads configuration files to
-prove their identity, and it never launches ``cargo config get``. Files are
-parsed with ``tomlkit`` because Cargo accepts TOML 1.1 syntax such as multiline
-inline tables, which Python 3.14's ``tomllib`` rejects.
+prove their identity, and it never launches ``cargo config get``.
 
 Examples
 --------
@@ -19,8 +16,6 @@ Examples
 >>> candidates = cargo_config_candidates(Path("/workspace"), {})
 >>> candidates.workspace[0]
 PosixPath('/workspace')
->>> candidates.system
-PosixPath('/etc/cargo')
 """
 
 import collections.abc as cabc
@@ -30,9 +25,19 @@ import stat
 import typing as typ
 from pathlib import Path
 
-from tomlkit import parse as parse_toml
-from tomlkit.exceptions import TOMLKitError
-
+from lading.commands.bump_cargo_config_probe import (
+    CargoConfigCandidates,
+    ConfigSource,
+    SelectedConfig,
+    cargo_config_candidates,
+    cargo_home,
+    config_file,
+    examine_or_none,
+    load_source,
+)
+from lading.commands.bump_cargo_config_probe import (
+    source_paths as source_paths,
+)
 from lading.utils.confinement import BumpPreflightError
 
 __all__ = [
@@ -49,188 +54,30 @@ __all__ = [
     "source_paths",
 ]
 
-_CONFIG_NAME = "config"
-_CONFIG_TOML_NAME = "config.toml"
 _INCLUDE_KEY = "include"
 _TOML_SUFFIX = ".toml"
 
 
-@dc.dataclass(frozen=True, slots=True)
-class CargoConfigCandidates:
-    """The directory locations Cargo probes for configuration.
-
-    Attributes
-    ----------
-    workspace : tuple[Path, ...]
-        The workspace root and every ancestor directory, nearest first, as
-        Cargo walks them.
-    home : Path
-        The ``CARGO_HOME`` directory as Cargo resolves it.
-    system : Path
-        The Unix system configuration directory, ``/etc/cargo``. It is reported
-        even on platforms Cargo does not probe there, so the caller can decide
-        whether the location is enforceable.
-    """
-
-    workspace: tuple[Path, ...]
-    home: Path
-    system: Path
-
-
-@dc.dataclass(frozen=True, slots=True)
-class ConfigSource:
-    """One configuration file Cargo would read and how it was selected.
-
-    Attributes
-    ----------
-    path : Path
-        The selected file, spelled as it is opened.
-    role : str
-        Provenance label: ``workspace`` for the canonical root, ``ancestor``
-        for a directory above it, ``cargo-home`` for the ambient home, or
-        ``include`` for a file pulled in by another file's ``include``.
-    included_from : Path | None
-        The file whose ``include`` entry selected this one, or :data:`None` for
-        a probed file.
-    """
-
-    path: Path
-    role: str
-    included_from: Path | None = None
-
-
-@dc.dataclass(frozen=True, slots=True)
-class SelectedConfig:
-    """An ordered, de-duplicated configuration selection with include edges.
-
-    Attributes
-    ----------
-    sources : tuple[ConfigSource, ...]
-        Every selected file, outermost layer first, matching Cargo's merge
-        order. An included file appears before the file that includes it.
-    absent_optionals : tuple[Path, ...]
-        Optional include targets that did not exist when the selection was
-        made. They are recorded so a later recheck can notice one becoming
-        active.
-    """
-
-    sources: tuple[ConfigSource, ...]
-    absent_optionals: tuple[Path, ...] = ()
-
-
-def source_paths(sources: cabc.Iterable[ConfigSource]) -> tuple[Path, ...]:
-    """Return each source's path, preserving order.
+def load_config(config_path: Path) -> cabc.Mapping[str, typ.Any]:
+    """Return the parsed configuration file, reporting read failures.
 
     Parameters
     ----------
-    sources : cabc.Iterable[ConfigSource]
-        Selected configuration sources.
+    config_path : Path
+        Configuration file to read.
 
     Returns
     -------
-    tuple[Path, ...]
-        The paths in the sources' own order.
-
-    Examples
-    --------
-    >>> source_paths(())
-    ()
-    """
-    return tuple(source.path for source in sources)
-
-
-def cargo_home(workspace_root: Path, environ: cabc.Mapping[str, str]) -> Path:
-    """Return the ``CARGO_HOME`` directory as Cargo resolves it.
-
-    Parameters
-    ----------
-    workspace_root : Path
-        Canonical workspace root, Cargo's working directory for a bump.
-    environ : cabc.Mapping[str, str]
-        Environment used to resolve ``CARGO_HOME``.
-
-    Returns
-    -------
-    Path
-        ``CARGO_HOME`` when set, joined to the workspace root when relative,
-        otherwise the invoking account's ``~/.cargo``.
-    """
-    configured = environ.get("CARGO_HOME")
-    if not configured:
-        return _account_cargo_home()
-    home = Path(configured)
-    if home.is_absolute():
-        return home
-    # Cargo joins a relative CARGO_HOME to its working directory and does not
-    # expand ``~``, so neither does this.
-    return workspace_root / home
-
-
-def _account_cargo_home() -> Path:
-    """Return the invoking account's default Cargo directory."""
-    return Path.home() / ".cargo"
-
-
-def cargo_config_candidates(
-    workspace_root: Path,
-    environ: cabc.Mapping[str, str],
-) -> CargoConfigCandidates:
-    """Return the directories Cargo probes for configuration.
-
-    Parameters
-    ----------
-    workspace_root : Path
-        Canonical workspace root.
-    environ : cabc.Mapping[str, str]
-        Environment used to resolve ``CARGO_HOME``.
-
-    Returns
-    -------
-    CargoConfigCandidates
-        The workspace-and-ancestor chain, the Cargo home, and the Unix system
-        directory.
-    """
-    workspace = (workspace_root, *workspace_root.parents)
-    return CargoConfigCandidates(
-        workspace=workspace,
-        home=cargo_home(workspace_root, environ),
-        system=Path("/etc/cargo"),
-    )
-
-
-def config_file(directory: Path) -> Path | None:
-    """Return the path Cargo would read from ``directory``, or :data:`None`.
-
-    Parameters
-    ----------
-    directory : Path
-        A directory Cargo probes, conventionally named ``.cargo``.
-
-    Returns
-    -------
-    Path | None
-        The extensionless ``config`` when present, otherwise ``config.toml``,
-        otherwise :data:`None`. The legacy spelling wins because Cargo prefers
-        it and ignores the other file when both exist.
+    cabc.Mapping[str, typ.Any]
+        The parsed TOML document.
 
     Raises
     ------
     BumpPreflightError
-        If a candidate exists but cannot be examined, or exists as a
-        non-regular file.
-    """
-    regular: list[Path] = []
-    for name in (_CONFIG_NAME, _CONFIG_TOML_NAME):
-        status = examine_or_none(directory / name)
-        if status is None:
-            continue
-        if not stat.S_ISREG(status.st_mode):
-            message = f"Cargo configuration is not a regular file: {directory / name}"
-            raise BumpPreflightError(message)
-        regular.append(directory / name)
-    if not regular:
-        return None
-    return regular[0]
+        If the file cannot be read, decoded, or parsed as TOML.
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the probe helper
+    document, _digest = load_source(config_path)
+    return document
 
 
 def select_config(
@@ -260,22 +107,25 @@ def select_config(
     Returns
     -------
     SelectedConfig
-        The selected files and their provenance.
+        The selected files, their digests, and their provenance.
 
     Raises
     ------
     BumpPreflightError
         If a selected file or an included file cannot be read, a directive is
-        malformed, or includes form a cycle.
+        malformed, an include repeats within one layer, or includes form a
+        cycle.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
     ordered: list[ConfigSource] = []
     absent: list[Path] = []
-    seen: set[Path] = set()
     for directory, role in _probe_directories(candidates, include_home=include_home):
         path = config_file(directory)
         if path is None:
             continue
-        _collect_into(path, role, None, _Selection(ordered, absent, seen))
+        # Cargo loads each probed file with its own visited set, so a diamond
+        # inside one file is an error while the same file reached from two
+        # layers is not.
+        _collect_into(path, role, None, _Traversal(ordered, absent, set(), frozenset()))
     return SelectedConfig(sources=tuple(ordered), absent_optionals=tuple(absent))
 
 
@@ -307,51 +157,61 @@ def _collect_into(
     path: Path,
     role: str,
     included_from: Path | None,
-    selection: _Selection,
+    traversal: _Traversal,
 ) -> None:
-    """Append ``path`` and its includes to the selection, rejecting cycles.
+    """Append ``path`` and its includes to the traversal, rejecting problems.
 
     Raises
     ------
     BumpPreflightError
-        If an include cycle is found or a file cannot be read.
+        If an include repeats within this layer, a cycle is found, or a file
+        cannot be read.
     """
     canonical = path.resolve(strict=False)
-    if canonical in selection.ancestors:
+    if canonical in traversal.ancestors:
         message = f"Cargo configuration include cycle at {path}"
         raise BumpPreflightError(message)
-    if canonical in selection.seen:
-        return
-    selection.seen.add(canonical)
-    document = load_config(path)
+    if canonical in traversal.seen:
+        # Cargo's include loader inserts into one visited set per layer and
+        # fails on a repeat, so a duplicate or diamond is an error, not a skip.
+        message = f"Cargo configuration include is repeated within its layer: {path}"
+        raise BumpPreflightError(message)
+    traversal.seen.add(canonical)
+    document, digest = load_source(path)
     includes, missing = _partition_includes(document, path)
-    selection.absent.extend(missing)
-    nested = selection.descend(canonical)
+    traversal.absent.extend(missing)
+    nested = traversal.descend(canonical)
     for target in includes:
         _collect_into(target, "include", path, nested)
-    selection.ordered.append(
-        ConfigSource(path=path, role=role, included_from=included_from)
+    traversal.ordered.append(
+        ConfigSource(
+            path=path,
+            role=role,
+            included_from=included_from,
+            digest=digest,
+            document=document,
+        )
     )
 
 
 @dc.dataclass(slots=True)
-class _Selection:
-    """Mutable accumulator and visited set for one include traversal."""
+class _Traversal:
+    """Mutable accumulator and visited set for one layer's include traversal."""
 
     ordered: list[ConfigSource]
     absent: list[Path]
     seen: set[Path]
     ancestors: frozenset[Path] = frozenset()
 
-    def descend(self, canonical: Path) -> _Selection:
-        """Return a selection that shares accumulators but extends the path.
+    def descend(self, canonical: Path) -> _Traversal:
+        """Return a traversal that shares accumulators but extends the path.
 
         Returns
         -------
-        _Selection
+        _Traversal
             A view whose ancestor set includes ``canonical``.
         """
-        return _Selection(
+        return _Traversal(
             ordered=self.ordered,
             absent=self.absent,
             seen=self.seen,
@@ -473,43 +333,6 @@ def _include_path(path_text: str, config_path: Path) -> Path:
     return Path(os.path.normpath(candidate))
 
 
-def examine_or_none(
-    path: Path,
-    *,
-    follow_links: bool = True,
-    subject: str = "Cargo configuration",
-) -> os.stat_result | None:
-    """Return ``path``'s status, or :data:`None` when it does not exist.
-
-    Parameters
-    ----------
-    path : Path
-        File to examine.
-    follow_links : bool
-        Follow a final symlink with :meth:`Path.stat`; ``False`` uses
-        :meth:`Path.lstat` so a link is reported as itself.
-    subject : str
-        Noun used in the diagnostic that names the file.
-
-    Returns
-    -------
-    os.stat_result | None
-        The status, or :data:`None` for a missing file.
-
-    Raises
-    ------
-    BumpPreflightError
-        If the file cannot be examined for any other reason.
-    """
-    try:
-        return path.stat() if follow_links else path.lstat()
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        message = f"cannot examine {subject} {path}: {exc}"
-        raise BumpPreflightError(message) from exc
-
-
 def _include_exists(path: Path) -> bool:
     """Return whether an include target exists, rejecting a non-regular file."""
     status = examine_or_none(path)
@@ -519,28 +342,3 @@ def _include_exists(path: Path) -> bool:
         message = f"included Cargo configuration is not a regular file: {path}"
         raise BumpPreflightError(message)
     return True
-
-
-def load_config(config_path: Path) -> cabc.Mapping[str, typ.Any]:
-    """Return the parsed configuration file, reporting read failures.
-
-    Parameters
-    ----------
-    config_path : Path
-        Configuration file to read.
-
-    Returns
-    -------
-    cabc.Mapping[str, typ.Any]
-        The parsed TOML document.
-
-    Raises
-    ------
-    BumpPreflightError
-        If the file cannot be read, decoded, or parsed as TOML.
-    """
-    try:
-        return parse_toml(config_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, TOMLKitError) as exc:
-        message = f"cannot read Cargo configuration {config_path}: {exc}"
-        raise BumpPreflightError(message) from exc
