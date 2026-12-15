@@ -244,6 +244,28 @@ Declined with reason:
   document uses inline ADR links for every ADR reference, and the style guide
   permits inline links.
 
+## Delivery ledger
+
+- PR 459, base `a2f5b6b6` on `main`, head `01c81c4d`, ready, mergeable,
+  `mergeStateStatus` CLEAN.
+- Hosted checks for `01c81c4d`: `lint-test` pass, `build-dist` pass, CodeScene
+  Code Health Review pass (6 gates, no advisory), Gecko pass.
+- CodeRabbit: formal reviews cover heads up to `afbd51bf`; the current head is
+  not yet reviewed, and automatic reviews are paused at the commit limit. One
+  `@coderabbitai resume` is queued through comenq for `01c81c4d`.
+- Review threads: 23 total, 0 open. Findings from rounds 1-9 all carry a
+  disposition in the sections below, and every reply that asked for
+  confirmation was answered.
+- Merge gate: `lint-test` is the only required status check on `main`; there is
+  no required-review rule. The remaining blocker to an "equilibrium" merge is
+  CodeRabbit's CHANGES_REQUESTED from an older head, cleared by the queued
+  resume plus a re-review of `01c81c4d`.
+- The full local suite is green except one environmental artefact: the run that
+  finished at 15:57 reported 19 failures in
+  `tests/bdd/steps/test_common_steps.py` with `Shim template not found` from a
+  `.venv` rebuilt underneath it by an overlapping run; the same file passes
+  90/90 in isolation.
+
 ## Review round 9 (CodeScene advisory cleared by refactoring)
 
 Actioned:
