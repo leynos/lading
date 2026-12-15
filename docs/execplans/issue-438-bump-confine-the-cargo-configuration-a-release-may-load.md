@@ -276,6 +276,22 @@ Declined with reason:
   `.venv` rebuilt underneath it by an overlapping run; the same file passes
   90/90 in isolation.
 
+## Review round 10 (review of `abee3bc0`)
+
+One finding, valid, and it corrected a false claim rather than a style point:
+
+- The migration guide said an authenticated registry with a reachable network
+  "needs only its reviewed `credential-provider` configuration". Cargo's
+  built-in `cargo:token` provider reads `$CARGO_HOME/credentials.toml` or a
+  token environment variable; the confined bump strips every `CARGO_`-prefixed
+  variable (`_DROPPED_PREFIXES` starts with `"CARGO_"`, so
+  `CARGO_REGISTRY_TOKEN` never reaches the child) and its private `CARGO_HOME`
+  has no `credentials.toml`. The configuration alone therefore cannot restore
+  access for that provider. The section now names `cargo:token`, explains why
+  it cannot work, and states the condition instead: the provider must obtain
+  its credential from something the confined environment still has. Fixed in
+  `1f3c2ecc`.
+
 ## Review round 9 (CodeScene advisory cleared by refactoring)
 
 Actioned:
