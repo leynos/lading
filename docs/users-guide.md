@@ -894,23 +894,26 @@ for, and runs every bump-owned Cargo invocation with an isolated environment:
 
 Before the first Cargo launch, and again before every Cargo invocation, the run
 validates Cargo's configuration sources. Without consent, any selected
-workspace-root configuration file refuses the run, and any ancestor,
-`$CARGO_HOME`, or system (`/etc/cargo/config.toml`) configuration is refused
-outright. To load a reviewed workspace `.cargo/config.toml`, and the files it
-includes inside the workspace, opt in:
+workspace-root configuration file refuses the run, and any ancestor or system
+(`/etc/cargo/config.toml`) configuration is refused outright. A file in the
+ambient Cargo home does not itself cause a refusal: the confined run omits that
+layer and uses a private home, so the original home's files are neither loaded
+nor rejected. To load a reviewed workspace `.cargo/config.toml`, and the files
+it includes inside the workspace, opt in:
 
 ```bash
 lading bump 1.2.3 --trust-workspace-cargo-config
 ```
 
 The flag trusts only the canonical workspace root's own configuration and its
-in-workspace includes; ancestor, Cargo-home, and system configuration stay
-refused even with it. The decision cannot be granted from `lading.toml` or an
-environment variable, because the checkout must not authorize itself. The run
-logs the decision, every approved file and which file included it (never file
-contents), and re-reads each approved file before each Cargo launch, so an edit
-mid-run is caught. A planned write that would modify an approved file, or
-create a recorded optional include that was absent at the start, is rejected.
+in-workspace includes; ancestor and system configuration stay refused even with
+it, while the ambient Cargo home is excluded by the private home. The decision
+cannot be granted from `lading.toml` or an environment variable, because the
+checkout must not authorize itself. The run logs the decision, every approved
+file and which file included it (never file contents), and re-reads each
+approved file before each Cargo launch, so an edit mid-run is caught. A planned
+write that would modify an approved file, or create a recorded optional include
+that was absent at the start, is rejected.
 
 This is a Cargo configuration boundary, not an OS sandbox. Approved settings
 may themselves run programs, a trusted installed toolchain is assumed, and a
@@ -922,12 +925,18 @@ settings under `.cargo` and run with the flag, or run with
 environment. `--no-rebuild-lockfiles` skips lockfile-specific validation, but
 the workspace discovery it still performs goes through this same trust check.
 
-Neither option clears a refused source on its own. If an ancestor directory
-holds a `.cargo/config.toml` (for example `~/.cargo` above a project under the
-home directory), every mode refuses until that source is removed or the bump
-runs from a checkout whose ancestry carries no Cargo configuration;
-`--no-rebuild-lockfiles` still establishes trust before discovery, and copying
-the settings into the workspace leaves the ancestor file that refuses the run.
+Neither option clears a refused *ancestor* source on its own. If a directory
+above the workspace (for example `~/projects/.cargo/config.toml` above
+`~/projects/myrepo`) holds Cargo configuration, every mode refuses until that
+source is removed or the bump runs from a checkout whose ancestry carries no
+Cargo configuration; `--no-rebuild-lockfiles` still establishes trust before
+discovery, and copying the settings into the workspace leaves the ancestor file
+that refuses the run. A file only in the ambient Cargo home is different: it is
+excluded by the private home rather than refused, so it needs no removal.
+
+Migration note: the default refusal is a breaking change. The
+[v0.6.0 migration guide](v0-6-0-migration-guide.md) lists the checklist and the
+symptoms for a workspace that must opt in or relocate configuration.
 
 ### 3. Publish in dry-run mode
 

@@ -1228,6 +1228,15 @@ real-Cargo lane in `tests/integration/test_bump_confinement_cargo.py` uses an
 isolated `CARGO_HOME` and `CARGO_NET_OFFLINE=true`; it is the evidence for the
 read-only `cargo metadata --no-deps` contract.
 
+The Cargo-configuration trust lane lives in
+`tests/integration/test_bump_cargo_trust_cargo.py`. It runs the installed
+`cargo` against a hand-built directory registry so an approved source
+replacement resolves offline. The default case proves the refusal writes
+nothing (file bytes, not only the inventory, are compared); the trusted case
+passes `--trust-workspace-cargo-config` and asserts a live `cargo update`
+succeeds. The trusted case skips when the host ancestry carries Cargo
+configuration, because the trust decision probes every real ancestor.
+
 ## Bump documentation test infrastructure
 
 - `tests/helpers/lockfile_stub.py` exports
@@ -1300,6 +1309,41 @@ models, the deterministic commit order, and the `BumpChanges` projection;
 and adopted READMEs. `bump_pipeline` only orchestrates: prepare, then commit,
 then regenerate. A new bump target kind must be added to preparation and to
 `commit_plan`, never written directly from a pipeline stage.
+
+#### Cargo configuration trust
+
+The Cargo-configuration boundary is split by responsibility, and each module
+has one owner:
+
+- `lading/commands/bump_cargo_config_probe.py` selects the files Cargo would
+  read from a probed directory and reads one file into a parsed document plus a
+  digest from the same bytes. It owns `ConfigSource`, `SelectedConfig`,
+  `CargoConfigCandidates`, `config_file`, `examine_or_none` and `load_source`.
+- `lading/commands/bump_cargo_config_sources.py` owns the `include` grammar and
+  traversal: `select_config`, `_scan_includes`, and the depth/source bounds.
+- `lading/commands/bump_cargo_trust.py` owns the trust decision
+  (`establish_cargo_trust`): it refuses or approves each selected source by
+  provenance and records a `CargoTrustSnapshot`.
+- `lading/commands/bump_cargo_freshness.py` owns the rechecks
+  (`require_fresh_trust`) and the shared system-location probe.
+- `lading/commands/bump_cargo_temp.py` owns temporary-parent selection and the
+  post-allocation containment recheck.
+- `lading/commands/bump_cargo_session.py` owns the private `CARGO_HOME`, the
+  replacement environment, and the Cargo-only wrapping of the runner.
+- `lading/commands/bump_cargo_config_overlap.py` owns the write-plan overlap
+  check against the approved configuration.
+- `lading/commands/bump_cargo_wiring.py` binds the discovery runner and the
+  lockfile repository to one session, recognizing the built-in lockfile adapter
+  by its exact type.
+- `lading/cli_bump.py` is the CLI adapter: `cli.bump` validates flags and
+  forwards to `cli_bump.run_bump`, which calls `bump_command.run`.
+
+Keep the trust decision in `bump_cargo_trust` and the rechecks in
+`bump_cargo_freshness`; do not fold policy into the session or the wiring
+modules. `cli.bump` no longer preloads the workspace: discovery runs inside the
+session, through the same confined runner the lockfile work uses. Add a new
+approvable source kind to `bump_cargo_config_sources` and the role table in
+`bump_cargo_trust._APPROVABLE_ROLES`, not to a rename check.
 
 ### Documentation previews and diff rendering
 
@@ -1555,7 +1599,16 @@ selection has chosen the key. The user-visible rule is documented in
 
 `lading.commands.bump_lockfiles` is the public compatibility façade. It owns
 the bump-side `LockfileRepository` port and `CargoLockfileRepository` adapter
-and re-exports the public lockfile helpers from three cohesive modules:
+and re-exports the public lockfile helpers from cohesive modules.
+`CargoLockfileRepository` now carries `trust` and `environ` fields alongside
+`runner`: a session-bound adapter receives the trust decision and the
+replacement environment, so its override check inspects the approved sources
+and its Cargo invocations receive the session environment. `environ` may be set
+only with `runner`, because the metadata query receives only the runner and a
+split would validate one environment while Cargo ran under another. The
+built-in adapter is rebound to the session in `bump_cargo_wiring`, and
+`bump_lockfile_config` shares `bump_cargo_config_sources` for source selection
+and include traversal. The cohesive modules are:
 
 - `lading.commands.bump_lockfile_manifests` owns
   `merge_discovered_manifests`. It unions configured `bump.lockfile_manifests`

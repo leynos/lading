@@ -1,6 +1,6 @@
 # Confine the Cargo configuration a bump release may load
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Issue: confine the Cargo configuration a release may load.[^issue]
 
@@ -243,6 +243,30 @@ Declined with reason:
 - Footnote conversion of the design doc's two ADR-019 inline links: the design
   document uses inline ADR links for every ADR reference, and the style guide
   permits inline links.
+
+## Review round 5 (hosted CodeRabbit, CHANGES_REQUESTED)
+
+Actioned:
+
+- `CargoLockfileRepository`: reject `environ` without `runner` at construction
+  and document the rule, so validation and the guarded Cargo invocations use
+  one environment.
+- Capture the ambient `CARGO_RESOLVER_LOCKFILE_PATH` at the session edge and
+  check it from the repository, removing the `os.environ` read from
+  `_reject_env_override`.
+- Make `select_temp_parent` take an explicit environ mapping instead of reading
+  `os.environ`.
+- Correct the `environ` docstring on `establish_cargo_trust` (the decision does
+  not read it under `resolve_home=False`).
+- Distinguish the excluded ambient Cargo home from a refused ancestor in the
+  users' guide, ADR-0019 and the design note.
+- Use Oxford `recognizes` in `bump_cargo_wiring`.
+- Move the ADR-0012 2026-12-15 amendment after the 2026-11-27 entries.
+- Add unit tests for the wiring, gating, temp selection, override-with-trust,
+  and `examine_or_none` paths; add Hypothesis properties for `filter_path`,
+  `build_cargo_environment`, and include-graph bounds.
+- Add the developers'-guide module ownership and test-lane sections, a
+  v0-6-0 migration guide, and a CHANGELOG entry.
 
 ## CodeScene disposition
 

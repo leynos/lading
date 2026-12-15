@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from lading.commands.bump_cargo_trust import CargoTrustSnapshot
 from lading.commands.bump_lockfile_planning import plan_lockfiles
 from lading.commands.bump_lockfiles import CargoLockfileRepository
 from lading.utils.confinement import BumpPreflightError
@@ -278,4 +279,85 @@ def test_a_non_regular_include_is_rejected_without_opening_it(
 
     assert "not a regular file" in str(excinfo.value), (
         "the diagnostic must reject the non-regular include"
+    )
+
+
+def _approved_trust(root: Path) -> CargoTrustSnapshot:
+    """Return a trust snapshot approving the workspace Cargo configuration."""
+    from lading.commands.bump_cargo_trust import establish_cargo_trust
+
+    return establish_cargo_trust(
+        root, {}, trust_workspace=True, system_probe=lambda _root: ()
+    )
+
+
+def test_require_no_override_accepts_a_trust_snapshot_without_an_override(
+    tmp_path: Path,
+) -> None:
+    """A trust snapshot whose approved sources set no override passes."""
+    from lading.commands.bump_lockfile_config import require_no_lockfile_override
+
+    root = tmp_path.resolve()
+    write_workspace(root)
+    trust = _approved_trust(root)
+
+    require_no_lockfile_override({}, root, trust)
+
+
+def test_require_no_override_rejects_an_approved_config_override(
+    tmp_path: Path,
+) -> None:
+    """A resolver.lockfile-path in an approved source is rejected under trust."""
+    from lading.commands.bump_lockfile_config import require_no_lockfile_override
+
+    root = tmp_path.resolve()
+    write_workspace(root)
+    config = _write_redirect(_write_config(root, 'include = ["redirect.toml"]\n'))
+    (root / ".cargo" / "redirect.toml").write_text(
+        f"[resolver]\nlockfile-path = {_LOCKFILE_PATH}\n", encoding="utf-8"
+    )
+    trust = _approved_trust(root)
+
+    with pytest.raises(BumpPreflightError) as excinfo:
+        require_no_lockfile_override({}, root, trust)
+
+    assert str(config) in str(excinfo.value), (
+        "the approved file carrying the override must be named"
+    )
+
+
+def test_require_no_override_rejects_an_ambient_override_under_trust() -> None:
+    """A captured ambient override is refused even with a stripped mapping."""
+    from lading.commands.bump_lockfile_config import require_no_lockfile_override
+
+    with pytest.raises(BumpPreflightError) as excinfo:
+        require_no_lockfile_override(
+            {},
+            Path("/workspace"),
+            None,
+            ambient_override="/elsewhere/Cargo.lock",
+        )
+
+    assert "CARGO_RESOLVER_LOCKFILE_PATH" in str(excinfo.value), (
+        "the ambient override must be reported"
+    )
+
+
+def test_approved_lockfile_override_reads_the_last_declaration(tmp_path: Path) -> None:
+    """The last declared override among approved sources wins."""
+    from lading.commands.bump_lockfile_config import approved_lockfile_override
+
+    root = tmp_path.resolve()
+    write_workspace(root)
+    _write_config(root, 'include = ["first.toml"]\n')
+    (root / ".cargo" / "first.toml").write_text(
+        '[resolver]\nlockfile-path = "/earlier/Cargo.lock"\n', encoding="utf-8"
+    )
+    trust = _approved_trust(root)
+
+    found = approved_lockfile_override(trust)
+
+    assert found is not None, "an approved override must be found"
+    assert found[1] == "/earlier/Cargo.lock", (
+        "the approved source's declared override must be returned"
     )

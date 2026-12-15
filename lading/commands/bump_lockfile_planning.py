@@ -56,6 +56,7 @@ __all__ = [
 ]
 
 _ROOT_MANIFEST = "Cargo.toml"
+_LOCKFILE_OVERRIDE_ENV_VAR = "CARGO_RESOLVER_LOCKFILE_PATH"
 _ROOT_LOCKFILE = "Cargo.lock"
 
 
@@ -131,7 +132,14 @@ def plan_lockfiles(  # ruff: ignore[too-many-arguments] - cohesive star-only Car
         If a configured manifest or Cargo query cannot be examined.
     """  # ruff: ignore[docstring-extraneous-exception]  # delegated to the helpers
     environment = os.environ if environ is None else environ
-    require_no_lockfile_override(environment, workspace_root, trust)
+    # Capture the operator's ambient override once here, at the edge, so the
+    # override check never reads os.environ itself. A confined session strips
+    # the variable from the child, so this ambient read is what still refuses
+    # an override the operator requested.
+    ambient_override = os.environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
+    require_no_lockfile_override(
+        environment, workspace_root, trust, ambient_override=ambient_override
+    )
     merged = merge_manifest_candidates(
         workspace_root, lockfile_manifests, runner=runner
     )

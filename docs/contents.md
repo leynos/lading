@@ -39,6 +39,10 @@ looking for project guidance, then follow the link that matches the task.
   publishing.
 - [Migrate to lading 0.5.0](v0-5-0-migration-guide.md) - explains the optional
   documentation exclusions and the per-fence `no-bump` marker added in 0.5.0.
+- [Migrate to lading 0.6.0](v0-6-0-migration-guide.md) - explains the default
+  refusal of untrusted Cargo configuration, the
+  `--trust-workspace-cargo-config` opt-in, and how to review or relocate
+  workspace, ancestor, and system configuration.
 
 ## Execution plans
 

@@ -806,12 +806,14 @@ Three cohesive modules own the boundary and are used only by bump:
 - `bump_cargo_trust` makes the decision. Without consent it refuses any selected
   file and refuses a workspace-root configuration. With
   `--trust-workspace-cargo-config` it approves only the canonical root's own
-  `.cargo` configuration and its in-workspace includes; ancestor, Cargo-home,
-  and system (`/etc/cargo/config.toml`, probed through an injectable seam)
-  sources stay refused. It records a content digest per approved file and each
-  genuinely absent optional include, logs provenance without contents, and
-  re-reads everything before each Cargo launch. The decision cannot come from
-  `lading.toml` or an environment variable.
+  `.cargo` configuration and its in-workspace includes; ancestor and system
+  (`/etc/cargo/config.toml`, probed through an injectable seam) sources stay
+  refused. The ambient Cargo home is not refused for its contents: the source
+  selector omits that layer, and the child runs with a private home, so its
+  files are neither loaded nor rejected. It records a content digest per
+  approved file and each genuinely absent optional include, logs provenance
+  without contents, and re-reads everything before each Cargo launch. The
+  decision cannot come from `lading.toml` or an environment variable.
 - `bump_cargo_session` owns one private `CARGO_HOME` and temporary directory
   outside the checkout and builds a replacement environment: allowlisted
   platform variables, the C locale, an absolute `PATH` filtered of checkout

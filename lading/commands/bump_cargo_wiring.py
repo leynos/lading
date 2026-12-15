@@ -3,7 +3,7 @@
 The bump command reaches Cargo through two inputs: the workspace discovery
 runner and the lockfile repository. Both must observe the same confined
 environment and the approved configuration, so this module owns the small
-decisions that bind them to a session. It recognises the built-in adapter by its
+decisions that bind them to a session. It recognizes the built-in adapter by its
 exact type, because a caller-supplied subclass may override ``plan_lockfiles``
 with its own release rule, and treating it as the built-in adapter would
 silently drop that rule.

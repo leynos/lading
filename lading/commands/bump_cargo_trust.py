@@ -117,9 +117,10 @@ def establish_cargo_trust(
     workspace_root : Path
         Canonical workspace root, Cargo's working directory for a bump.
     environ : cabc.Mapping[str, str]
-        Ambient environment, read for ``CARGO_HOME`` only. The child process
-        environment is built separately; this decision uses the ambient map so
-        it inspects the same layers the operator sees.
+        Ambient environment, kept for signature compatibility but not read: the
+        call passes ``resolve_home=False``, so ``CARGO_HOME`` never selects a
+        layer here. The ambient Cargo home is excluded by replacement, and the
+        child process environment is built separately.
     trust_workspace : bool
         Whether the caller approved the workspace root's own configuration.
     system_probe : SystemConfigProbe | None

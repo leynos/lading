@@ -317,7 +317,10 @@ def open_session(
         If the private directories cannot be created outside the checkout.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by select_temp_parent
     ambient = dict(os.environ) if base is None else dict(base)
-    parent = select_temp_parent(workspace_root)
+    # One environment source decides both the child environment and the
+    # temporary parent, so the checkout-local TMPDIR cannot select one place
+    # while the child is told another.
+    parent = select_temp_parent(workspace_root, ambient)
     # ``ignore_cleanup_errors`` keeps a failure to remove the private tree from
     # masking the bump's real outcome: cleanup runs in a context manager's
     # ``__exit__``, and a raising directory listing there would replace the

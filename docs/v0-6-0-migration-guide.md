@@ -1,0 +1,92 @@
+# Migration guide: v0.5.0 to v0.6.0
+
+## Who should read this
+
+Maintainers who run `lading bump` in a workspace that carries a Cargo
+configuration file (`.cargo/config.toml` or `.cargo/config`) should read this
+guide. Lading 0.6.0 confines the Cargo configuration a bump may load: by
+default the release helper refuses to run `cargo metadata` and `cargo update`
+under Cargo configuration it cannot vouch for. A workspace with no Cargo
+configuration in the checkout, its ancestry, the ambient Cargo home, or `/etc`
+needs no change.
+
+## Impact at a glance
+
+| Priority | Area                            | What to do                                              |
+| -------- | ------------------------------- | ------------------------------------------------------- |
+| Required | Workspace `.cargo` config       | Review it and pass `--trust-workspace-cargo-config`.    |
+| Required | Ancestor or `/etc` Cargo config | Remove it, or run from a checkout with clear ancestry.  |
+| Optional | Ambient registry or cache       | Commit reviewed source settings, or refresh separately. |
+
+_Table 1: Obligations when moving from v0.5.0 to v0.6.0._
+
+## 1. Workspace Cargo configuration now needs explicit consent
+
+Before 0.6.0, `lading bump` ran Cargo under whatever configuration the checkout
+and environment supplied. Any `.cargo/config.toml` in the workspace, its
+ancestors, the ambient `$CARGO_HOME`, or a file those name through `include`
+could replace a registry under `[source]` or install a `credential-process`,
+which runs a command as the invoking user. A planted file in an untrusted
+checkout could therefore execute commands during a release.
+
+From 0.6.0, a bump validates the configuration sources before the first Cargo
+launch and refuses by default. To load a reviewed workspace `.cargo` config,
+and the files it includes inside the workspace, opt in:
+
+```bash
+lading bump 1.2.3 --trust-workspace-cargo-config
+```
+
+The flag trusts only the canonical workspace root's own configuration and its
+in-workspace includes. It cannot be set from `lading.toml` or an environment
+variable, because the checkout must not authorize itself.
+
+## 2. Ancestor, Cargo-home and system configuration
+
+An ancestor directory above the workspace that holds Cargo configuration (for
+example `~/projects/.cargo/config.toml` above `~/projects/myrepo`), or
+`/etc/cargo/config.toml` on Unix, is refused whatever the consent flag says.
+Remove the source, or run the bump from a checkout whose ancestry carries no
+Cargo configuration.
+
+The ambient Cargo home is different: a file only there is not refused. The bump
+runs Cargo with a private `CARGO_HOME` and a private temporary directory
+outside the checkout, so the original home's files are neither loaded nor
+copied. It also filters the child `PATH` of checkout entries and drops
+inherited Cargo, Rust-wrapper, registry-token, and Git configuration variables.
+
+## 3. Workspaces that relied on ambient Cargo settings
+
+A workspace that relied on an ambient registry, an authenticated cache, or an
+inherited `credential-process` to resolve a lockfile fails closed until it
+either commits the reviewed source settings under `.cargo` and runs with
+`--trust-workspace-cargo-config`, or runs with `--no-rebuild-lockfiles` and
+refreshes the lockfile separately in a trusted environment.
+`--no-rebuild-lockfiles` skips lockfile-specific validation, but the workspace
+discovery it performs still goes through the same trust check.
+
+The boundary is a Cargo-configuration policy, not an OS sandbox: approved
+settings may themselves run programs, a trusted installed toolchain is assumed,
+and a concurrent process that rewrites a file between the check and Cargo's
+read is not rolled back.
+
+## Checklist
+
+- [ ] Review the workspace `.cargo/config.toml` and its in-workspace includes.
+- [ ] Pass `--trust-workspace-cargo-config` for an approved workspace config.
+- [ ] Remove any ancestor or `/etc/cargo/config.toml` Cargo configuration, or
+      run from a checkout whose ancestry carries none.
+- [ ] If the workspace relied on an ambient registry or cache, commit reviewed
+      source settings or refresh the lockfile separately.
+
+## Symptoms and remedies
+
+- `Preflight error: bump refused the workspace Cargo configuration ...` — review
+  the named file, then rerun with `--trust-workspace-cargo-config`.
+- `Preflight error: Cargo configuration … is selected as ancestor configuration …` —
+  remove the named ancestor file, or move the workspace.
+- `Preflight error: system Cargo configuration is present ...` — remove the
+  system file, or run where none exists.
+- A bump that previously regenerated the lockfile now fails to resolve a
+  registry crate — commit reviewed source settings and pass the flag, or run
+  with `--no-rebuild-lockfiles` and refresh the lockfile separately.

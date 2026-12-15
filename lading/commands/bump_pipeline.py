@@ -89,13 +89,18 @@ def _reject_config_targets(context: _BumpContext, plan: BumpPlan) -> None:
 
     The bump never rewrites Cargo configuration, so a plan that targets an
     approved file, or a recorded absent optional include, would change what
-    Cargo loads during the run. Rejecting it keeps the trust decision sound.
+    Cargo loads during the run. Lockfile destinations are included too: an
+    approved ``.cargo/config.toml`` symlink can resolve to an in-workspace
+    ``Cargo.lock`` that regeneration would overwrite after the manifests are
+    committed. Rejecting the plan before mutation keeps the trust decision
+    sound.
     """
     if context.trust is None:
         return
-    reject_config_write_overlap(
-        context.trust, (proposal.path.path for proposal in plan.proposals)
-    )
+    targets = [proposal.path.path for proposal in plan.proposals]
+    if plan.lockfiles is not None:
+        targets.extend(plan.lockfiles.lockfiles)
+    reject_config_write_overlap(context.trust, targets)
 
 
 def _commit_with_metrics(context: _BumpContext, plan: BumpPlan) -> None:

@@ -52,13 +52,13 @@ the consuming-side trust boundary).
 A new `--trust-workspace-cargo-config` flag and a keyword-only
 `BumpOptions.trust_workspace_cargo_config` default to `False`, and neither can
 be set from `lading.toml` or an environment variable. Without consent, any
-selected workspace-root configuration file refuses the run, and any ancestor,
-`$CARGO_HOME`, or system source is refused outright. With consent, only the
-canonical workspace root's own `.cargo` configuration and its validated
-in-workspace includes are approved; ancestor, Cargo-home, and system sources
-stay refused. The original Cargo home is excluded by replacement: the session
-runs Cargo with a private home, so nothing under the operator's home is loaded
-or copied.
+selected workspace-root configuration file refuses the run, and any ancestor or
+system source is refused outright. With consent, only the canonical workspace
+root's own `.cargo` configuration and its validated in-workspace includes are
+approved; ancestor and system sources stay refused. The ambient Cargo home is
+excluded, not refused: the source selector omits that layer and the session
+runs Cargo with a private home, so nothing under the operator's home is loaded,
+copied, or rejected for its contents.
 
 ### Files stay in place; the child environment is replaced
 
@@ -106,7 +106,8 @@ injectable seam. `cli.bump` stops preloading the workspace so
   trusted environment. Neither option clears a refused *ancestor* source on its
   own: if an ancestor directory holds a `.cargo/config.toml`, every mode
   refuses until that source is removed or the bump runs from a checkout whose
-  ancestry carries no Cargo configuration.
+  ancestry carries no Cargo configuration. A file only in the ambient Cargo
+  home is excluded by the private home rather than refused.
 - The boundary is a Cargo-configuration policy, not an OS sandbox: approved
   settings may themselves run programs, a trusted installed toolchain is
   assumed, and a concurrent rewrite between the check and Cargo's read is not

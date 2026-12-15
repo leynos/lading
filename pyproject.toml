@@ -197,6 +197,15 @@ extend-ignore = [
 # a real runtime import because the annotations on `BumpChanges` must resolve
 # for the model checker, which a typing-only import would silently prevent.
 "lading/commands/bump_output.py" = ["docstring-missing-returns", "typing-only-first-party-import"]
+# These test helpers annotate a return with a type used only in that
+# annotation, so Ruff would move the import into `TYPE_CHECKING`. The function
+# annotations evaluate at definition time, so a typing-only import would raise
+# `NameError`, and the future import that would defer them is banned by the
+# df12 `redundant-future-annotations` (C9112) check at the 3.14 baseline. The
+# import therefore stays at runtime and this rule is scoped off for the file.
+"tests/unit/test_bump_cargo_gating.py" = ["typing-only-first-party-import"]
+"tests/unit/test_bump_cargo_wiring.py" = ["typing-only-first-party-import"]
+"tests/unit/test_bump_lockfile_config.py" = ["typing-only-first-party-import"]
 
 [tool.ruff.lint.flake8-type-checking]
 # Decorators that evaluate their target's annotations when the decorator runs.

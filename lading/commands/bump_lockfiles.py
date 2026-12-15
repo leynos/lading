@@ -45,7 +45,8 @@ class CargoLockfileRepository:
         lockfile override check.
     environ : cabc.Mapping[str, str] | None
         The environment the Cargo invocations receive, when the repository is
-        bound to a session. ``None`` reads :data:`os.environ`.
+        bound to a session. ``None`` reads :data:`os.environ`. It may be set
+        only together with ``runner``.
 
     Notes
     -----
@@ -55,11 +56,32 @@ class CargoLockfileRepository:
     configuration. A session-bound repository instead checks the approved
     configuration and the replacement environment, so validation and the Cargo
     invocations it guards observe the same inputs.
+
+    ``environ`` without ``runner`` is rejected: the metadata query receives only
+    the runner, so setting one environment for validation while the default
+    runner inherits another would let the checks and the Cargo invocations
+    disagree. Supply a session-bound runner whenever you set ``environ``.
     """
 
     runner: CommandRunner | None = None
     trust: CargoTrustSnapshot | None = None
     environ: cabc.Mapping[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        """Reject an environment that no runner would apply.
+
+        Raises
+        ------
+        ValueError
+            If ``environ`` is set without ``runner``.
+        """
+        if self.environ is not None and self.runner is None:
+            message = (
+                "CargoLockfileRepository cannot set environ without a runner: "
+                "the metadata query would not receive it, so validation and the "
+                "Cargo invocations would use different environments"
+            )
+            raise ValueError(message)
 
     def plan_lockfiles(
         self,

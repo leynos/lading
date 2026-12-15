@@ -1,11 +1,13 @@
 """Unit tests for the Cargo configuration probing helpers."""
 
+import stat
 from pathlib import Path
 
 import pytest
 
 from lading.commands.bump_cargo_config_probe import (
     MAX_CONFIG_BYTES,
+    examine_or_none,
     load_source,
 )
 from lading.utils.confinement import BumpPreflightError
@@ -39,3 +41,49 @@ def test_load_source_rejects_an_oversized_file(tmp_path: Path) -> None:
     assert "larger than" in str(excinfo.value), (
         "an oversized configuration must name the size bound"
     )
+
+
+def test_examine_or_none_follows_a_symlink(tmp_path: Path) -> None:
+    """Following links reports the target's status."""
+    target = _write(tmp_path / "real.toml", "")
+    link = tmp_path / "link.toml"
+    link.symlink_to(target)
+
+    status = examine_or_none(link)
+
+    assert status is not None, "the followed target must exist"
+    assert status.st_size == 0, "the followed status describes the regular target"
+
+
+def test_examine_or_none_reports_a_symlink_when_not_following(tmp_path: Path) -> None:
+    """Not following links reports the symlink itself."""
+    target = _write(tmp_path / "real.toml", "")
+    link = tmp_path / "link.toml"
+    link.symlink_to(target)
+
+    status = examine_or_none(link, follow_links=False)
+
+    assert status is not None, "the symlink must exist"
+    assert stat.S_ISLNK(status.st_mode), (
+        "the non-following status describes the symlink"
+    )
+
+
+def test_examine_or_none_returns_none_for_absence(tmp_path: Path) -> None:
+    """A missing path returns None."""
+    assert examine_or_none(tmp_path / "absent") is None, "a missing file has no status"
+
+
+def test_refuse_system_config_rejects_a_reported_file() -> None:
+    """A non-empty system probe refuses the run."""
+    from lading.commands.bump_cargo_freshness import refuse_system_config
+
+    with pytest.raises(BumpPreflightError):
+        refuse_system_config(lambda _root: (Path("/etc/cargo/config.toml"),))
+
+
+def test_refuse_system_config_accepts_a_clear_location() -> None:
+    """An empty system probe passes."""
+    from lading.commands.bump_cargo_freshness import refuse_system_config
+
+    refuse_system_config(lambda _root: ())

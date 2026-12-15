@@ -15,7 +15,6 @@ well as the workspace chain.
 """
 
 import collections.abc as cabc
-import os
 import typing as typ
 from pathlib import Path
 
@@ -67,13 +66,27 @@ def require_no_lockfile_override(
     environ: cabc.Mapping[str, str],
     workspace_root: Path,
     trust: CargoTrustSnapshot | None,
+    *,
+    ambient_override: str | None = None,
 ) -> None:
     """Reject a lockfile-path override from the environment or configuration.
 
-    The variable is read from the given mapping; a standalone caller that omits
-    it is honoured. Only a confined session (``trust`` set) strips the variable
-    from its child, so its ambient value is checked too and still refused. The
-    configuration check uses the approved sources under a trust decision.
+    The variable is read from the given mapping, plus the operator's ambient
+    value the caller captured before a session stripped it. A standalone caller
+    that omits the variable from both is honoured. The configuration check uses
+    the approved sources under a trust decision.
+
+    Parameters
+    ----------
+    environ : cabc.Mapping[str, str]
+        Environment the Cargo invocations receive.
+    workspace_root : Path
+        Canonical workspace root.
+    trust : CargoTrustSnapshot | None
+        The trust decision in force, or ``None`` for the standalone path.
+    ambient_override : str | None
+        The operator's ambient ``CARGO_RESOLVER_LOCKFILE_PATH``, captured at the
+        run's edge before a session stripped it; ``None`` when unset.
 
     Raises
     ------
@@ -81,26 +94,29 @@ def require_no_lockfile_override(
         If the environment variable or a configuration file sets a non-empty
         lockfile path.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
-    _reject_env_override(environ, trust)
+    reject_ambient_override(environ.get(_LOCKFILE_OVERRIDE_ENV_VAR) or ambient_override)
     _reject_config_override(workspace_root, environ, trust)
 
 
-def _reject_env_override(
-    environ: cabc.Mapping[str, str],
-    trust: CargoTrustSnapshot | None,
-) -> None:
-    """Reject a ``CARGO_RESOLVER_LOCKFILE_PATH`` override.
+def reject_ambient_override(override: str | None) -> None:
+    """Reject an explicit ``CARGO_RESOLVER_LOCKFILE_PATH`` value.
+
+    The ambient variable is captured once at the run's edge and passed here, so
+    this unit does not read :data:`os.environ` itself and a caller can supply a
+    synthetic value in tests.
+
+    Parameters
+    ----------
+    override : str | None
+        The operator's requested lockfile path, or :data:`None` when unset. A
+        session strips the variable from the child, so the session-bound
+        repository passes the value it captured before stripping.
 
     Raises
     ------
     BumpPreflightError
-        If the variable is set to a non-empty value.
+        If ``override`` is a non-empty value.
     """
-    override = environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
-    if override is None and trust is not None:
-        # Only a confined session strips the variable from its child; recover
-        # the operator's ambient request so it is still refused.
-        override = os.environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
     if override:
         message = (
             f"{_LOCKFILE_OVERRIDE_ENV_VAR} is set to {override!r}; unset it so "

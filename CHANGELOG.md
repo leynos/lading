@@ -44,6 +44,17 @@ All notable changes to `lading` are recorded here. The format follows
 
 ### Changed
 
+- **Breaking:** `lading bump` now confines the Cargo configuration a release
+  may load. By default it refuses to run `cargo metadata` and `cargo update`
+  under a workspace-root `.cargo/config.toml`, any configuration in an ancestor
+  directory or `/etc/cargo/config.toml`, and runs every bump-owned Cargo
+  command with a private `CARGO_HOME` and temporary directory, a
+  checkout-filtered `PATH`, and no inherited Cargo, Rust-wrapper,
+  registry-token, or Git variables. A reviewed workspace configuration is
+  loaded only with the new `--trust-workspace-cargo-config` flag, which cannot
+  be set from `lading.toml` or the environment. See the
+  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^2]
+
 - `lading bump` reports a git-tracked `Cargo.lock` beside a workspace member
   instead of leaving it silently stale. Cargo reads the outer workspace
   lockfile for a member manifest, so the member's own file is not regenerated;
@@ -52,3 +63,4 @@ All notable changes to `lading` are recorded here. The format follows
   refresh now matches this behaviour.[^1]
 
 [^1]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
+[^2]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).

@@ -31,18 +31,22 @@ _POSIX_FALLBACK_ROOTS: cabc.Sequence[Path] = (
 )
 
 
-def select_temp_parent(workspace_root: Path) -> Path:
+def select_temp_parent(
+    workspace_root: Path,
+    environ: cabc.Mapping[str, str],
+) -> Path:
     """Return a writable temporary parent outside the checkout.
 
     Each candidate is measured against the checkout and writability; the first
-    that qualifies is returned. Candidates come from the environment's own
-    temporary-directory lookup (which honours ``TMPDIR`` and, on Windows,
-    ``TEMP`` and ``TMP``) followed by the POSIX fallback roots.
+    that qualifies is returned. ``environ`` supplies ``TMPDIR`` and, on
+    Windows, ``TEMP``/``TMP``; the POSIX fallback roots are tried last.
 
     Parameters
     ----------
     workspace_root : Path
         Canonical workspace root the parent must lie outside.
+    environ : cabc.Mapping[str, str]
+        Environment naming the temporary directories to prefer.
 
     Returns
     -------
@@ -55,8 +59,12 @@ def select_temp_parent(workspace_root: Path) -> Path:
         If no candidate directory lies outside the checkout and is writable.
     """
     resolved_root = workspace_root.resolve()
-    candidates: list[Path] = [Path(tempfile.gettempdir())]
-    candidates.extend(_extra_temp_roots())
+    candidates: list[Path] = []
+    tmpdir = environ.get("TMPDIR")
+    if tmpdir:
+        candidates.append(Path(tmpdir))
+    candidates.extend(_extra_temp_roots(environ))
+    candidates.append(Path(tempfile.gettempdir()))
     candidates.extend(_POSIX_FALLBACK_ROOTS)
     for candidate in candidates:
         if _is_eligible(candidate, resolved_root):
@@ -70,8 +78,8 @@ def select_temp_parent(workspace_root: Path) -> Path:
     raise BumpPreflightError(message)
 
 
-def _extra_temp_roots() -> tuple[Path, ...]:
-    """Return the ``TEMP`` and ``TMP`` roots the environment names, if any.
+def _extra_temp_roots(environ: cabc.Mapping[str, str]) -> tuple[Path, ...]:
+    """Return the ``TEMP`` and ``TMP`` roots ``environ`` names, if any.
 
     ``tempfile.gettempdir()`` may already return one of these, but if it does
     not (for example when ``TMPDIR`` names a checkout-local directory it chose
@@ -84,7 +92,7 @@ def _extra_temp_roots() -> tuple[Path, ...]:
     """
     roots: list[Path] = []
     for name in ("TEMP", "TMP"):
-        value = os.environ.get(name)
+        value = environ.get(name)
         if value:
             roots.append(Path(value))
     return tuple(roots)
