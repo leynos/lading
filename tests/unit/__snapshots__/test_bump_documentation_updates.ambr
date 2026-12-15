@@ -22,6 +22,9 @@
   Updated version to 1.2.3 in 2 manifest(s):
   - Cargo.toml
   - crates/beta/Cargo.toml
+  
+  Remaining references to 0.1.0 (review by hand):
+  - README.md:5
   '''
 # ---
 # name: test_run_rewrites_workspace_and_target_fences
@@ -32,7 +35,6 @@
   - crates/beta/Cargo.toml
   - README.md (documentation)
   '''
-# ---
 # ---
 # name: test_run_transposes_workspace_readme_to_crates[excluded_crate]
   '''

@@ -185,7 +185,7 @@ def test_renderer_reconstructs_two_distant_edits(lines: list[str]) -> None:
         path=Path("/ws/README.md"), original=original, proposed=proposed
     )
 
-    rendered = bump_diff.format_documentation_diff([preview], Path("/ws"))
+    rendered = bump_diff.format_documentation_diff([preview], Path("/ws"), checked=1)
     hunks = _parse_hunks(rendered)
 
     assert len(hunks) >= 2, "edits at both ends must render as separate hunks"
@@ -199,12 +199,12 @@ def test_renderer_round_trips_short_documents(original: str, proposed: str) -> N
         path=Path("/ws/README.md"), original=original, proposed=proposed
     )
 
-    rendered = bump_diff.format_documentation_diff([preview], Path("/ws"))
+    rendered = bump_diff.format_documentation_diff([preview], Path("/ws"), checked=1)
 
     if original == proposed:
-        assert rendered == "No documentation changes.", (
-            "an unchanged pair must render the no-change text"
-        )
+        assert rendered == (
+            "No TOML fence or Cargo command needed updating in 1 documentation file(s)."
+        ), "an unchanged pair must render the no-diff sentence"
         return
     _assert_hunks_match(_parse_hunks(rendered), original, proposed)
 
@@ -231,19 +231,20 @@ def test_live_write_matches_proposal_bytes(
         read_source=lambda path: path.path.read_text(encoding="utf-8"),
     )
 
-    updates = bump_docs._prepare_documentation_updates_with_sources(
+    result = bump_docs.prepare_documentation_pass(
         tmp_path,
         config_module.DocumentationConfig(globs=("README.md",)),
         request,
     )
-    assert updates, "the targeted dependency fence must produce an update"
+    assert result.checked == 1, "the targeted file must be examined"
+    (update,) = result.updates
+    assert update.changed, "the targeted dependency fence must produce an update"
 
     builder = bump_plan_builder.PlanBuilder(root=tmp_path)
-    for path, _source, content in updates:
-        builder.propose(path, content, bump_plan.WriteCategory.DOCUMENTATION)
+    builder.propose(update.path, update.proposed, bump_plan.WriteCategory.DOCUMENTATION)
     bump_plan.commit_plan(builder.build(target_version="1.2.3", lockfiles=None))
 
-    assert readme.read_bytes() == updates[0][2].encode("utf-8"), (
+    assert readme.read_bytes() == update.proposed.encode("utf-8"), (
         "the committed bytes must equal the prepared documentation content"
     )
 
@@ -258,7 +259,7 @@ def test_reconstruction_rejects_an_omitted_hunk() -> None:
         path=Path("/ws/README.md"), original=original, proposed=proposed
     )
 
-    rendered = bump_diff.format_documentation_diff([preview], Path("/ws"))
+    rendered = bump_diff.format_documentation_diff([preview], Path("/ws"), checked=1)
     hunks = _parse_hunks(rendered)
     assert len(hunks) == 2, "distant edits must render as two separate hunks"
 

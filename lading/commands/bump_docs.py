@@ -6,9 +6,9 @@ snippets in README files) and rewrites version entries to match the target
 workspace version. When ``bump.documentation.command_languages`` is set, it
 also rewrites versions in ``cargo add``, ``cargo install``, and
 ``cargo binstall`` commands inside fences of those languages. The exported
-``prepare_documentation_updates`` returns ``(path, text)`` rows;
-``_prepare_documentation_updates_with_sources`` is the private worker that also
-returns the source text it read, so the documentation preview and the write
+``prepare_documentation_updates`` returns ``(path, text)`` rows.
+``prepare_documentation_pass`` is the public worker that also returns every
+selected file's source and proposal, so the documentation preview and the write
 share one snapshot. The rewriting helpers ``rewrite_markdown_toml_fences`` and
 ``update_toml_snippet_versions`` remain independently testable.
 
@@ -47,6 +47,8 @@ from lading.commands.bump_docs_fences import (
     rewrite_markdown_toml_fences,
     update_toml_snippet_versions,
 )
+from lading.commands.bump_docs_references import remaining_references
+from lading.commands.bump_preview import RemainingReference
 from lading.utils.confinement import (
     ConfinedPath,
     GlobOptions,
@@ -57,7 +59,10 @@ from lading.utils.confinement import (
 from lading.utils.text import normalize_newlines
 
 __all__ = [
+    "DocumentationPass",
+    "DocumentationUpdate",
     "DocumentationUpdateRequest",
+    "prepare_documentation_pass",
     "prepare_documentation_updates",
     "rewrite_markdown_toml_fences",
     "update_toml_snippet_dependencies",
@@ -83,11 +88,60 @@ class DocumentationUpdateRequest:
     read_source : cabc.Callable[[ConfinedPath], str]
         Reader that returns the current or earlier proposed source text, with
         newline sequences intact. The rewrite normalizes them to LF.
+    previous_versions : tuple[str, ...]
+        Versions the workspace recorded before this bump. The advisory looks
+        for these in the proposed text so an operator sees what the rewrite
+        deliberately left alone.
     """
 
     target_version: str
     updated_crates: frozenset[str]
     read_source: cabc.Callable[[ConfinedPath], str]
+    previous_versions: tuple[str, ...] = ()
+
+
+@dc.dataclass(frozen=True, slots=True)
+class DocumentationUpdate:
+    """One selected documentation file and the rewrite prepared for it.
+
+    Attributes
+    ----------
+    path : ConfinedPath
+        The selected file.
+    source : str
+        The exact raw text the rewrite read.
+    proposed : str
+        The complete text the rewrite would write.
+    changed : bool
+        Whether ``proposed`` differs from ``source``.
+    """
+
+    path: ConfinedPath
+    source: str
+    proposed: str
+    changed: bool
+
+
+@dc.dataclass(frozen=True, slots=True)
+class DocumentationPass:
+    """The result of one documentation-update pass.
+
+    Attributes
+    ----------
+    updates : tuple[DocumentationUpdate, ...]
+        One entry per selected file, sorted by display path. Entries are kept
+        even when nothing changed, because the report states how many files the
+        pass examined.
+    remaining : tuple[RemainingReference, ...]
+        Previous-version references that survived the rewrite, sorted by path
+        and line.
+    checked : int
+        Number of selected files the pass read.
+    """
+
+    updates: tuple[DocumentationUpdate, ...]
+    remaining: tuple[RemainingReference, ...]
+    checked: int
 
 
 def _documentation_matches(
@@ -135,24 +189,24 @@ def prepare_documentation_updates(
     BumpTargetExaminationError
         If a directory or selected file cannot be examined.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by expand_confined_glob
+    result = prepare_documentation_pass(workspace_root, documentation, request)
     return tuple(
-        (path, updated_text)
-        for path, _source, updated_text in _prepare_documentation_updates_with_sources(
-            workspace_root, documentation, request
-        )
+        (update.path, update.proposed) for update in result.updates if update.changed
     )
 
 
-def _prepare_documentation_updates_with_sources(
+def prepare_documentation_pass(
     workspace_root: Path,
     documentation: config_module.DocumentationConfig,
     request: DocumentationUpdateRequest,
-) -> tuple[tuple[ConfinedPath, str, str], ...]:
-    """Return each documentation write with the source text it read.
+) -> DocumentationPass:
+    """Return every selected file's source and proposal, plus the advisory.
 
-    The extra source value lets a caller show exactly what the rewrite
-    consumed without reading the file a second time, which could observe a
-    different file and leave a preview that does not match the plan.
+    The source value lets a caller show exactly what the rewrite consumed
+    without reading the file a second time, which could observe a different
+    file and leave a preview that does not match the plan. Unchanged files stay
+    in the result so the report can state how many files were examined, and so
+    their surviving references are reported.
 
     Parameters
     ----------
@@ -161,14 +215,14 @@ def _prepare_documentation_updates_with_sources(
     documentation : config_module.DocumentationConfig
         Configured glob, exclusion, and command fence language patterns.
     request : DocumentationUpdateRequest
-        Target version, crate names, and the reader for selected files.
+        Target version, crate names, the reader for selected files, and the
+        previous versions to look for.
 
     Returns
     -------
-    tuple[tuple[ConfinedPath, str, str], ...]
-        Confined paths, the exact source text read, and their complete
-        rewritten text, sorted by display path. Excluded files and files
-        without a change are omitted.
+    DocumentationPass
+        One update per selected file, the surviving references, and the number
+        of files read, all sorted deterministically.
 
     Raises
     ------
@@ -180,18 +234,33 @@ def _prepare_documentation_updates_with_sources(
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by expand_confined_glob
     dependency_targets = {name for name in request.updated_crates if name}
     excluded = _excluded_parts(workspace_root, documentation.exclude)
-    updates: list[tuple[ConfinedPath, str, str]] = []
+    updates: list[DocumentationUpdate] = []
+    remaining: list[RemainingReference] = []
     for match in _documentation_targets(
         workspace_root, documentation.globs, excluded=excluded
     ):
         source = request.read_source(match)
-        updated_text, changed = _rewrite_source(
+        proposed, changed = _rewrite_source(
             source, documentation, dependency_targets, request.target_version
         )
-        if not changed:
-            continue
-        updates.append((match, source, updated_text))
-    return tuple(sorted(updates, key=lambda update: update[0].display))
+        updates.append(
+            DocumentationUpdate(
+                path=match, source=source, proposed=proposed, changed=changed
+            )
+        )
+        remaining.extend(
+            RemainingReference(
+                path=match.path, line=reference.line, version=reference.version
+            )
+            for reference in remaining_references(proposed, request.previous_versions)
+        )
+    updates.sort(key=lambda update: update.path.display)
+    remaining.sort(
+        key=lambda reference: (str(reference.path), reference.line, reference.version)
+    )
+    return DocumentationPass(
+        updates=tuple(updates), remaining=tuple(remaining), checked=len(updates)
+    )
 
 
 def _documentation_targets(

@@ -144,7 +144,19 @@ handling workspace READMEs.
     guide is left alone while selected documents are rewritten, and that a
     protected fence survives beside a rewritten fence in both live and dry-run
     runs.
-- [x] 2.2.4. Implement workspace README handling.
+- [x] 2.2.4. Report documentation references the pass leaves behind (closes
+  `#452`).
+  - **Outcome:** After the documentation pass, `lading bump` lists the
+    surviving references to the previous version as `path:line`, in live and
+    dry runs, honouring the `<!-- lading: no-bump -->` marker per line and per
+    protected fence. The no-diff sentence names what was checked and how many
+    files it covered, and a same-version re-run states whether the
+    documentation and lockfile stages ran.
+  - **Completion Criteria:** Unit, property, `bump.run`, and subprocess CLI
+    scenarios prove the match boundaries, the exemption rules, the rendered
+    advisory, the reworded no-diff sentence, and the stage disclosure, with the
+    rewrite, preflight, previews, and lockfile behaviour unchanged.
+- [x] 2.2.5. Implement workspace README handling.
   - **Outcome:** The `bump` command copies the workspace `README.md` to member
     crates that have `package.readme.workspace = true` set, rewriting relative
     Markdown links for the crate directory.

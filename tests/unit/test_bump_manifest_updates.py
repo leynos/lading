@@ -295,14 +295,18 @@ def test_run_uses_loaded_configuration_and_workspace(
             test_id="live",
             dry_run=False,
             expected_message=(
-                "No manifest changes required; all versions already 0.1.0."
+                "No manifest changes required; all versions already 0.1.0. "
+                "Documentation pass checked 0 file(s); lockfile regeneration "
+                "skipped because no manifest changed."
             ),
         ),
         _NoChangeScenario(
             test_id="dry-run",
             dry_run=True,
             expected_message=(
-                "Dry run; no manifest changes required; all versions already 0.1.0."
+                "Dry run; no manifest changes required; all versions already "
+                "0.1.0. Documentation pass checked 0 file(s); lockfile "
+                "regeneration skipped because no manifest changed."
             ),
         ),
     ],
@@ -335,6 +339,9 @@ def test_run_reports_when_versions_already_match(
             configuration=configuration,
             workspace=workspace,
         ),
+    )
+    assert message == scenario.expected_message, (
+        "the no-op message must disclose the documentation and lockfile stages"
     )
     assert message == snapshot, (
         "both live and dry-run no-op bumps must report the canonical message"

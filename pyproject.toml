@@ -576,6 +576,14 @@ reason = "Type-checking import blocks, each listing the types that module alone 
 
 [[tool.duplication_gate.allow]]
 members = [
+    "lading/commands/bump_plan.py",
+    "lading/commands/bump_manifest_rewrite_strings.py",
+    "lading/commands/publish_provenance_checks.py",
+]
+reason = "Type-checking import blocks, each listing the annotations its own module resolves under TYPE_CHECKING. The bump plan names its preview, lockfile-plan and confined-path types; the rewrite-string helpers name their tomlkit and configuration types; the provenance checks name their repository, configuration and workspace types. The sets barely overlap, so the shared region is the `if typ.TYPE_CHECKING:` preamble itself rather than any shared logic. Extracting that preamble would force three unrelated layers onto one typing module and would not remove the imports below it."
+
+[[tool.duplication_gate.allow]]
+members = [
     "lading/cli_helpers.py",
     "lading/runtime/subprocess_runner.py",
     "lading/toml_coerce/_mappings.py",

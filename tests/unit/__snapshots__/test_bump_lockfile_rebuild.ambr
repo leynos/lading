@@ -36,5 +36,5 @@
   '''
 # ---
 # name: test_run_skips_lockfile_rebuild[versions_already_match]
-  'No manifest changes required; all versions already 0.1.0.'
+  'No manifest changes required; all versions already 0.1.0. Documentation pass checked 0 file(s); lockfile regeneration skipped because no manifest changed.'
 # ---

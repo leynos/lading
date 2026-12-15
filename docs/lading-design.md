@@ -579,7 +579,8 @@ lading bump <new_version> [--dry-run] [--diff]
   mutation, even when it would have excluded nothing.
 - A TOML fence can opt out individually through
   `<!-- lading: no-bump -->` (issue #372). The marker lives in `NO_BUMP_MARKER`
-  in `lading.commands.bump_docs_markdown`, matched case-sensitively with
+  in `lading.commands.bump_docs_markers` and is re-exported by
+  `lading.commands.bump_docs_markdown`, matched case-sensitively with
   whitespace tolerance inside the comment. It is associated through the
   contiguous run of comment-only `html_block` tokens directly before the fence
   at the fence's own nesting level. A blank line is tolerated because
@@ -600,6 +601,22 @@ lading bump <new_version> [--dry-run] [--diff]
   keeping with the manifest pass: a `target` value given as an inline table or
   a scalar, a selector whose value is an inline table, a dependency table below
   one selector level, and a dependency section written as an inline table.
+- The pass reports what it leaves behind (issue #452). After rewriting, it scans
+  the proposed text for each previous version, which is the `package.version`
+  of a non-excluded workspace crate in the pre-bump graph minus the target. A
+  whole-token matcher admits a `v` or `V` release prefix and refuses a longer
+  version, a pre-release or build-metadata suffix, and a fourth numeric
+  component. Survivors are reported as `path:line` under
+  `Remaining references to <version> (review by hand):` in live and dry runs;
+  line numbers describe the proposed text. The marker exempts a line that
+  carries it, the line directly below a marker-only line, and every line of a
+  protected fence. The scan runs over the proposal rather than the source, so a
+  reference the rewrite already edited is never reported. The pass also reports
+  how many selected files it examined, and `LockfileStage` records whether
+  lockfile regeneration ran, was skipped for lack of a manifest change, or was
+  disabled, so a same-version re-run states which stages ran. The no-diff
+  sentence names the fences and the checked count instead of saying
+  `No documentation changes.` (ADR-014 amendment, ADR-018).
 - The publish workflow stages a clean workspace copy in a temporary directory
   before packaging. The staging directory must live outside the source tree to
   avoid recursive copies. `publish_staging_tree.copy_workspace_tree` passes

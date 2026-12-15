@@ -60,16 +60,21 @@ def test_prepare_documentation_updates_reads_each_source_once(
         read_source=read_source,
     )
 
-    ((path, source, content),) = bump_docs._prepare_documentation_updates_with_sources(
+    result = bump_docs.prepare_documentation_pass(
         tmp_path,
         config_module.DocumentationConfig(globs=("README.md",)),
         request,
     )
 
-    assert path.path == readme_path, "the update must name the selected file"
+    (update,) = result.updates
+    assert update.path.path == readme_path, "the update must name the selected file"
     assert reads == [readme_path], "each selected file must be read exactly once"
-    assert source == original, "the preview source must be the text that was read"
-    assert 'alpha = "1.2.3"' in content, "the rewrite must target the dependency"
+    assert update.source == original, (
+        "the preview source must be the text that was read"
+    )
+    assert 'alpha = "1.2.3"' in update.proposed, (
+        "the rewrite must target the dependency"
+    )
 
 
 def test_public_prepare_documentation_updates_keeps_two_value_rows(
@@ -112,8 +117,16 @@ def test_prepare_documentation_records_no_preview_without_a_write(
 
     monkeypatch.setattr(
         bump_docs,
-        "_prepare_documentation_updates_with_sources",
-        lambda *_args: ((confined, text, text),),
+        "prepare_documentation_pass",
+        lambda *_args: bump_docs.DocumentationPass(
+            updates=(
+                bump_docs.DocumentationUpdate(
+                    path=confined, source=text, proposed=text, changed=False
+                ),
+            ),
+            remaining=(),
+            checked=1,
+        ),
     )
     plan = bump_pipeline._prepare_plan(context, "1.2.3")
 
@@ -262,7 +275,7 @@ def test_prepare_documentation_updates_propagates_reader_failure(
     )
 
     with pytest.raises(BumpTargetExaminationError, match="boom"):
-        bump_docs._prepare_documentation_updates_with_sources(
+        bump_docs.prepare_documentation_pass(
             tmp_path,
             config_module.DocumentationConfig(globs=("README.md",)),
             request,

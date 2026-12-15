@@ -492,6 +492,68 @@ the summary when a terminal merges both streams.
 `--diff` requires `--dry-run`. A live run rejects the flag with
 `--diff requires --dry-run` and modifies no files.
 
+When neither a TOML fence nor a configured Cargo command needed rewriting, the
+diff section says what the pass checked:
+
+```console
+Documentation diff:
+No TOML fence or Cargo command needed updating in 2 documentation file(s).
+```
+
+### References the documentation pass leaves behind
+
+The rewrite is deliberately narrow: it edits TOML fences and, when
+`command_languages` is configured, Cargo commands. Release URLs, prose, and
+YAML or JSON snippets are left alone, because some of them record history that
+must not move. To keep that decision visible, every bump lists the surviving
+references to the previous version, in live and dry runs alike:
+
+```console
+$ lading bump 0.1.0 --dry-run
+Dry run; would update version to 0.1.0 in 1 manifest(s):
+- Cargo.toml
+
+Remaining references to 0.1.0-beta4 (review by hand):
+- README.md:3
+- README.md:5
+- docs/users-guide.md:88
+```
+
+A previous version is the version a non-excluded workspace crate recorded
+before the bump, without the target. The report matches it as a whole token, so
+`1.0.1` and `1.0.0-rc1` are not mistaken for `1.0.0`, and a `v` or `V` release
+prefix is accepted. A token that is part of a longer word or tag is not
+matched, so a URL ending in `crate-v1.0.0` is left out unless the matched token
+stands alone. Each line is reported once per version it names. Line numbers
+describe the documentation pass's own proposal. A later stage that replaces the
+same file, such as a transposed crate README, can shift those lines or remove
+the text they pointed at, and the `--diff` output then shows the final planned
+text instead. The advisory therefore always describes the documentation pass's
+proposal rather than the file's final contents.
+
+To acknowledge a reference the release should not change, put
+`<!-- lading: no-bump -->` on the line itself. A marker that stands alone on
+its own line also acknowledges the line directly below it, which matches how
+the fence convention is written. A marker after prose on a shared line
+acknowledges only that line, not the next one. A marker above a fenced block
+acknowledges the whole fence. An acknowledged line is never reported. This is
+the same marker that protects a TOML fence from rewriting; see
+[Keep historical examples at their published versions](#keep-historical-examples-at-their-published-versions).
+
+A bump that finds nothing left to change still states what it examined:
+
+```console
+$ lading bump 1.2.3
+No manifest changes required; all versions already 1.2.3. Documentation pass
+checked 2 file(s); lockfile regeneration skipped because no manifest changed.
+```
+
+The lockfile clause reports what the lockfile stage did:
+`skipped because no manifest changed` when regeneration is enabled but nothing
+moved, `disabled` when configuration or a flag turned it off, and
+`reported destinations` when it ran. The documentation clause is omitted when
+no documentation file was selected.
+
 After updating manifest versions, `lading bump` automatically refreshes any
 git-tracked `Cargo.lock` files (excluding those under `target/`) that have an
 adjacent `Cargo.toml`, plus any additional manifests listed in
@@ -730,6 +792,13 @@ appear in the bump summary. Both controls affect documentation rewriting only.
 Workspace README adoption still copies the workspace `README.md` to every crate
 that sets `readme.workspace = true`, and a protected fence in that README is
 copied in its original form.
+
+The marker also acknowledges a reference in the
+[remaining-references report](#references-the-documentation-pass-leaves-behind):
+a protected fence's body lines are never listed, a marker on a line
+acknowledges that line, and a marker standing alone on its own line
+acknowledges the line directly below it. A marker placed after prose on a
+shared line acknowledges only that line.
 
 `exclude` and the marker were introduced in lading 0.5.0. Earlier releases
 reject `exclude` as an unknown `bump.documentation` key, so a workspace that

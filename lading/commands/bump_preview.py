@@ -48,3 +48,26 @@ class DocumentationPreview:
     path: Path
     original: str
     proposed: str
+
+
+@dc.dataclass(frozen=True, slots=True)
+class RemainingReference:
+    """One previous-version reference the documentation pass left behind.
+
+    A survivor is reported so an operator can decide, line by line, whether it
+    must move with this release or records history. It carries the file, the
+    1-based line in the proposed text, and the previous version the line names.
+
+    Parameters
+    ----------
+    path : Path
+        The documentation file that still references the version.
+    line : int
+        1-based line number in the proposed text.
+    version : str
+        The previous version, without any ``v`` prefix.
+    """
+
+    path: Path
+    line: int
+    version: str

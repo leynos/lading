@@ -1314,31 +1314,49 @@ default. The `pyproject.toml` per-file exception for
 `bump_prepare.prepare_documentation` passes `PlanBuilder.read_raw` as the
 reader to the internal `bump_docs._prepare_documentation_updates_with_sources`.
 That read uses `newline=""`, so CRLF and lone-CR sequences survive for the
-diff, and the update tuple returns the exact source text the rewrite consumed
-alongside the LF proposal. The stage passes that source to
+diff, and each `DocumentationUpdate` returns the exact source text the rewrite
+consumed alongside the LF proposal and a `changed` flag. The worker returns a
+`DocumentationPass` holding one update per **selected** file — unchanged files
+included, so the report can state how many files were examined — plus the
+surviving references and the checked count. The stage passes that source to
 `PlanBuilder.propose(..., observed=source)`, so neither the preview nor the
 proposal comes from a second, possibly different read. The stage records the
 preview only when `propose` reports that a write remains. `propose` removes any
 recorded preview when it removes a write that a later stage restored, and both
 are keyed by the target's filesystem identity rather than its spelling. The
 exported `prepare_documentation_updates` keeps its established `(path, text)`
-rows and projects the worker's result. `BumpPlan.document_previews` and
-`BumpChanges.document_previews` carry the previews in preparation order; the
-renderer sorts them.
+rows, projects the worker's changed updates, and omits unchanged files.
+`BumpPlan` and `BumpChanges` carry the previews in preparation order; the
+renderer sorts them. They also carry `documentation_checked` and
+`remaining_references`, which `bump_prepare._previous_versions` derives from
+the non-excluded workspace crates minus the target version.
+
+`lading.commands.bump_output.LockfileStage` records what the lockfile stage
+did, or would do, so the no-change message can distinguish a skip from a
+disabled configuration. `bump_pipeline._lockfile_stage` is its only producer:
+`DISABLED` when `rebuild_lockfiles` is not true, `SKIPPED` when regeneration is
+enabled but `_plan_lockfiles` returned no plan, and `REGENERATED` when a plan
+exists. `changes_from_plan` defaults to `DISABLED` for callers that never
+consult it.
 
 `lading/commands/bump_diff.py` owns `format_documentation_diff` and
 `sorted_documentation_previews`. The renderer sorts by `str(path)`, splits file
 lines only at CR and LF while keeping each terminator, and passes the two line
 lists to `difflib.unified_diff(..., lineterm="\n")`. It marks unterminated
 lines with `\ No newline at end of file` and selects a CRLF or CR notice from
-the original terminators. It is a pure function of the previews and the
-workspace root.
+the original terminators. It is a pure function of the previews, the workspace
+root, and the required keyword-only `checked` count, which the no-diff sentence
+names.
 
-### Shared newline normalization (`lading/utils/text.py`)
+### Shared line model and newline normalization (`lading/utils/text.py`)
 
-`lading/utils/text.py` owns `normalize_newlines(text)`, the single shared
-conversion for bump preparation and planning. It replaces CRLF sequences, then
-lone CR sequences, with LF.
+`lading/utils/text.py` owns `source_lines(text)` and `normalize_newlines(text)`.
+`source_lines` splits on CR, LF, and CRLF only, so reported line numbers agree
+with MarkdownIt token maps; `str.splitlines` would also split on U+2028 and
+misalign them. Its consumers are the fence renderer, the marker module, and the
+previous-version advisory. `normalize_newlines` is the single shared conversion
+for bump preparation and planning. It replaces CRLF sequences, then lone CR
+sequences, with LF.
 
 Its callers are the documentation worker in `lading/commands/bump_docs.py`,
 which normalizes the source before the fence rewrite, and `PlanBuilder.propose`
@@ -1465,20 +1483,43 @@ the thread that holds it.
 
 #### Documentation fence protection and exclusions
 
-`lading.commands.bump_docs_markdown` owns Markdown fence discovery and
-rendering. It exports the public `NO_BUMP_MARKER` constant,
-`<!-- lading: no-bump -->`. A TOML fence is protected when the marker appears
-in the contiguous run of comment-only `html_block` tokens directly before it at
-the fence's own nesting level. A non-comment HTML block, prose, a heading,
-another fence, or a container boundary ends the run; marker text inside a fence
-body is fence content. Protected fences are copied from the source text rather
-than re-rendered, so indentation, closing marker, and final newline survive.
-The documentation pass normalizes line endings to LF before copying, and the
+`lading.commands.bump_docs_markers` owns the marker spelling (`NO_BUMP_MARKER`,
+`<!-- lading: no-bump -->`), its association rules, and the query that reports
+which source lines a reader has acknowledged. `bump_docs_markdown` re-exports
+`NO_BUMP_MARKER` so the established import path keeps working, and both the
+fence renderer and the previous-version advisory consume `is_fence_protected`.
+Do not re-derive the association anywhere else; a second copy would drift from
+the rewrite.
+
+A TOML fence is protected when the marker appears in the contiguous run of
+comment-only `html_block` tokens directly before it at the fence's own nesting
+level. A non-comment HTML block, prose, a heading, another fence, or a
+container boundary ends the run; marker text inside a fence body is fence
+content. Protected fences are copied from the source text rather than
+re-rendered, so indentation, closing marker, and final newline survive. The
+documentation pass normalizes line endings to LF before copying, and the
 dry-run diff discloses a CRLF or CR normalization; a file with no other change
 is not written. The snippet callback is not invoked for a protected fence, and
 it cannot set the document-level change flag. Protection is opt-in at the
 shared scanner: the TOML pass requests it, while the command pass leaves it off
 so a marker does not suppress a Cargo command rewrite.
+
+`exempt_line_numbers` exposes the marker to the advisory. A line is exempt when
+it carries the marker, when it directly follows a marker-only line, or when it
+lies inside a protected fence. The own-line form matches the documented fence
+convention, so a historical paragraph can be acknowledged by putting the marker
+on the line above it.
+
+`lading.commands.bump_docs_references` owns the previous-version advisory. Its
+`remaining_references` is a pure function of the proposed text and a version
+collection: it compiles one whole-token matcher per version, skips exempt
+lines, and returns one `LineReference` per matching line and version, sorted.
+Matching accepts a `v` or `V` prefix and refuses a longer token, a pre-release
+or build-metadata suffix, and a fourth numeric component.
+`lading.utils.text.source_lines` supplies the line model, so reported numbers
+agree with MarkdownIt token maps; it lives in `utils.text` because the marker
+module, the renderer, and the advisory all need it and a module-level import in
+`bump_docs_markdown` would cycle.
 
 `lading.commands.bump_docs` owns selection. `prepare_documentation_updates`
 expands `bump.documentation.exclude` through the same

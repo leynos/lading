@@ -9,7 +9,7 @@
   '''
 # ---
 # name: test_a_repeated_bump_reports_no_documentation_change
-  'No manifest changes required; all versions already 1.2.3.'
+  'No manifest changes required; all versions already 1.2.3. Documentation pass checked 1 file(s); lockfile regeneration disabled.'
 # ---
 # name: test_an_unconfigured_language_keeps_the_command
   '''
@@ -17,6 +17,9 @@
   - Cargo.toml
   - crates/alpha/Cargo.toml
   - crates/beta/Cargo.toml
+  
+  Remaining references to 0.1.0 (review by hand):
+  - README.md:4
   '''
 # ---
 # name: test_an_unconfigured_language_keeps_the_command[readme]
@@ -43,6 +46,10 @@
   Updated version to 1.2.3 in 2 manifest(s):
   - Cargo.toml
   - crates/beta/Cargo.toml
+  
+  Remaining references to 0.1.0 (review by hand):
+  - README.md:4
+  - README.md:5
   '''
 # ---
 # name: test_overlapping_globs_report_a_changed_file_once

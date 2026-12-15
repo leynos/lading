@@ -31,6 +31,7 @@ formatting (issue #95); no other module may re-declare them.
 
 import collections.abc as cabc
 import dataclasses as dc
+import enum
 
 # ``Path`` is imported at runtime (not under ``TYPE_CHECKING``) so CrossHair can
 # resolve the annotations on the pure helpers when model-checking their
@@ -40,10 +41,29 @@ from pathlib import Path
 
 from lading.commands.bump_lockfile_bypass import BypassedLockfile
 from lading.commands.bump_preview import DocumentationPreview as DocumentationPreview
+from lading.commands.bump_preview import RemainingReference as RemainingReference
 
 _SINGLE_CHANGE_CATEGORY_COUNT = 1
 _PAIRED_CHANGE_CATEGORY_COUNT = 2
 _ROOT_LOCKFILE = "Cargo.lock"
+
+
+class LockfileStage(enum.Enum):
+    """What the lockfile stage did, or would do, for one bump run.
+
+    The three members are mutually exclusive outcomes the no-change message can
+    report, so a re-run can say whether the lockfile work happened at all
+    instead of implying the whole bump was finished.
+    """
+
+    REGENERATED = enum.auto()
+    """Lockfile regeneration ran and reported destinations."""
+
+    SKIPPED = enum.auto()
+    """Regeneration is enabled, but no manifest changed, so it was skipped."""
+
+    DISABLED = enum.auto()
+    """Configuration or a flag turned lockfile regeneration off."""
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -73,6 +93,13 @@ class BumpChanges:
         lockfile Cargo reads instead. They annotate the body without counting
         as a change category, so a run that changed nothing still renders the
         no-change message.
+    documentation_checked : int
+        How many documentation files the pass examined, whether or not they
+        changed. Zero when the pass did not run.
+    remaining_references : Sequence[RemainingReference]
+        Previous-version references the pass left in place for review.
+    lockfile_stage : LockfileStage
+        What the lockfile stage did, or would do.
     """
 
     manifests: cabc.Sequence[Path] = ()
@@ -81,6 +108,9 @@ class BumpChanges:
     transposed_readmes: cabc.Sequence[Path] = ()
     document_previews: cabc.Sequence[DocumentationPreview] = ()
     bypassed: cabc.Sequence[BypassedLockfile] = ()
+    documentation_checked: int | None = None
+    remaining_references: cabc.Sequence[RemainingReference] = ()
+    lockfile_stage: LockfileStage = LockfileStage.DISABLED
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -142,14 +172,108 @@ def _build_changes_description(counts: _ChangeCounts) -> str:
     return f"{', '.join(parts[:-1])}, and {parts[-1]}"
 
 
-def _format_no_changes_message(target_version: str, *, dry_run: bool) -> str:
-    """Format message when no changes are required."""
-    if dry_run:
-        return (
-            "Dry run; no manifest changes required; "
-            f"all versions already {target_version}."
-        )
-    return f"No manifest changes required; all versions already {target_version}."
+def _format_no_changes_message(
+    target_version: str,
+    *,
+    dry_run: bool,
+    documentation_checked: int | None = None,
+    lockfile_stage: LockfileStage = LockfileStage.DISABLED,
+) -> str:
+    """Format message when no changes are required.
+
+    Parameters
+    ----------
+    target_version : str
+        Version the manifests already carry.
+    dry_run : bool
+        Whether the run previewed rather than applied changes.
+    documentation_checked : int | None
+        Documentation files the pass examined. ``None`` omits the clause for a
+        caller that never ran the pass; ``0`` still reports that the pass ran
+        and matched no documentation file.
+    lockfile_stage : LockfileStage
+        What the lockfile stage did, or would do.
+
+    Returns
+    -------
+    str
+        The no-change sentence plus the stage disclosure when a pass ran.
+    """
+    no_change = f"No manifest changes required; all versions already {target_version}."
+    message = f"Dry run; no{no_change[2:]}" if dry_run else no_change
+    if documentation_checked is None:
+        return message
+    return (
+        f"{message} Documentation pass checked {documentation_checked} file(s); "
+        f"{_lockfile_clause(lockfile_stage)}"
+    )
+
+
+def _lockfile_clause(stage: LockfileStage) -> str:
+    """Return the no-change sentence's lockfile-stage clause.
+
+    ``REGENERATED`` is named explicitly even though the no-change path cannot
+    reach it today: a manifest change is what makes the plan carry lockfile
+    destinations, and a manifest change means the caller does not take the
+    no-change path. Naming it keeps a future stage from falling through a
+    wildcard and silently borrowing another stage's wording.
+
+    Returns
+    -------
+    str
+        A clause that reads as a continuation of the documentation clause.
+    """
+    match stage:
+        case LockfileStage.SKIPPED:
+            return "lockfile regeneration skipped because no manifest changed."
+        case LockfileStage.DISABLED:
+            return "lockfile regeneration disabled."
+        case LockfileStage.REGENERATED:
+            return "lockfile regeneration reported destinations."
+
+
+def _format_remaining_references(
+    changes: BumpChanges,
+    workspace_root: Path,
+) -> list[str]:
+    """Return the advisory lines for ``changes``, grouped by version.
+
+    Parameters
+    ----------
+    changes : BumpChanges
+        The bump report, whose ``remaining_references`` may be empty.
+    workspace_root : Path
+        Workspace root used to render workspace-relative paths.
+
+    Returns
+    -------
+    list[str]
+        An empty list when nothing survived, otherwise a blank-line-prefixed
+        block of one heading per version followed by ``- path:line`` rows.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> changes = BumpChanges(
+    ...     remaining_references=(
+    ...         RemainingReference(path=Path("/ws/README.md"), line=3, version="1.0.0"),
+    ...     )
+    ... )
+    >>> _format_remaining_references(changes, Path("/ws"))
+    ['', 'Remaining references to 1.0.0 (review by hand):', '- README.md:3']
+    """
+    if not changes.remaining_references:
+        return []
+    grouped: dict[str, list[RemainingReference]] = {}
+    for reference in changes.remaining_references:
+        grouped.setdefault(reference.version, []).append(reference)
+    lines = [""]
+    for version in sorted(grouped):
+        lines.append(f"Remaining references to {version} (review by hand):")
+        for reference in grouped[version]:
+            relative = _format_manifest_path(reference.path, workspace_root)
+            lines.append(f"- {relative}:{reference.line}")
+    return lines
 
 
 def _format_header(description: str, target_version: str, *, dry_run: bool) -> str:
@@ -179,8 +303,15 @@ def _format_result_message(
     workspace_root: Path,
 ) -> str:
     """Summarise the bump outcome for CLI presentation."""
+    advisory = _format_remaining_references(changes, workspace_root)
     if not _has_changes(changes):
-        return _format_no_changes_message(target_version, dry_run=dry_run)
+        message = _format_no_changes_message(
+            target_version,
+            dry_run=dry_run,
+            documentation_checked=changes.documentation_checked,
+            lockfile_stage=changes.lockfile_stage,
+        )
+        return "\n".join([message, *advisory])
 
     description = _build_changes_description(_change_counts(changes))
     header = _format_header(description, target_version, dry_run=dry_run)
@@ -204,7 +335,7 @@ def _format_result_message(
         _format_bypassed_lockfile(entry, workspace_root)
         for entry in sorted(changes.bypassed, key=lambda item: item.lockfile.as_posix())
     )
-    return "\n".join([header, *formatted_paths])
+    return "\n".join([header, *formatted_paths, *advisory])
 
 
 def _format_bypassed_lockfile(entry: BypassedLockfile, workspace_root: Path) -> str:

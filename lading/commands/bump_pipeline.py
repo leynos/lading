@@ -14,6 +14,7 @@ from lading.commands import (
     bump_lockfiles,
     bump_prepare_manifest_rewrites,
 )
+from lading.commands.bump_output import LockfileStage
 from lading.commands.bump_plan import (
     BumpPlan,
     PlannedWrite,
@@ -42,6 +43,7 @@ _log = logging.getLogger(__name__)
 def _run_pipeline(context: _BumpContext, target_version: str) -> BumpChanges:
     """Prepare, commit, and regenerate, returning the ordered changes."""
     plan = _prepare_plan(context, target_version)
+    stage = _lockfile_stage(context, plan)
     if context.base_options.dry_run:
         bump_prepare_manifest_rewrites.record_application_metrics(
             context, 0.0, failed=False
@@ -50,13 +52,37 @@ def _run_pipeline(context: _BumpContext, target_version: str) -> BumpChanges:
             plan,
             lockfiles=_planned_lockfiles(plan),
             bypassed=_bypassed_lockfiles(plan),
+            lockfile_stage=stage,
         )
     _commit_with_metrics(context, plan)
     return changes_from_plan(
         plan,
         lockfiles=_regenerate_plan(context, plan),
         bypassed=_bypassed_lockfiles(plan),
+        lockfile_stage=stage,
     )
+
+
+def _lockfile_stage(context: _BumpContext, plan: BumpPlan) -> LockfileStage:
+    """Return what the lockfile stage did, or would do, for ``plan``.
+
+    ``_plan_lockfiles`` yields a plan only when regeneration is enabled and a
+    manifest changed, so its presence already answers the question. A dry run
+    reports the stage a live run would reach, matching the summary's own
+    "would update" wording.
+
+    Returns
+    -------
+    LockfileStage
+        ``DISABLED`` when configuration or a flag turned regeneration off,
+        ``SKIPPED`` when it is enabled but no manifest changed, and
+        ``REGENERATED`` when destinations exist.
+    """
+    if context.base_options.rebuild_lockfiles is not True:
+        return LockfileStage.DISABLED
+    if plan.lockfiles is None:
+        return LockfileStage.SKIPPED
+    return LockfileStage.REGENERATED
 
 
 def _commit_with_metrics(context: _BumpContext, plan: BumpPlan) -> None:
@@ -88,10 +114,15 @@ def _prepare_plan(context: _BumpContext, target_version: str) -> BumpPlan:
     bump_prepare_manifest_rewrites.prepare_manifest_rewrites(
         context, target_version, builder
     )
-    prepare_documentation(context, target_version, builder)
+    documentation = prepare_documentation(context, target_version, builder)
     prepare_readmes(context, builder)
     lockfiles = _plan_lockfiles(context, builder)
-    return builder.build(target_version=target_version, lockfiles=lockfiles)
+    return builder.build(
+        target_version=target_version,
+        lockfiles=lockfiles,
+        documentation_checked=documentation.checked,
+        remaining_references=documentation.remaining,
+    )
 
 
 def _plan_lockfiles(
