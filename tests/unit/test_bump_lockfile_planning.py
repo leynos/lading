@@ -9,7 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands.bump_lockfile_planning import plan_lockfiles
+from lading.commands.bump_lockfile_planning import (
+    CargoBindings,
+    plan_lockfiles,
+)
 from lading.utils.confinement import (
     BumpPreflightError,
     MissingBumpTargetError,
@@ -28,7 +31,7 @@ def test_root_only_plan_confirms_cargo_workspace_root(tmp_path: Path) -> None:
     write_workspace(root)
     runner = RecordingRunner(metadata_root=root)
 
-    plan = plan_lockfiles(root, (), runner=runner, environ={})
+    plan = plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "the workspace root lockfile must be the only destination"
@@ -61,7 +64,7 @@ def test_plan_rejects_a_root_inside_an_outer_workspace(tmp_path: Path) -> None:
     )
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert str(outer) in str(excinfo.value), (
         "the diagnostic must suggest Cargo's reported workspace root"
@@ -76,7 +79,9 @@ def test_nested_standalone_manifest_keeps_its_own_lockfile(tmp_path: Path) -> No
     runner = RecordingRunner(metadata_root=nested.parent)
 
     plan = plan_lockfiles(
-        root, ("fixtures/nested/Cargo.toml",), runner=runner, environ={}
+        root,
+        ("fixtures/nested/Cargo.toml",),
+        cargo=CargoBindings(runner=runner, environ={}),
     )
 
     assert plan.lockfiles == (root / "Cargo.lock", nested.parent / "Cargo.lock"), (
@@ -120,7 +125,11 @@ def test_member_manifest_deduplicates_to_the_outer_lockfile(tmp_path: Path) -> N
         roots_by_manifest={root / "Cargo.toml": root, member: root},
     )
 
-    plan = plan_lockfiles(root, ("crates/app/Cargo.toml",), runner=runner, environ={})
+    plan = plan_lockfiles(
+        root,
+        ("crates/app/Cargo.toml",),
+        cargo=CargoBindings(runner=runner, environ={}),
+    )
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "a member manifest must not introduce an adjacent lockfile"
@@ -147,8 +156,10 @@ def test_plan_rejects_the_lockfile_path_override(tmp_path: Path) -> None:
         plan_lockfiles(
             root,
             (),
-            runner=runner,
-            environ={"CARGO_RESOLVER_LOCKFILE_PATH": "/elsewhere/Cargo.lock"},
+            cargo=CargoBindings(
+                runner=runner,
+                environ={"CARGO_RESOLVER_LOCKFILE_PATH": "/elsewhere/Cargo.lock"},
+            ),
         )
 
     assert "CARGO_RESOLVER_LOCKFILE_PATH" in str(excinfo.value), (
@@ -173,7 +184,11 @@ def test_plan_rejects_an_escaping_configured_manifest(
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(UnsafeBumpTargetError):
-        plan_lockfiles(root, (configured,), runner=runner, environ={})
+        plan_lockfiles(
+            root,
+            (configured,),
+            cargo=CargoBindings(runner=runner, environ={}),
+        )
 
     assert runner.cargo_metadata_calls() == [], (
         "an unsafe manifest must be rejected before Cargo is asked about it"
@@ -188,7 +203,11 @@ def test_plan_rejects_a_manifest_not_named_cargo_toml(tmp_path: Path) -> None:
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, ("fixtures/nested/other.toml",), runner=runner, environ={})
+        plan_lockfiles(
+            root,
+            ("fixtures/nested/other.toml",),
+            cargo=CargoBindings(runner=runner, environ={}),
+        )
 
     assert "Cargo.toml" in str(excinfo.value), (
         "the diagnostic must state the required basename"
@@ -203,7 +222,9 @@ def test_plan_rejects_a_missing_configured_manifest(tmp_path: Path) -> None:
 
     with pytest.raises(MissingBumpTargetError) as excinfo:
         plan_lockfiles(
-            root, ("fixtures/missing/Cargo.toml",), runner=runner, environ={}
+            root,
+            ("fixtures/missing/Cargo.toml",),
+            cargo=CargoBindings(runner=runner, environ={}),
         )
 
     assert "bump.lockfile_manifests" in str(excinfo.value), (
@@ -221,7 +242,7 @@ def test_plan_rejects_a_symlinked_lockfile_destination(tmp_path: Path) -> None:
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(UnsafeBumpTargetError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert "symlink" in str(excinfo.value), (
         "a symlinked lockfile destination must be rejected as a symlink"

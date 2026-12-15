@@ -65,6 +65,17 @@ REBUILD_LOCKFILES_PARAMETER = Parameter(
     help="Regenerate Cargo.lock files after manifest updates.",
 )
 
+TRUST_WORKSPACE_CARGO_CONFIG_PARAMETER = Parameter(
+    name="trust-workspace-cargo-config",
+    help=(
+        "Approve the workspace root's own .cargo configuration for this bump. "
+        "By default every bump Cargo invocation runs with a private CARGO_HOME "
+        "and refuses Cargo configuration outside the workspace root; a "
+        "reviewed workspace .cargo/config.toml, and the files it includes "
+        "inside the workspace, are loaded only when this flag is set."
+    ),
+)
+
 LIVE_PARAMETER = Parameter(
     name="live",
     help="Run cargo publish without --dry-run; default behaviour is dry-run.",
@@ -207,11 +218,16 @@ class BumpFlags:
     True
     >>> BumpFlags().rebuild_lockfiles is None
     True
+    >>> BumpFlags().trust_workspace_cargo_config
+    False
     """
 
     dry_run: typ.Annotated[bool, DRY_RUN_PARAMETER] = False
     diff: typ.Annotated[bool, DIFF_PARAMETER] = False
     rebuild_lockfiles: typ.Annotated[bool | None, REBUILD_LOCKFILES_PARAMETER] = None
+    trust_workspace_cargo_config: typ.Annotated[
+        bool, TRUST_WORKSPACE_CARGO_CONFIG_PARAMETER
+    ] = False
 
 
 @dc.dataclass(frozen=True, slots=True)

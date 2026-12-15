@@ -10,10 +10,8 @@ regeneration consumes the validated plan instead of rediscovering manifests.
 import logging
 import typing as typ
 
-from lading.commands import (
-    bump_lockfiles,
-    bump_prepare_manifest_rewrites,
-)
+from lading.commands import bump_lockfiles, bump_prepare_manifest_rewrites
+from lading.commands.bump_cargo_config_overlap import reject_config_write_overlap
 from lading.commands.bump_output import LockfileStage
 from lading.commands.bump_plan import (
     BumpPlan,
@@ -43,6 +41,7 @@ _log = logging.getLogger(__name__)
 def _run_pipeline(context: _BumpContext, target_version: str) -> BumpChanges:
     """Prepare, commit, and regenerate, returning the ordered changes."""
     plan = _prepare_plan(context, target_version)
+    _reject_config_targets(context, plan)
     stage = _lockfile_stage(context, plan)
     if context.base_options.dry_run:
         bump_prepare_manifest_rewrites.record_application_metrics(
@@ -83,6 +82,25 @@ def _lockfile_stage(context: _BumpContext, plan: BumpPlan) -> LockfileStage:
     if plan.lockfiles is None:
         return LockfileStage.SKIPPED
     return LockfileStage.REGENERATED
+
+
+def _reject_config_targets(context: _BumpContext, plan: BumpPlan) -> None:
+    """Refuse a plan that would write to a Cargo configuration input.
+
+    The bump never rewrites Cargo configuration, so a plan that targets an
+    approved file, or a recorded absent optional include, would change what
+    Cargo loads during the run. Lockfile destinations are included too: an
+    approved ``.cargo/config.toml`` symlink can resolve to an in-workspace
+    ``Cargo.lock`` that regeneration would overwrite after the manifests are
+    committed. Rejecting the plan before mutation keeps the trust decision
+    sound.
+    """
+    if context.trust is None:
+        return
+    targets = [proposal.path.path for proposal in plan.proposals]
+    if plan.lockfiles is not None:
+        targets.extend(plan.lockfiles.lockfiles)
+    reject_config_write_overlap(context.trust, targets)
 
 
 def _commit_with_metrics(context: _BumpContext, plan: BumpPlan) -> None:

@@ -370,7 +370,7 @@ The `bump` command will synchronize versions across the workspace.
 **Command Signature:**
 
 ```shell
-lading bump <new_version> [--dry-run] [--diff]
+lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
 ```
 
 - `<new_version>`: The new semantic version string (e.g., `1.2.3`). This is a
@@ -381,6 +381,10 @@ lading bump <new_version> [--dry-run] [--diff]
   file the run would rewrite, disclosing line-ending normalization and a
   missing final newline. The default summary is unchanged when it is absent; see
   [ADR-014](adrs/adr-0014-show-documentation-rewrite-diffs.md).
+- `--trust-workspace-cargo-config`: Approve the workspace root's own `.cargo`
+  configuration, and the files it includes inside the workspace, for this run.
+  Confinement is the default; see
+  [ADR-019](adrs/adr-0019-confine-the-cargo-configuration-a-bump-may-load.md).
 
 **Execution Flow:**
 
@@ -765,6 +769,15 @@ planning because Cargo would otherwise write a lockfile the validated plan does
 not name. The plan records the environment it was validated against, and
 regeneration refuses to run if `CARGO_HOME` or the override variable changed.
 
+The free `plan_lockfiles` function takes those three Cargo inputs as one
+`CargoBindings` record rather than three keyword parameters. They describe a
+single thing — the Cargo execution the plan is validated against — and the
+confinement work showed why they must not be separable: a caller that paired
+one session's runner with another session's environment would validate against
+inputs the child never sees. `CargoLockfileRepository` holds the same trio for
+the same reason, so the record is the function's own vocabulary rather than a
+wrapper introduced to satisfy a metric.
+
 `plan_lockfiles` also classifies the discovered lockfiles Cargo bypasses. A
 tracked `Cargo.lock` beside a workspace member resolves to the outer workspace
 root, so regeneration refreshes the outer lockfile and leaves the discovered
@@ -780,6 +793,59 @@ produces an entry. `changes_from_plan` projects the paths into
 regenerated lockfiles. Bypassed entries are body-only: they do not count as a
 changed category, so the header counts and the no-change message are unchanged
 (issue #451).
+
+### Cargo configuration trust boundary
+
+Cargo merges configuration from the workspace root and every ancestor, the
+ambient `$CARGO_HOME`, and each file named by a top-level `include` key. Any of
+those files can replace a registry or install a `credential-provider`, which
+runs a command as the invoking user. Write-target confinement cannot govern
+that, because the execution happens inside Cargo. Bump therefore treats a
+bump-owned Cargo invocation as a trust decision, recorded in
+[ADR-019](adrs/adr-0019-confine-the-cargo-configuration-a-bump-may-load.md).
+
+These cohesive modules own the boundary and are used only by bump:
+
+- `bump_cargo_config_probe` probes the candidate directories and reads one file
+  into a parsed document and a digest from the same bytes.
+- `bump_cargo_config_sources` selects the files Cargo would read and traverses
+  their `include` graph with `tomlkit` (Cargo accepts TOML 1.1 syntax that
+  `tomllib` rejects); `bump_cargo_config_includes` owns one file's include
+  grammar and the shared per-entry source bound, so the walk and the syntax are
+  separate modules. It follows the legacy `config`-over-`config.toml`
+  precedence and Cargo's lowest-to-highest precedence ordering. It is shared
+  with the lockfile override check, which keeps its standalone behaviour of
+  also inspecting the ambient home.
+- `bump_cargo_trust` makes the decision. Without consent it refuses any selected
+  file and refuses a workspace-root configuration. With
+  `--trust-workspace-cargo-config` it approves only the canonical root's own
+  `.cargo` configuration and its in-workspace includes; ancestor and system
+  (`/etc/cargo/config.toml`, probed through an injectable seam) sources stay
+  refused. The ambient Cargo home is not refused for its contents: the source
+  selector omits that layer, and the child runs with a private home, so its
+  files are neither loaded nor rejected. It records a content digest per
+  approved file and each genuinely absent optional include, logs provenance
+  without contents, and re-reads everything before each Cargo launch. The
+  decision cannot come from `lading.toml` or an environment variable.
+- `bump_cargo_session` owns one private `CARGO_HOME` and temporary directory
+  outside the checkout and builds a replacement environment: allowlisted
+  platform variables, the C locale, an absolute `PATH` filtered of checkout
+  entries, and none of the inherited Cargo, Rust wrapper, registry, or Git
+  variables (a local `CARGO_NET_OFFLINE` is kept). It wraps the caller's
+  `CommandRunner` so only Cargo invocations receive that environment and pass
+  the trust recheck; Git discovery keeps its own path.
+
+`cli.bump` no longer preloads the workspace. `commands.bump.run` establishes
+the trust decision, opens the session, discovers the workspace and regenerates
+lockfiles through it, and rebinds the built-in `CargoLockfileRepository` to the
+session (an arbitrary caller-supplied repository is trusted programmatic code
+and is left unchanged). The lockfile planner receives the session environment
+and the approved sources, so its override check inspects exactly the files
+Cargo will load. A planned write that would touch an approved file or create a
+recorded absent optional include is rejected before commit. The boundary is
+advisory at the Cargo-configuration layer, not an OS sandbox; the users' guide
+records that approved settings may run programs and that a concurrent rewrite
+between the check and Cargo's read is out of scope.
 
 ## 4. `publish` Subcommand Design
 

@@ -9,7 +9,10 @@ workspace lockfile Cargo reads instead.
 
 from pathlib import Path
 
-from lading.commands.bump_lockfile_planning import plan_lockfiles
+from lading.commands.bump_lockfile_planning import (
+    CargoBindings,
+    plan_lockfiles,
+)
 from tests.unit.lockfile_planning_helpers import (
     RecordingRunner,
     write_package,
@@ -29,7 +32,7 @@ def test_discovered_member_lockfile_is_reported_as_bypassed(tmp_path: Path) -> N
         tracked_lockfiles=(Path("crates/app/Cargo.lock"),),
     )
 
-    plan = plan_lockfiles(root, (), runner=runner, environ={})
+    plan = plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "a member manifest must not add a second regeneration destination"
@@ -52,7 +55,11 @@ def test_configured_member_lockfile_is_not_reported_as_bypassed(
         tracked_lockfiles=(),
     )
 
-    plan = plan_lockfiles(root, ("crates/app/Cargo.toml",), runner=runner, environ={})
+    plan = plan_lockfiles(
+        root,
+        ("crates/app/Cargo.toml",),
+        cargo=CargoBindings(runner=runner, environ={}),
+    )
 
     assert not plan.bypassed, (
         "a configured manifest is an explicit request, not a silent drop"
@@ -71,7 +78,7 @@ def test_a_standalone_nested_workspace_is_not_bypassed(tmp_path: Path) -> None:
         tracked_lockfiles=(Path("fixtures/nested/Cargo.lock"),),
     )
 
-    plan = plan_lockfiles(root, (), runner=runner, environ={})
+    plan = plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert plan.lockfiles == (root / "Cargo.lock", nested.parent / "Cargo.lock"), (
         "the nested workspace lockfile must remain a planned destination"
@@ -91,7 +98,7 @@ def test_root_lockfile_is_not_bypassed(tmp_path: Path) -> None:
         tracked_lockfiles=(Path("Cargo.lock"),),
     )
 
-    plan = plan_lockfiles(root, (), runner=runner, environ={})
+    plan = plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "the root lockfile must remain the only destination"

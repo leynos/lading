@@ -9,12 +9,16 @@ module owns the ordered update sequence.
 import collections.abc as cabc
 import dataclasses as dc
 import logging
+import os
 import types
 import typing as typ
 from pathlib import Path
 
 from lading import config as config_module
 from lading.commands import (
+    bump_cargo_session,
+    bump_cargo_trust,
+    bump_cargo_wiring,
     bump_diff,
     bump_lockfiles,
     bump_manifests,
@@ -73,6 +77,13 @@ class BumpOptions:
         Keyword-only. Append a unified diff of each documentation file that
         was (or would be) rewritten. Requires ``dry_run``; a live run is
         rejected because it has no recorded proposal to show.
+    trust_workspace_cargo_config : bool, default False
+        Keyword-only. Approve the workspace root's own ``.cargo`` configuration
+        for this run. Every bump-owned Cargo invocation uses a private
+        ``CARGO_HOME`` and refuses configuration outside the workspace root;
+        a reviewed workspace configuration is loaded only when this is ``True``.
+        It cannot be granted from ``lading.toml`` or an environment variable,
+        because the checkout must not authorize itself.
 
     Notes
     -----
@@ -92,6 +103,7 @@ class BumpOptions:
     # Keyword-only so inserting the field cannot change the meaning of an
     # existing positional BumpOptions call.
     diff: bool = dc.field(default=False, kw_only=True)
+    trust_workspace_cargo_config: bool = dc.field(default=False, kw_only=True)
 
 
 def run(
@@ -154,13 +166,25 @@ def _run_initialised(
     target_version: str,
 ) -> str:
     """Discover the workspace and run the pipeline for one bump."""
-    context = _initialize_bump_context(workspace_root, options)
-    LOGGER.debug(
-        "Bump context initialised: %d excluded crate(s), %d to update",
-        len(context.excluded),
-        len(context.updated_crate_names),
+    root_path = establish_workspace_root(workspace_root)
+    trust = bump_cargo_trust.establish_cargo_trust(
+        root_path,
+        os.environ,
+        trust_workspace=options.trust_workspace_cargo_config,
     )
-    changes = bump_pipeline._run_pipeline(context, target_version)
+    with bump_cargo_session.open_session(
+        root_path, trust, base_runner=bump_cargo_wiring.base_runner(options)
+    ) as session:
+        context = _initialize_bump_context(
+            root_path, options, session=session, trust=trust
+        )
+        LOGGER.debug(
+            "Bump context initialised: %d excluded crate(s), %d to update",
+            len(context.excluded),
+            len(context.updated_crate_names),
+        )
+        changes = bump_pipeline._run_pipeline(context, target_version)
+        bump_cargo_trust.require_fresh_trust(trust)
     summary = _format_result_message(
         changes,
         target_version,
@@ -182,41 +206,43 @@ def _run_initialised(
 def _initialize_bump_context(
     workspace_root: Path | str,
     options: BumpOptions | None,
+    *,
+    session: bump_cargo_session.CargoSession | None = None,
+    trust: bump_cargo_trust.CargoTrustSnapshot | None = None,
 ) -> _BumpContext:
-    """Return initialised bump context for ``workspace_root``."""
+    """Return initialised bump context for ``workspace_root``.
+
+    Discovery runs through ``session``: an injected workspace is validated but
+    not rediscovered, and a caller-supplied non-Cargo repository is left as-is.
+    A built-in Cargo repository is rebound to the session so its metadata query
+    and updates share the one confined environment.
+
+    ``session`` and ``trust`` are supplied by :func:`run`, which is the only
+    production entry point and always establishes them. They default to
+    ``None`` so a caller that injects a pre-built ``workspace`` reaches the
+    option-reconstruction path without a Cargo session: no discovery runs, so
+    no Cargo process could start unconfined.
+
+    Returns
+    -------
+    _BumpContext
+        The derived bump context.
+    """
     resolved_options = BumpOptions() if options is None else options
     validate_bump_options(resolved_options)
     root_path = establish_workspace_root(workspace_root)
     configuration = resolved_options.configuration
     if configuration is None:
         configuration = config_module.current_configuration()
-    workspace = resolved_options.workspace
-    if workspace is None:
-        from lading.workspace import load_bump_workspace
-
-        workspace = load_bump_workspace(root_path)
-    else:
-        _validate_injected_workspace(root_path, workspace)
-    rebuild_lockfiles = (
-        configuration.bump.rebuild_lockfiles
-        if resolved_options.rebuild_lockfiles is None
-        else resolved_options.rebuild_lockfiles
+    workspace = _resolve_workspace(root_path, resolved_options, session)
+    base_options = bump_cargo_wiring.compose_base_options(
+        resolved_options, configuration, workspace, (session, trust)
     )
     LOGGER.debug(
         "rebuild_lockfiles resolution: raw_flag=%r, configured_default=%r, resolved=%r",
         resolved_options.rebuild_lockfiles,
         configuration.bump.rebuild_lockfiles,
-        rebuild_lockfiles,
-    )
-    base_options = BumpOptions(
-        dry_run=resolved_options.dry_run,
-        diff=resolved_options.diff,
-        rebuild_lockfiles=rebuild_lockfiles,
-        configuration=configuration,
-        workspace=workspace,
-        lockfile_repository=resolved_options.lockfile_repository,
-        dependency_sections=resolved_options.dependency_sections,
-        include_workspace_sections=resolved_options.include_workspace_sections,
+        base_options.rebuild_lockfiles,
     )
     excluded = frozenset(configuration.bump.exclude)
     updated_crate_names = frozenset(
@@ -230,7 +256,30 @@ def _initialize_bump_context(
         workspace_manifest=root_path / "Cargo.toml",
         excluded=excluded,
         updated_crate_names=updated_crate_names,
+        trust=trust,
     )
+
+
+def _resolve_workspace(
+    root_path: Path,
+    options: BumpOptions,
+    session: bump_cargo_session.CargoSession | None,
+) -> WorkspaceGraph:
+    """Return the injected workspace, or discover one through ``session``.
+
+    Returns
+    -------
+    WorkspaceGraph
+        The validated workspace graph.
+    """
+    workspace = options.workspace
+    if workspace is not None:
+        _validate_injected_workspace(root_path, workspace)
+        return workspace
+    from lading.workspace import load_bump_workspace
+
+    runner = None if session is None else session.runner
+    return load_bump_workspace(root_path, runner=runner)
 
 
 def _validate_injected_workspace(root_path: Path, workspace: WorkspaceGraph) -> None:

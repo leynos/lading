@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted.
+Accepted. Amended by ADR-0019 (2026-12-15): the write-target confinement above
+does not govern the Cargo configuration Cargo loads, so bump also confines the
+configuration a release may load.
 
 ## Date
 
@@ -334,6 +336,18 @@ iteration is an examination error rather than an absent directory.
 Implicit-member discovery applies literal exclusions to the normalized
 destination before walking or reading an excluded dependency, so an excluded
 nested workspace contributes neither manifests nor inherited names.
+
+### 2026-12-15: Cargo configuration loaded by Cargo
+
+The Decision above confines the paths a bump *writes*; it does not govern the
+Cargo configuration Cargo *loads* while running `cargo metadata` and
+`cargo update`. A layered `.cargo/config.toml` can replace a registry or
+install a `credential-provider`, so a planted file could run commands as the
+maintainer. ADR-0019 records the correction: bump now refuses untrusted Cargo
+configuration by default, approves only a reviewed workspace-root configuration
+with explicit consent, and runs every bump-owned Cargo invocation in one
+isolated session. The write-target confinement in this record is unchanged; the
+load-time boundary is a separate guarantee that sits alongside it.
 
 ## Alternatives considered
 

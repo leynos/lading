@@ -22,7 +22,10 @@ from lading.commands.bump_lockfile_bypass import (
     ManifestLockfile,
     classify_bypassed,
 )
-from lading.commands.bump_lockfile_config import configured_lockfile_override
+from lading.commands.bump_lockfile_config import (
+    reject_lockfile_override as reject_lockfile_override,
+)
+from lading.commands.bump_lockfile_config import require_no_lockfile_override
 from lading.commands.bump_lockfile_manifests import (
     ManifestCandidate,
     merge_manifest_candidates,
@@ -42,18 +45,20 @@ from lading.workspace.metadata import (
 )
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
+    from lading.commands.bump_cargo_trust import CargoTrustSnapshot
     from lading.runtime import CommandRunner
 
 __all__ = [
     "BypassedLockfile",
+    "CargoBindings",
     "LockfilePlan",
     "plan_lockfiles",
     "reject_lockfile_override",
 ]
 
 _ROOT_MANIFEST = "Cargo.toml"
-_ROOT_LOCKFILE = "Cargo.lock"
 _LOCKFILE_OVERRIDE_ENV_VAR = "CARGO_RESOLVER_LOCKFILE_PATH"
+_ROOT_LOCKFILE = "Cargo.lock"
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -85,53 +90,42 @@ class LockfilePlan:
     bypassed: tuple[BypassedLockfile, ...] = ()
 
 
-def reject_lockfile_override(
-    environ: cabc.Mapping[str, str],
-    workspace_root: Path,
-) -> None:
-    """Reject a Cargo lockfile-path override before planning.
+@dc.dataclass(frozen=True, slots=True)
+class CargoBindings:
+    """How a lockfile plan reaches Cargo, as one cohesive input.
 
-    Cargo accepts the override from ``CARGO_RESOLVER_LOCKFILE_PATH`` or from
-    ``resolver.lockfile-path`` in any configuration file it layers. Either
-    route would make Cargo write a lockfile the validated plan does not name,
-    so both are rejected.
+    These three travel together because each describes the same thing: the
+    Cargo execution the plan will be validated against. Splitting them across
+    separate parameters let a caller pair one session's runner with another's
+    environment, which is exactly the disagreement the confinement work is
+    meant to prevent. ``CargoLockfileRepository`` holds the same trio for the
+    same reason.
 
-    Parameters
+    Attributes
     ----------
-    environ : cabc.Mapping[str, str]
-        Environment to inspect.
-    workspace_root : Path
-        Canonical workspace root, used to locate layered configuration files.
-
-    Raises
-    ------
-    BumpPreflightError
-        If the environment variable or a configuration file sets a non-empty
-        lockfile path.
+    runner : CommandRunner | None
+        Command runner for Git discovery and Cargo queries. ``None`` uses the
+        ambient command runner.
+    environ : cabc.Mapping[str, str] | None
+        Environment to check for a lockfile-path override, and the one the
+        Cargo invocations receive. ``None`` reads :data:`os.environ`; the CLI
+        supplies it explicitly.
+    trust : CargoTrustSnapshot | None
+        The bump trust decision under a confined session; its approved sources
+        replace ambient discovery for the override check. ``None`` keeps the
+        standalone ambient behaviour.
     """
-    override = environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
-    if override:
-        message = (
-            f"{_LOCKFILE_OVERRIDE_ENV_VAR} is set to {override!r}; unset it so "
-            "Cargo writes the lockfiles the bump plan validated"
-        )
-        raise BumpPreflightError(message)
-    found = configured_lockfile_override(workspace_root, environ)
-    if found is not None:
-        config_path, configured = found
-        message = (
-            f"{config_path} sets resolver.lockfile-path to {configured!r}; "
-            "remove it so Cargo writes the lockfiles the bump plan validated"
-        )
-        raise BumpPreflightError(message)
+
+    runner: CommandRunner | None = None
+    environ: cabc.Mapping[str, str] | None = None
+    trust: CargoTrustSnapshot | None = None
 
 
 def plan_lockfiles(
     workspace_root: Path,
     lockfile_manifests: cabc.Sequence[str],
     *,
-    runner: CommandRunner | None = None,
-    environ: cabc.Mapping[str, str] | None = None,
+    cargo: CargoBindings | None = None,
 ) -> LockfilePlan:
     """Plan lockfile destinations for ``lockfile_manifests``.
 
@@ -142,11 +136,9 @@ def plan_lockfiles(
     lockfile_manifests : cabc.Sequence[str]
         Configured manifests relative to ``workspace_root``. Manifests implied
         by git-tracked lockfiles are merged before validation.
-    runner : CommandRunner | None
-        Command runner for Git discovery and Cargo queries.
-    environ : cabc.Mapping[str, str] | None
-        Environment to check for a lockfile-path override. ``None`` reads
-        :data:`os.environ`; the CLI supplies it explicitly.
+    cargo : CargoBindings | None
+        The Cargo execution to validate against. ``None`` uses the ambient
+        runner and environment, with no trust decision.
 
     Returns
     -------
@@ -162,14 +154,30 @@ def plan_lockfiles(
     BumpTargetExaminationError
         If a configured manifest or Cargo query cannot be examined.
     """  # ruff: ignore[docstring-extraneous-exception]  # delegated to the helpers
-    environment = os.environ if environ is None else environ
-    reject_lockfile_override(environment, workspace_root)
+    bindings = CargoBindings() if cargo is None else cargo
+    environment = os.environ if bindings.environ is None else bindings.environ
+    # Capture the operator's ambient override here, at the edge, so the check
+    # never reads os.environ itself. Only the confined path needs it: a
+    # standalone caller that supplies its own mapping is honoured against that
+    # mapping alone, while a confined session strips the variable from the
+    # child, so the ambient value is the only place its request survives.
+    ambient_override = (
+        os.environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
+        if bindings.trust is not None
+        else None
+    )
+    require_no_lockfile_override(
+        environment,
+        workspace_root,
+        bindings.trust,
+        ambient_override=ambient_override,
+    )
     merged = merge_manifest_candidates(
-        workspace_root, lockfile_manifests, runner=runner
+        workspace_root, lockfile_manifests, runner=bindings.runner
     )
     validated = _validated_manifests(workspace_root, merged)
     return _resolve_destinations(
-        workspace_root, validated, runner=runner, environ=environment
+        workspace_root, validated, runner=bindings.runner, environ=environment
     )
 
 

@@ -10,7 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from lading.commands.bump_lockfile_planning import plan_lockfiles
+from lading.commands.bump_cargo_trust import CargoTrustSnapshot
+from lading.commands.bump_lockfile_planning import (
+    CargoBindings,
+    plan_lockfiles,
+)
 from lading.commands.bump_lockfiles import CargoLockfileRepository
 from lading.utils.confinement import BumpPreflightError
 from tests.unit.lockfile_planning_helpers import RecordingRunner, write_workspace
@@ -44,7 +48,7 @@ def test_plan_rejects_a_lockfile_path_from_an_included_file(tmp_path: Path) -> N
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert str(redirect) in str(excinfo.value), (
         "the diagnostic must name the included file carrying the override"
@@ -64,7 +68,7 @@ def test_plan_follows_nested_includes(tmp_path: Path) -> None:
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert str(second) in str(excinfo.value), (
         "the diagnostic must name the nested file carrying the override"
@@ -85,7 +89,11 @@ def test_a_deeper_include_overrides_the_cargo_home_setting(tmp_path: Path) -> No
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={"CARGO_HOME": str(home)})
+        plan_lockfiles(
+            root,
+            (),
+            cargo=CargoBindings(runner=runner, environ={"CARGO_HOME": str(home)}),
+        )
 
     assert str(redirect) in str(excinfo.value), (
         "the deeper include must supply the effective setting"
@@ -99,7 +107,7 @@ def test_an_optional_missing_include_is_ignored(tmp_path: Path) -> None:
     _write_config(root, 'include = [{ path = "absent.toml", optional = true }]\n')
     runner = RecordingRunner(metadata_root=root)
 
-    plan = plan_lockfiles(root, (), runner=runner, environ={})
+    plan = plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "an absent optional include must not reject the plan"
@@ -114,7 +122,7 @@ def test_a_missing_required_include_is_reported(tmp_path: Path) -> None:
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert "cannot read Cargo configuration" in str(excinfo.value), (
         "the diagnostic must report the unreadable include"
@@ -132,7 +140,7 @@ def test_an_include_cycle_is_reported(tmp_path: Path) -> None:
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert "include cycle" in str(excinfo.value), (
         "the diagnostic must report the include cycle"
@@ -145,7 +153,7 @@ def test_an_include_cycle_is_reported(tmp_path: Path) -> None:
     [
         pytest.param(
             'include = ["redirect.conf"]\n',
-            "must end with .toml",
+            "must name a .toml file",
             id="non-toml-path",
         ),
         pytest.param(
@@ -177,7 +185,7 @@ def test_malformed_include_directives_are_rejected(
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert expected in str(excinfo.value), (
         "the diagnostic must explain the malformed include directive"
@@ -197,7 +205,11 @@ def test_a_literal_tilde_in_cargo_home_is_not_expanded(tmp_path: Path) -> None:
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={"CARGO_HOME": "~/cargo-home"})
+        plan_lockfiles(
+            root,
+            (),
+            cargo=CargoBindings(runner=runner, environ={"CARGO_HOME": "~/cargo-home"}),
+        )
 
     assert str(config) in str(excinfo.value), (
         "the literal tilde path beneath the workspace must be inspected"
@@ -231,7 +243,7 @@ def test_a_multiline_inline_table_is_accepted(tmp_path: Path) -> None:
     )
     runner = RecordingRunner(metadata_root=root)
 
-    plan = plan_lockfiles(root, (), runner=runner, environ={})
+    plan = plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "a configuration file Cargo can read must not be rejected"
@@ -250,7 +262,7 @@ def test_an_include_path_is_normalized_before_probing(tmp_path: Path) -> None:
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert str(redirect) in str(excinfo.value), (
         "the normalized include target must be inspected"
@@ -274,8 +286,108 @@ def test_a_non_regular_include_is_rejected_without_opening_it(
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert "not a regular file" in str(excinfo.value), (
         "the diagnostic must reject the non-regular include"
+    )
+
+
+def _approved_trust(root: Path) -> CargoTrustSnapshot:
+    """Return a trust snapshot approving the workspace Cargo configuration.
+
+    The trust decision probes every real ancestor of ``root``; skip when the
+    host ancestry already carries Cargo configuration it does not control.
+
+    Returns
+    -------
+    CargoTrustSnapshot
+        The decision approving the workspace configuration.
+    """
+    from lading.commands.bump_cargo_trust import establish_cargo_trust
+
+    for ancestor in root.parents:
+        cargo_dir = ancestor / ".cargo"
+        if (cargo_dir / "config").is_file() or (cargo_dir / "config.toml").is_file():
+            pytest.skip("host ancestry carries Cargo configuration")
+    return establish_cargo_trust(
+        root, {}, trust_workspace=True, system_probe=lambda _root: ()
+    )
+
+
+def test_require_no_override_accepts_a_trust_snapshot_without_an_override(
+    tmp_path: Path,
+) -> None:
+    """A trust snapshot whose approved sources set no override passes."""
+    from lading.commands.bump_lockfile_config import require_no_lockfile_override
+
+    root = tmp_path.resolve()
+    write_workspace(root)
+    trust = _approved_trust(root)
+
+    require_no_lockfile_override({}, root, trust)
+
+
+def test_require_no_override_rejects_an_approved_config_override(
+    tmp_path: Path,
+) -> None:
+    """A resolver.lockfile-path in an approved included file is rejected."""
+    from lading.commands.bump_lockfile_config import require_no_lockfile_override
+
+    root = tmp_path.resolve()
+    write_workspace(root)
+    # The workspace config includes a sibling that sets the override, so the
+    # approved source carrying the override is the included file.
+    _write_config(root, 'include = ["redirect.toml"]\n')
+    redirect = _write_redirect(root / ".cargo" / "redirect.toml")
+    trust = _approved_trust(root)
+
+    with pytest.raises(BumpPreflightError) as excinfo:
+        require_no_lockfile_override({}, root, trust)
+
+    assert str(redirect) in str(excinfo.value), (
+        "the approved included file carrying the override must be named"
+    )
+
+
+def test_require_no_override_rejects_an_ambient_override_under_trust() -> None:
+    """A captured ambient override is refused even with a stripped mapping."""
+    from lading.commands.bump_lockfile_config import require_no_lockfile_override
+
+    with pytest.raises(BumpPreflightError) as excinfo:
+        require_no_lockfile_override(
+            {},
+            Path("/workspace"),
+            None,
+            ambient_override="/elsewhere/Cargo.lock",
+        )
+
+    assert "CARGO_RESOLVER_LOCKFILE_PATH" in str(excinfo.value), (
+        "the ambient override must be reported"
+    )
+
+
+def test_approved_lockfile_override_reads_the_last_declaration(tmp_path: Path) -> None:
+    """The last declared override among approved sources wins."""
+    from lading.commands.bump_lockfile_config import approved_lockfile_override
+
+    root = tmp_path.resolve()
+    write_workspace(root)
+    _write_config(root, 'include = ["first.toml"]\n')
+    (root / ".cargo" / "first.toml").write_text(
+        '[resolver]\nlockfile-path = "/earlier/Cargo.lock"\n', encoding="utf-8"
+    )
+    # The including file declares its own override, which ranks above the
+    # include, so a first-wins implementation would return the earlier value.
+    (root / ".cargo" / "config.toml").write_text(
+        'include = ["first.toml"]\n\n[resolver]\nlockfile-path = "/later/Cargo.lock"\n',
+        encoding="utf-8",
+    )
+    trust = _approved_trust(root)
+
+    found = approved_lockfile_override(trust)
+
+    assert found is not None, "an approved override must be found"
+    assert found[1] == "/later/Cargo.lock", (
+        "the last declared override must win over the included file"
     )

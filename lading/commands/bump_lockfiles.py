@@ -17,6 +17,7 @@ from lading.commands.bump_lockfile_paths import (
     resolve_lockfile_paths,
 )
 from lading.commands.bump_lockfile_planning import (
+    CargoBindings,
     LockfilePlan,
     plan_lockfiles,
 )
@@ -26,6 +27,7 @@ from lading.commands.bump_lockfile_regeneration import (
 )
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
+    from lading.commands.bump_cargo_trust import CargoTrustSnapshot
     from lading.runtime import CommandRunner
 
 
@@ -38,16 +40,49 @@ class CargoLockfileRepository:
     runner : CommandRunner | None
         Runner used for Git discovery and Cargo invocations; ``None`` selects
         the default subprocess runner.
+    trust : CargoTrustSnapshot | None
+        The bump trust decision, when the repository is bound to a confined
+        session. Its approved sources replace ambient discovery for the
+        lockfile override check.
+    environ : cabc.Mapping[str, str] | None
+        The environment the Cargo invocations receive, when the repository is
+        bound to a session. ``None`` reads :data:`os.environ`. It may be set
+        only together with ``runner``.
 
     Notes
     -----
-    The preflight checks the process environment, which is also the
-    environment a runner inherits when no explicit mapping is passed.
-    Validation and the Cargo invocations it guards therefore observe the same
-    environment.
+    A standalone repository (both ``trust`` and ``environ`` ``None``) checks
+    the process environment, which is also the environment a runner inherits
+    when no explicit mapping is passed, and discovers the ambient Cargo
+    configuration. A session-bound repository instead checks the approved
+    configuration and the replacement environment, so validation and the Cargo
+    invocations it guards observe the same inputs.
+
+    ``environ`` without ``runner`` is rejected: the metadata query receives only
+    the runner, so setting one environment for validation while the default
+    runner inherits another would let the checks and the Cargo invocations
+    disagree. Supply a session-bound runner whenever you set ``environ``.
     """
 
     runner: CommandRunner | None = None
+    trust: CargoTrustSnapshot | None = None
+    environ: cabc.Mapping[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        """Reject an environment that no runner would apply.
+
+        Raises
+        ------
+        ValueError
+            If ``environ`` is set without ``runner``.
+        """
+        if self.environ is not None and self.runner is None:
+            message = (
+                "CargoLockfileRepository cannot set environ without a runner: "
+                "the metadata query would not receive it, so validation and the "
+                "Cargo invocations would use different environments"
+            )
+            raise ValueError(message)
 
     def plan_lockfiles(
         self,
@@ -79,7 +114,11 @@ class CargoLockfileRepository:
         return plan_lockfiles(
             workspace_root,
             lockfile_manifests,
-            runner=self.runner,
+            cargo=CargoBindings(
+                runner=self.runner,
+                environ=self.environ,
+                trust=self.trust,
+            ),
         )
 
     def regenerate_planned(self, plan: LockfilePlan) -> tuple[Path, ...]:
@@ -103,7 +142,7 @@ class CargoLockfileRepository:
             ``cargo update`` failed. Manifests may already carry the target
             version when either failure occurs.
         """
-        return regenerate_planned(plan, runner=self.runner)
+        return regenerate_planned(plan, runner=self.runner, environ=self.environ)
 
     def resolve_lockfile_paths(
         self,

@@ -1228,6 +1228,17 @@ real-Cargo lane in `tests/integration/test_bump_confinement_cargo.py` uses an
 isolated `CARGO_HOME` and `CARGO_NET_OFFLINE=true`; it is the evidence for the
 read-only `cargo metadata --no-deps` contract.
 
+The Cargo-configuration trust lane lives in
+`tests/integration/test_bump_cargo_trust_cargo.py`. It runs the installed
+`cargo` against a hand-built directory registry so an approved source
+replacement resolves offline. The default case proves the refusal writes
+nothing (file bytes, not only the inventory, are compared). The trusted case
+calls `bump.run` with `BumpOptions(trust_workspace_cargo_config=True)` — the
+library entry point, not the CLI flag — and asserts a live `cargo update`
+succeeds; CLI flag handling is covered separately by `tests/unit`. The trusted
+case skips when the host ancestry carries Cargo configuration, because the
+trust decision probes every real ancestor.
+
 ## Bump documentation test infrastructure
 
 - `tests/helpers/lockfile_stub.py` exports
@@ -1300,6 +1311,45 @@ models, the deterministic commit order, and the `BumpChanges` projection;
 and adopted READMEs. `bump_pipeline` only orchestrates: prepare, then commit,
 then regenerate. A new bump target kind must be added to preparation and to
 `commit_plan`, never written directly from a pipeline stage.
+
+#### Cargo configuration trust
+
+The Cargo-configuration boundary is split by responsibility, and each module
+has one owner:
+
+- `lading/commands/bump_cargo_config_probe.py` selects the files Cargo would
+  read from a probed directory and reads one file into a parsed document plus a
+  digest from the same bytes. It owns `ConfigSource`, `SelectedConfig`,
+  `CargoConfigCandidates`, `config_file`, `examine_or_none`, `is_regular_file`,
+  and `load_source`.
+- `lading/commands/bump_cargo_config_includes.py` owns one file's `include`
+  grammar: `included_path`, `scan_includes`, how an entry becomes a path, and
+  the shared per-entry source bound.
+- `lading/commands/bump_cargo_config_sources.py` owns the graph walk:
+  `select_config`, the include traversal, and the depth bound.
+- `lading/commands/bump_cargo_trust.py` owns the trust decision
+  (`establish_cargo_trust`): it refuses or approves each selected source by
+  provenance and records a `CargoTrustSnapshot`.
+- `lading/commands/bump_cargo_freshness.py` owns the rechecks
+  (`require_fresh_trust`) and the shared system-location probe.
+- `lading/commands/bump_cargo_temp.py` owns temporary-parent selection and the
+  post-allocation containment recheck.
+- `lading/commands/bump_cargo_session.py` owns the private `CARGO_HOME`, the
+  replacement environment, and the Cargo-only wrapping of the runner.
+- `lading/commands/bump_cargo_config_overlap.py` owns the write-plan overlap
+  check against the approved configuration.
+- `lading/commands/bump_cargo_wiring.py` binds the discovery runner and the
+  lockfile repository to one session, recognizing the built-in lockfile adapter
+  by its exact type.
+- `lading/cli_bump.py` is the CLI adapter: `cli.bump` validates flags and
+  forwards to `cli_bump.run_bump`, which calls `bump_command.run`.
+
+Keep the trust decision in `bump_cargo_trust` and the rechecks in
+`bump_cargo_freshness`; do not fold policy into the session or the wiring
+modules. `cli.bump` no longer preloads the workspace: discovery runs inside the
+session, through the same confined runner the lockfile work uses. Add a new
+approvable source kind to `bump_cargo_config_sources` and the role table in
+`bump_cargo_trust._APPROVABLE_ROLES`, not to a rename check.
 
 ### Documentation previews and diff rendering
 
@@ -1555,7 +1605,16 @@ selection has chosen the key. The user-visible rule is documented in
 
 `lading.commands.bump_lockfiles` is the public compatibility façade. It owns
 the bump-side `LockfileRepository` port and `CargoLockfileRepository` adapter
-and re-exports the public lockfile helpers from three cohesive modules:
+and re-exports the public lockfile helpers from cohesive modules.
+`CargoLockfileRepository` now carries `trust` and `environ` fields alongside
+`runner`: a session-bound adapter receives the trust decision and the
+replacement environment, so its override check inspects the approved sources
+and its Cargo invocations receive the session environment. `environ` may be set
+only with `runner`, because the metadata query receives only the runner and a
+split would validate one environment while Cargo ran under another. The
+built-in adapter is rebound to the session in `bump_cargo_wiring`, and
+`bump_lockfile_config` shares `bump_cargo_config_sources` for source selection
+and include traversal. The cohesive modules are:
 
 - `lading.commands.bump_lockfile_manifests` owns
   `merge_discovered_manifests`. It unions configured `bump.lockfile_manifests`
@@ -1569,12 +1628,14 @@ and re-exports the public lockfile helpers from three cohesive modules:
   and de-duplicates resolved paths. `resolve_lockfile_paths` projects that
   execution-ordered manifest tuple to the corresponding `Cargo.lock` paths
   without invoking Cargo.
-- `lading.commands.bump_lockfile_planning` owns `LockfilePlan` and
-  `plan_lockfiles`. It validates configured and discovered manifests as
-  confined existing targets, asks Cargo with `--no-deps --manifest-path` for
-  each manifest's effective workspace root, and deduplicates the resulting
-  `Cargo.lock` destinations. It also rejects a non-empty
-  `CARGO_RESOLVER_LOCKFILE_PATH`.
+- `lading.commands.bump_lockfile_planning` owns `LockfilePlan`,
+  `CargoBindings`, and `plan_lockfiles`. It validates configured and discovered
+  manifests as confined existing targets, asks Cargo with
+  `--no-deps --manifest-path` for each manifest's effective workspace root, and
+  deduplicates the resulting `Cargo.lock` destinations. It also rejects a
+  non-empty `CARGO_RESOLVER_LOCKFILE_PATH`. `CargoBindings` carries the runner,
+  environment, and trust decision as one input, because validation and the
+  Cargo invocations it guards must observe the same ones.
 - `lading.commands.bump_lockfile_regeneration` owns `regenerate_lockfiles`,
   `regenerate_planned`, and their Cargo-execution helpers.
   `regenerate_lockfiles` uses the same validated, root-first manifest order,

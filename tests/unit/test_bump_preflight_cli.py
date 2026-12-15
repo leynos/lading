@@ -263,10 +263,26 @@ def test_bump_reports_an_unreadable_documentation_target(
     target = docs.resolve()
 
     def failing_scandir(
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | int,
     ) -> cabc.Iterator[os.DirEntry[str]]:
-        """Fail as an unreadable directory for the selected docs directory."""
-        if os.fspath(path) == str(target):
+        """Fail for the selected docs directory and pass other calls through.
+
+        ``os.scandir`` accepts a file descriptor as well as a path, and the
+        bump session's temporary-directory cleanup lists through a descriptor.
+        A descriptor is not comparable to the target spelling, so it is
+        delegated unchanged rather than coerced with ``os.fspath``.
+
+        Returns
+        -------
+        cabc.Iterator[os.DirEntry[str]]
+            The real listing for every path other than the target.
+
+        Raises
+        ------
+        PermissionError
+            For the selected docs directory.
+        """
+        if not isinstance(path, int) and os.fspath(path) == str(target):
             raise PermissionError(errno.EACCES, "denied", str(target))
         return real_scandir(path)
 
@@ -573,3 +589,56 @@ def test_bump_rejects_a_linked_or_unmatched_member_before_cargo(
     assert runner.metadata_calls() == [], (
         "the member must be rejected before Cargo runs"
     )
+
+
+def test_bump_refuses_untrusted_workspace_config_before_cargo(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """A workspace Cargo configuration refuses the bump without consent."""
+    outside_sentinel(tmp_path)
+    workspace = create_cli_workspace(tmp_path / "workspace")
+    config = workspace.root / ".cargo" / "config.toml"
+    config.parent.mkdir()
+    config.write_text(
+        '[source.crates-io]\nreplace-with = "planted"\n', encoding="utf-8"
+    )
+    runner = RecordingCommandRunner(metadata=workspace.metadata)
+
+    assert_rejected(
+        workspace=workspace,
+        runner=runner,
+        run=lambda: run_bump(workspace, runner, CliSeams(monkeypatch, capsys)),
+        expected="--trust-workspace-cargo-config",
+    )
+    assert runner.metadata_calls() == [], (
+        "the trust decision must refuse before the first metadata call"
+    )
+
+
+@pytest.mark.usefixtures("minimal_config")
+def test_bump_loads_a_trusted_workspace_config(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Consent approves the workspace configuration and the bump proceeds."""
+    workspace = create_cli_workspace(tmp_path / "workspace")
+    config = workspace.root / ".cargo" / "config.toml"
+    config.parent.mkdir()
+    config.write_text('[alias]\nb = "build"\n', encoding="utf-8")
+    runner = RecordingCommandRunner(metadata=workspace.metadata)
+
+    exit_code, stdout, stderr = run_bump(
+        workspace,
+        runner,
+        CliSeams(monkeypatch, capsys),
+        options=RunOptions(extra_args=("--trust-workspace-cargo-config",)),
+    )
+
+    assert exit_code == 0, f"a trusted workspace must bump; stderr:\n{stderr}"
+    assert "Updated version to 1.2.3" in stdout, (
+        "the bump must report the applied version"
+    )
+    assert runner.metadata_calls(), "discovery must run under the trust decision"

@@ -197,6 +197,15 @@ extend-ignore = [
 # a real runtime import because the annotations on `BumpChanges` must resolve
 # for the model checker, which a typing-only import would silently prevent.
 "lading/commands/bump_output.py" = ["docstring-missing-returns", "typing-only-first-party-import"]
+# These test helpers annotate a return with a type used only in that
+# annotation, so Ruff would move the import into `TYPE_CHECKING`. The function
+# annotations evaluate at definition time, so a typing-only import would raise
+# `NameError`, and the future import that would defer them is banned by the
+# df12 `redundant-future-annotations` (C9112) check at the 3.14 baseline. The
+# import therefore stays at runtime and this rule is scoped off for the file.
+"tests/unit/test_bump_cargo_gating.py" = ["typing-only-first-party-import"]
+"tests/unit/test_bump_cargo_wiring.py" = ["typing-only-first-party-import"]
+"tests/unit/test_bump_lockfile_config.py" = ["typing-only-first-party-import"]
 
 [tool.ruff.lint.flake8-type-checking]
 # Decorators that evaluate their target's annotations when the decorator runs.
@@ -571,6 +580,7 @@ members = [
     "lading/commands/bump_manifests.py",
     "lading/commands/publish_plan.py",
     "lading/testing/toml_utils.py",
+    "lading/commands/bump_cargo_wiring.py",
 ]
 reason = "Type-checking import blocks, each listing the types that module alone needs in the conventional grouped order. Merging them would create a shared typing module every command imports, which is the cross-layer coupling these blocks exist to avoid; the repetition is the import graph staying local."
 
@@ -691,6 +701,18 @@ reason = "Import preamble only: both modules import the same runner controls and
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/publish.py", "lading/config_validation.py"]
 reason = "Two-line absence guards only: each helper returns early when the input it needs is absent, and the two publish helpers guard unrelated stages (the advisory crate-version check and the last-moment HEAD guard) that run at different points in the workflow. The two guards sit in one module but prove different things at different times, and the other module validates unrelated input (TOML mapping keys). Extracting a shared guard would couple independent publish stages and an unrelated module for two lines."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump.py", "lading/commands/publish_result.py"]
+reason = "Type-checking import blocks only: each lists the context, configuration, workspace and runner types that module alone annotates with, in the conventional grouped order, followed by the module logger. The bump orchestration and the Cargo-result classifier share no behaviour; a shared typing module would couple bump to publish, the cross-layer coupling these blocks avoid."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump_cargo_trust.py::_raise_role", "lading/commands/bump_cargo_trust.py::_raise_outside"]
+reason = "Two sibling diagnostics in one module that differ only in their wording: one explains a source refused for its provenance (an ancestor or Cargo-home role), the other a source whose resolved path escapes the workspace. Both read the shared _describe_origin helper and raise BumpPreflightError; merging them behind a message-selecting flag would hide which invariant each protects and make the two refusal reasons harder to test independently."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump_cargo_config_sources.py", "lading/commands/bump_cargo_freshness.py"]
+reason = "Import preamble only: the include-graph traversal and the freshness recheck both sit over the same configuration-source layer, so each imports the probe dataclasses, select_config and BumpPreflightError. Their logic differs (one walks includes, one recomputes and compares the chain), and a shared imports module would add a layer without behaviour."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump_cargo_temp.py", "lading/commands/clean.py"]
+reason = "A two-line 'is it a directory' guard only: the temp-parent selector returns False for a non-directory candidate, and the staging-copy inspector returns False for a non-directory staging entry. The surrounding predicates and their subjects differ (a temporary search root versus a staging directory named with the staging prefix), so a shared guard would couple Cargo session setup to workspace cleanup for two lines."
 
 [tool.df12_skylos]
 roots = ["lading"]

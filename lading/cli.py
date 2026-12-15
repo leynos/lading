@@ -25,7 +25,7 @@ from pathlib import Path
 
 from cyclopts import Parameter
 
-from . import commands, config
+from . import cli_bump, commands, config
 from .cli_app import app as _shared_app
 from .cli_app import create_app
 from .cli_entrypoint import _dispatch_and_print as _dispatch_and_print
@@ -100,7 +100,6 @@ from .utils import normalize_workspace_root
 from .utils.confinement import BumpPreflightError as BumpPreflightError
 from .workspace import (
     WorkspaceGraph,
-    load_bump_workspace,
     load_workspace,
 )
 from .workspace import (
@@ -230,26 +229,14 @@ def bump(
         commands.bump.BumpOptions(dry_run=flags.dry_run, diff=flags.diff)
     )
     resolved = normalize_workspace_root(workspace_root)
-    return _run_with_context(
-        resolved,
-        lambda root, configuration, workspace, command_runner: commands.bump.run(
-            root,
-            version,
-            options=commands.bump.BumpOptions(
-                dry_run=flags.dry_run,
-                diff=flags.diff,
-                # Forwarded unresolved: default-resolution against the
-                # configuration is the bump command's responsibility
-                # (_initialize_bump_context), not the CLI adapter's.
-                rebuild_lockfiles=flags.rebuild_lockfiles,
-                configuration=configuration,
-                workspace=workspace,
-                lockfile_repository=commands.bump_lockfiles.CargoLockfileRepository(
-                    runner=command_runner
-                ),
-            ),
-        ),
-        workspace_loader=load_bump_workspace,
+    return cli_bump.run_bump(
+        cli_bump.BumpInvocation(
+            workspace_root=resolved,
+            version=version,
+            flags=flags,
+            load_configuration=_command_configuration,
+            select_runner=_select_runner,
+        )
     )
 
 

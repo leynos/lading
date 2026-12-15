@@ -363,7 +363,7 @@ def test_live_bump_takes_lock_before_workspace_discovery(
         finally:
             events.append("lock:exit")
 
-    def recording_load(root: pathlib.Path) -> WorkspaceGraph:
+    def recording_load(root: pathlib.Path, **_kwargs: object) -> WorkspaceGraph:
         """Record discovery and return the prepared workspace graph."""
         events.append("load")
         return workspace
@@ -408,7 +408,7 @@ def test_dry_run_does_not_take_the_workspace_lock(
         events.append("lock:enter")
         yield
 
-    def recording_load(root: pathlib.Path) -> WorkspaceGraph:
+    def recording_load(root: pathlib.Path, **_kwargs: object) -> WorkspaceGraph:
         """Record discovery and return the prepared workspace graph."""
         events.append("load")
         return workspace
