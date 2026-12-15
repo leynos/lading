@@ -17,6 +17,7 @@ from lading.commands.bump_lockfile_paths import (
     resolve_lockfile_paths,
 )
 from lading.commands.bump_lockfile_planning import (
+    CargoBindings,
     LockfilePlan,
     plan_lockfiles,
 )
@@ -113,9 +114,11 @@ class CargoLockfileRepository:
         return plan_lockfiles(
             workspace_root,
             lockfile_manifests,
-            runner=self.runner,
-            environ=self.environ,
-            trust=self.trust,
+            cargo=CargoBindings(
+                runner=self.runner,
+                environ=self.environ,
+                trust=self.trust,
+            ),
         )
 
     def regenerate_planned(self, plan: LockfilePlan) -> tuple[Path, ...]:

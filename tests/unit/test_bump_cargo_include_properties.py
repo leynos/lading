@@ -53,11 +53,13 @@ def test_a_linear_chain_lists_each_include_before_its_includer(
     selection = select_config(candidates, include_home=False)
 
     ordered = [source.path for source in selection.sources]
-    assert len(ordered) == len(set(ordered)), "no canonical path appears twice"
-    # The last source is the probed config; every include precedes it.
-    assert ordered[-1] == root / ".cargo" / "config.toml", (
-        "the probed file is appended last, after its includes"
-    )
+    config_dir = root / ".cargo"
+    # The exact expected sequence, not merely "config.toml is last": the chain
+    # is config.toml -> f1 -> ... -> fN, and each include is appended before
+    # the file that names it, so the deepest leaf comes first.
+    expected = [config_dir / f"f{index}.toml" for index in range(depth, 0, -1)]
+    expected.append(config_dir / "config.toml")
+    assert ordered == expected, "every include appears once, in leaf-to-root order"
 
 
 @given(depth=st.integers(min_value=33, max_value=40))

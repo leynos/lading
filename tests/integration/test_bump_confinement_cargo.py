@@ -17,6 +17,7 @@ import pytest
 
 from lading.commands import bump
 from lading.commands.bump_lockfile_planning import (
+    CargoBindings,
     LockfilePlan,
     plan_lockfiles,
 )
@@ -265,7 +266,7 @@ def test_nested_standalone_manifest_keeps_its_own_lockfile(tmp_path: Path) -> No
     nested = _write_nested_workspace(root)
     configured = ("crates/app/Cargo.toml", "fixtures/nested/Cargo.toml")
 
-    plan = plan_lockfiles(root, configured, environ={})
+    plan = plan_lockfiles(root, configured, cargo=CargoBindings(environ={}))
 
     assert plan.lockfiles == (root / "Cargo.lock", nested.parent / "Cargo.lock"), (
         "a member manifest must dedupe to the root lockfile while the standalone "

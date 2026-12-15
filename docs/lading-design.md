@@ -769,6 +769,15 @@ planning because Cargo would otherwise write a lockfile the validated plan does
 not name. The plan records the environment it was validated against, and
 regeneration refuses to run if `CARGO_HOME` or the override variable changed.
 
+The free `plan_lockfiles` function takes those three Cargo inputs as one
+`CargoBindings` record rather than three keyword parameters. They describe a
+single thing — the Cargo execution the plan is validated against — and the
+confinement work showed why they must not be separable: a caller that paired
+one session's runner with another session's environment would validate against
+inputs the child never sees. `CargoLockfileRepository` holds the same trio for
+the same reason, so the record is the function's own vocabulary rather than a
+wrapper introduced to satisfy a metric.
+
 `plan_lockfiles` also classifies the discovered lockfiles Cargo bypasses. A
 tracked `Cargo.lock` beside a workspace member resolves to the outer workspace
 root, so regeneration refreshes the outer lockfile and leaves the discovered

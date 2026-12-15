@@ -10,7 +10,11 @@ from pathlib import Path
 import pytest
 
 from lading.commands.bump_lockfile_paths import LockfileRegenerationError
-from lading.commands.bump_lockfile_planning import LockfilePlan, plan_lockfiles
+from lading.commands.bump_lockfile_planning import (
+    CargoBindings,
+    LockfilePlan,
+    plan_lockfiles,
+)
 from lading.commands.bump_lockfile_regeneration import regenerate_planned
 from lading.utils.confinement import (
     BumpPreflightError,
@@ -72,7 +76,7 @@ def test_plan_rejects_a_cargo_config_lockfile_override(
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert str(config) in str(excinfo.value), (
         "the diagnostic must name the configuration file carrying the override"
@@ -102,8 +106,7 @@ def test_plan_rejects_a_cargo_home_config_override(
         plan_lockfiles(
             root,
             (),
-            runner=runner,
-            environ={"CARGO_HOME": str(cargo_home)},
+            cargo=CargoBindings(runner=runner, environ={"CARGO_HOME": str(cargo_home)}),
         )
 
     assert str(config) in str(excinfo.value), (
@@ -134,7 +137,11 @@ def test_relative_cargo_home_is_resolved_against_the_workspace(
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={"CARGO_HOME": "cargo-home"})
+        plan_lockfiles(
+            root,
+            (),
+            cargo=CargoBindings(runner=runner, environ={"CARGO_HOME": "cargo-home"}),
+        )
 
     assert str(config) in str(excinfo.value), (
         "the relative Cargo home must resolve against the workspace root"
@@ -151,7 +158,7 @@ def test_plan_rejects_unreadable_cargo_configuration(tmp_path: Path) -> None:
     runner = RecordingRunner(metadata_root=root)
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, (), runner=runner, environ={})
+        plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert str(config) in str(excinfo.value), (
         "the diagnostic must name the unreadable configuration file"
@@ -164,7 +171,11 @@ def test_plan_deduplicates_an_explicit_root_manifest(tmp_path: Path) -> None:
     write_workspace(root)
     runner = RecordingRunner(metadata_root=root)
 
-    plan = plan_lockfiles(root, ("Cargo.toml",), runner=runner, environ={})
+    plan = plan_lockfiles(
+        root,
+        ("Cargo.toml",),
+        cargo=CargoBindings(runner=runner, environ={}),
+    )
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "the explicit root manifest must not add a second destination"
@@ -199,7 +210,11 @@ def test_plan_reports_malformed_metadata_roots(
     runner.metadata_payload = payload
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, ("fixtures/nested/Cargo.toml",), runner=runner, environ={})
+        plan_lockfiles(
+            root,
+            ("fixtures/nested/Cargo.toml",),
+            cargo=CargoBindings(runner=runner, environ={}),
+        )
 
     assert expected in str(excinfo.value), (
         "the diagnostic must explain the malformed workspace root"
@@ -216,7 +231,11 @@ def test_plan_reports_a_cargo_query_failure(tmp_path: Path) -> None:
     runner.metadata_failure_manifest = nested
 
     with pytest.raises(BumpPreflightError) as excinfo:
-        plan_lockfiles(root, ("fixtures/nested/Cargo.toml",), runner=runner, environ={})
+        plan_lockfiles(
+            root,
+            ("fixtures/nested/Cargo.toml",),
+            cargo=CargoBindings(runner=runner, environ={}),
+        )
 
     message = str(excinfo.value)
     assert "fixtures/nested/Cargo.toml" in message, (
@@ -238,7 +257,7 @@ def test_plan_prefers_the_extensionless_cargo_config(tmp_path: Path) -> None:
     )
     runner = RecordingRunner(metadata_root=root)
 
-    plan = plan_lockfiles(root, (), runner=runner, environ={})
+    plan = plan_lockfiles(root, (), cargo=CargoBindings(runner=runner, environ={}))
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "an override in the ignored config.toml must not reject the plan"
@@ -255,7 +274,11 @@ def test_planning_runs_cargo_from_the_workspace_root(tmp_path: Path) -> None:
     member_config.write_text("invalid = [", encoding="utf-8")
     runner = RecordingRunner(metadata_root=root, roots_by_manifest={member: root})
 
-    plan = plan_lockfiles(root, ("crates/alpha/Cargo.toml",), runner=runner, environ={})
+    plan = plan_lockfiles(
+        root,
+        ("crates/alpha/Cargo.toml",),
+        cargo=CargoBindings(runner=runner, environ={}),
+    )
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "a member manifest must contribute the outer workspace lockfile"
@@ -281,7 +304,11 @@ def test_plan_rejects_a_symlinked_effective_root_manifest(tmp_path: Path) -> Non
     runner = RecordingRunner(metadata_root=root, roots_by_manifest={member: nested})
 
     with pytest.raises(UnsafeBumpTargetError) as excinfo:
-        plan_lockfiles(root, ("crates/app/Cargo.toml",), runner=runner, environ={})
+        plan_lockfiles(
+            root,
+            ("crates/app/Cargo.toml",),
+            cargo=CargoBindings(runner=runner, environ={}),
+        )
 
     assert "symlink" in str(excinfo.value), (
         "the diagnostic must identify the symlinked root manifest"
@@ -293,7 +320,11 @@ def test_regeneration_rejects_a_changed_cargo_environment(tmp_path: Path) -> Non
     root = tmp_path.resolve()
     write_workspace(root)
     runner = RecordingRunner(metadata_root=root)
-    plan = plan_lockfiles(root, (), runner=runner, environ={"CARGO_HOME": "one"})
+    plan = plan_lockfiles(
+        root,
+        (),
+        cargo=CargoBindings(runner=runner, environ={"CARGO_HOME": "one"}),
+    )
 
     with pytest.raises(LockfileRegenerationError) as excinfo:
         regenerate_planned(plan, runner=runner, environ={"CARGO_HOME": "two"})

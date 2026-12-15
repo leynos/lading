@@ -80,11 +80,19 @@ inherited Cargo, Rust-wrapper, registry-token, and Git configuration variables.
 
 A workspace that relied on an ambient registry, an authenticated cache, or an
 inherited `credential-provider` to resolve a lockfile fails closed until it
-either commits the reviewed source settings under `.cargo` and runs with
+either supplies the dependencies the private home cannot reach and runs with
 `--trust-workspace-cargo-config`, or runs with `--no-rebuild-lockfiles` and
 refreshes the lockfile separately in a trusted environment.
 `--no-rebuild-lockfiles` skips lockfile-specific validation, but the workspace
 discovery it performs still goes through the same trust check.
+
+Committing source settings alone is not enough for a workspace whose crates
+exist only in the ambient cache. The private `CARGO_HOME` never reads that
+cache, so provide the dependencies in the checkout where Cargo can find them:
+vendor them with `cargo vendor` and commit both the vendored directory and the
+`.cargo/config.toml` `[source]` replacement that points at it, then pass
+`--trust-workspace-cargo-config`. An authenticated registry with a reachable
+network needs only its reviewed `credential-provider` configuration.
 
 The boundary is a Cargo-configuration policy, not an OS sandbox: approved
 settings may themselves run programs, a trusted installed toolchain is assumed,
@@ -99,8 +107,9 @@ read is not rolled back.
       ancestry carries none.
 - [ ] Remove any `/etc/cargo/config.toml`; moving the checkout does not avoid
       a system file on the same host.
-- [ ] If the workspace relied on an ambient registry or cache, commit reviewed
-      source settings or refresh the lockfile separately.
+- [ ] If the workspace relied on an ambient registry or cache, supply the
+      dependencies (vendored, with their `[source]` config) and the reviewed
+      source settings, or refresh the lockfile separately.
 
 ## Symptoms and remedies
 

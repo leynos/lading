@@ -16,7 +16,10 @@ from pathlib import Path
 import pytest
 
 from lading.commands import bump
-from lading.commands.bump_lockfile_planning import plan_lockfiles
+from lading.commands.bump_lockfile_planning import (
+    CargoBindings,
+    plan_lockfiles,
+)
 from lading.workspace.confined_discovery import load_bump_workspace
 from tests.helpers.workspace_builders import _make_config
 
@@ -119,7 +122,7 @@ def test_plan_reports_a_member_lockfile_as_bypassed(tmp_path: Path) -> None:
     """Planning names the tracked member lockfile and the lockfile Cargo reads."""
     root, member_lockfile = _committed_workspace(tmp_path)
 
-    plan = plan_lockfiles(root, (), environ={})
+    plan = plan_lockfiles(root, (), cargo=CargoBindings(environ={}))
 
     assert plan.lockfiles == (root / "Cargo.lock",), (
         "the member manifest must resolve to the root lockfile only"
@@ -208,7 +211,7 @@ def test_a_standalone_nested_workspace_is_not_reported_as_bypassed(
     nested_lockfile.write_text("version = 3\n", encoding="utf-8")
     _init_git_repo(root, root / _CARGO_TOML, nested / _CARGO_TOML, nested_lockfile)
 
-    plan = plan_lockfiles(root, (), environ={})
+    plan = plan_lockfiles(root, (), cargo=CargoBindings(environ={}))
 
     assert not plan.bypassed, (
         "a regenerated nested lockfile must never be reported as bypassed"

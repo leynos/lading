@@ -244,6 +244,30 @@ Declined with reason:
   document uses inline ADR links for every ADR reference, and the style guide
   permits inline links.
 
+## Review round 9 (CodeScene advisory cleared by refactoring)
+
+Actioned:
+
+- `plan_lockfiles` took five arguments. Rather than suppress the advisory, the
+  three Cargo bindings are now one `CargoBindings` record. They always travel
+  together and describe one thing — the Cargo execution the plan is validated
+  against — so the old signature let a caller pair one session's runner with
+  another's environment, which is the disagreement the confinement work exists
+  to prevent. `CargoLockfileRepository` already held the same trio. This PR
+  introduced the fifth argument (the `trust` binding), so the finding is in
+  scope. The ruff `too-many-arguments` ignore on the function is gone, the
+  design note records the rationale, and the 41 call sites are rewritten,
+  mostly in tests.
+- The include-chain property asserted only that each path is unique and that
+  `config.toml` comes last. A truncated chain, or one with its interior edges
+  reversed, passed. It now builds the exact leaf-to-root expected sequence from
+  `depth` and compares, which also covers completeness and every include edge.
+  A mutation that appends the includer before its includes is caught.
+- The v0.6.0 migration guide's offline recovery now says that committing source
+  settings alone cannot supply dependencies that live only in the ambient
+  cache: the private home never reads it. The section and the checklist direct
+  the maintainer to vendor the crates and commit the `[source]` replacement.
+
 ## Review round 8 (thread reconciliation)
 
 Actioned:
@@ -390,6 +414,14 @@ not a required status check here; `lint-test` is.
 - The Cargo home ranks *lowest* in Cargo's merge order, not highest. The source
   selection walks from the Cargo home through the ancestors to the workspace
   root, so a caller that keeps the last assignment observes the effective value.
+- A property that asserts only "unique" plus "the probed file is last" does not
+  test ordering. Restate it as an exact expected sequence built from the
+  generated shape; then a mutation that reverses an interior edge fails.
+  Confirm a new property catches its target mutant before trusting it.
+- Changing a function's signature is the right moment to check whether its
+  parameters are a data clump. Three parameters that always travel together and
+  together mean one thing should be one record, and a metric flagging the count
+  is pointing at that, not asking for a suppression.
 
 [^issue]: <https://github.com/leynos/lading/issues/438>
 [^lody]: <https://lody.ai/leynos/sessions/f3256980-0d43-4040-b66a-8e85045de319>
