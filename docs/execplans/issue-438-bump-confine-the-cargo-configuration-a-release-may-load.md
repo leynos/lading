@@ -265,6 +265,18 @@ Declined with reason:
   `tests/bdd/steps/test_common_steps.py` with `Shim template not found` from a
   `.venv` rebuilt underneath it by an overlapping run; the same file passes
   90/90 in isolation.
+- Head `abee3bc0` is the marker-free empty commit that ran CI for the
+  ledger-only checkpoint `9fe3d91a`, whose push carried `[skip ci]`. All
+  applicable checks pass on `abee3bc0`.
+- Pending at the time of writing: the queued `@coderabbitai resume`
+  (`comenq` id `cb2f25c1`) posts in about ten minutes, then CodeRabbit reviews
+  `abee3bc0`. Everything else is terminal, so the next action is to read that
+  review, answer or fix any finding, and re-run the gate set if the code
+  changes.
+- One docs commit (`7f3cb29f`, the developers'-guide `CargoBindings` mention) is
+  committed locally and deliberately unpushed, so it batches with any review
+  fix rather than starting another cycle by itself. Push it, or amend it into
+  the next repair, when the review lands.
 
 ## Review round 9 (CodeScene advisory cleared by refactoring)
 
