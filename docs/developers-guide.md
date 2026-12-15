@@ -1624,12 +1624,14 @@ and include traversal. The cohesive modules are:
   and de-duplicates resolved paths. `resolve_lockfile_paths` projects that
   execution-ordered manifest tuple to the corresponding `Cargo.lock` paths
   without invoking Cargo.
-- `lading.commands.bump_lockfile_planning` owns `LockfilePlan` and
-  `plan_lockfiles`. It validates configured and discovered manifests as
-  confined existing targets, asks Cargo with `--no-deps --manifest-path` for
-  each manifest's effective workspace root, and deduplicates the resulting
-  `Cargo.lock` destinations. It also rejects a non-empty
-  `CARGO_RESOLVER_LOCKFILE_PATH`.
+- `lading.commands.bump_lockfile_planning` owns `LockfilePlan`,
+  `CargoBindings`, and `plan_lockfiles`. It validates configured and discovered
+  manifests as confined existing targets, asks Cargo with
+  `--no-deps --manifest-path` for each manifest's effective workspace root, and
+  deduplicates the resulting `Cargo.lock` destinations. It also rejects a
+  non-empty `CARGO_RESOLVER_LOCKFILE_PATH`. `CargoBindings` carries the runner,
+  environment, and trust decision as one input, because validation and the
+  Cargo invocations it guards must observe the same ones.
 - `lading.commands.bump_lockfile_regeneration` owns `regenerate_lockfiles`,
   `regenerate_planned`, and their Cargo-execution helpers.
   `regenerate_lockfiles` uses the same validated, root-first manifest order,
