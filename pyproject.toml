@@ -691,6 +691,9 @@ reason = "Import preamble only: both modules import the same runner controls and
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/publish.py", "lading/config_validation.py"]
 reason = "Two-line absence guards only: each helper returns early when the input it needs is absent, and the two publish helpers guard unrelated stages (the advisory crate-version check and the last-moment HEAD guard) that run at different points in the workflow. The two guards sit in one module but prove different things at different times, and the other module validates unrelated input (TOML mapping keys). Extracting a shared guard would couple independent publish stages and an unrelated module for two lines."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump.py", "lading/commands/publish_result.py"]
+reason = "Type-checking import blocks only: each lists the context, configuration, workspace and runner types that module alone annotates with, in the conventional grouped order, followed by the module logger. The bump orchestration and the Cargo-result classifier share no behaviour; a shared typing module would couple bump to publish, the cross-layer coupling these blocks avoid."
 
 [tool.df12_skylos]
 roots = ["lading"]

@@ -207,9 +207,12 @@ def filter_path(path_value: str, workspace_root: Path) -> str:
     resolved_root = workspace_root.resolve()
     kept: list[str] = []
     for entry in path_value.split(os.pathsep):
-        if not entry or not os.path.isabs(entry):
+        if not entry:
             continue
-        if _is_within(Path(entry).resolve(), resolved_root):
+        candidate = Path(entry)
+        if not candidate.is_absolute():
+            continue
+        if _is_within(candidate.resolve(), resolved_root):
             continue
         kept.append(entry)
     return os.pathsep.join(kept)
@@ -295,7 +298,7 @@ def open_session(
     ------
     BumpPreflightError
         If the private directories cannot be created outside the checkout.
-    """
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by _require_outside_workspace
     ambient = dict(os.environ) if base is None else dict(base)
     # ``ignore_cleanup_errors`` keeps a failure to remove the private tree from
     # masking the bump's real outcome: cleanup runs in a context manager's

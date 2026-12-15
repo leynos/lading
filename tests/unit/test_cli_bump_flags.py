@@ -15,7 +15,6 @@ import pytest
 from lading import cli
 from lading.commands import bump as bump_command
 from lading.commands import bump_lockfiles
-from tests.helpers.cli_workspace import make_workspace
 
 
 @pytest.mark.usefixtures("minimal_config")
@@ -24,7 +23,6 @@ def test_bump_cli_accepts_dry_run_flag(
     tmp_path: Path,
 ) -> None:
     """The CLI passes ``dry_run=True`` when the flag is provided."""
-    workspace_graph = make_workspace(tmp_path.resolve())
     captured_kwargs: dict[str, typ.Any] = {}
 
     def fake_run(*args: object, **kwargs: object) -> str:
@@ -33,7 +31,6 @@ def test_bump_cli_accepts_dry_run_flag(
         return "preview"
 
     monkeypatch.setattr(bump_command, "run", fake_run)
-    monkeypatch.setattr(cli, "load_bump_workspace", lambda _: workspace_graph)
 
     exit_code = cli.main([
         "--workspace-root",
@@ -119,7 +116,6 @@ def _capture_bump_options(
     extra_args: tuple[str, ...],
 ) -> bump_command.BumpOptions:
     """Run the bump CLI with ``extra_args`` and return the forwarded options."""
-    workspace_graph = make_workspace(tmp_path.resolve())
     captured: dict[str, typ.Any] = {}
 
     def fake_run(*args: object, **kwargs: object) -> str:
@@ -128,7 +124,6 @@ def _capture_bump_options(
         return "bumped"
 
     monkeypatch.setattr(bump_command, "run", fake_run)
-    monkeypatch.setattr(cli, "load_bump_workspace", lambda _: workspace_graph)
 
     exit_code = cli.main([
         "--workspace-root",
@@ -200,7 +195,6 @@ def test_bump_function_forwards_flag_bundle(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A direct ``cli.bump`` caller supplies every flag through ``flags``."""
-    workspace_graph = make_workspace(tmp_path.resolve())
     captured_kwargs: dict[str, typ.Any] = {}
 
     def fake_run(*args: object, **kwargs: object) -> str:
@@ -209,7 +203,6 @@ def test_bump_function_forwards_flag_bundle(
         return "summary"
 
     monkeypatch.setattr(bump_command, "run", fake_run)
-    monkeypatch.setattr(cli, "load_bump_workspace", lambda _: workspace_graph)
 
     result = cli.bump(
         "1.2.3",

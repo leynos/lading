@@ -100,7 +100,6 @@ from .utils import normalize_workspace_root
 from .utils.confinement import BumpPreflightError as BumpPreflightError
 from .workspace import (
     WorkspaceGraph,
-    load_bump_workspace,
     load_workspace,
 )
 from .workspace import (

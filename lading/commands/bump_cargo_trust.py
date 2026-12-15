@@ -32,12 +32,14 @@ import collections.abc as cabc
 import dataclasses as dc
 import hashlib
 import logging
+import stat
 import typing as typ
 from pathlib import Path
 
 from lading.commands.bump_cargo_config_sources import (
     ConfigSource,
     cargo_config_candidates,
+    examine_or_none,
     select_config,
 )
 from lading.utils.confinement import BumpPreflightError, relative_to_root
@@ -87,17 +89,6 @@ class CargoTrustSnapshot:
     digests: cabc.Mapping[Path, str]
     absent_optionals: tuple[Path, ...]
 
-    @property
-    def approved_paths(self) -> tuple[Path, ...]:
-        """The approved configuration files in selection order.
-
-        Returns
-        -------
-        tuple[Path, ...]
-            Every approved file.
-        """
-        return tuple(source.path for source in self.sources)
-
 
 def establish_cargo_trust(
     workspace_root: Path,
@@ -133,7 +124,7 @@ def establish_cargo_trust(
         If a selected source is outside the approved boundary, a file cannot be
         read, includes are malformed or cyclic, or the system location is
         present and cannot be cleared.
-    """
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
     _refuse_system_config(
         _probe_system_config if system_probe is None else system_probe
     )
@@ -206,14 +197,10 @@ def _probe_system_config(system_root: Path) -> tuple[Path, ...]:
     found: list[Path] = []
     for name in ("config", "config.toml"):
         candidate = cargo_dir / name
-        try:
-            status = candidate.lstat()
-        except FileNotFoundError:
+        status = examine_or_none(candidate, follow_links=False, subject="system config")
+        if status is None:
             continue
-        except OSError as exc:
-            message = f"cannot examine system Cargo configuration {candidate}: {exc}"
-            raise BumpPreflightError(message) from exc
-        if not candidate.is_file() or candidate.is_symlink():
+        if not stat.S_ISREG(status.st_mode):
             message = f"system Cargo configuration is not a regular file: {candidate}"
             raise BumpPreflightError(message)
         found.append(candidate)
@@ -237,7 +224,7 @@ def _approved_sources(
     ------
     BumpPreflightError
         If any source lies outside the approved boundary.
-    """
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by _require_applicable
     approved: list[ConfigSource] = []
     for source in sources:
         _require_applicable(workspace_root, source, trust_workspace=trust_workspace)

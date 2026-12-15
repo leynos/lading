@@ -222,6 +222,11 @@ def _initialize_bump_context(
     ``None`` so a caller that injects a pre-built ``workspace`` reaches the
     option-reconstruction path without a Cargo session: no discovery runs, so
     no Cargo process could start unconfined.
+
+    Returns
+    -------
+    _BumpContext
+        The derived bump context.
     """
     resolved_options = BumpOptions() if options is None else options
     validate_bump_options(resolved_options)
@@ -306,6 +311,11 @@ def _session_repository(
     that planning and regeneration observe the same confined environment and
     the approved configuration rather than rediscovering ambient files. With
     no session, the configured repository (or ``None``) is returned unchanged.
+
+    Returns
+    -------
+    bump_lockfiles.LockfileRepository | None
+        The session-bound repository, the caller's repository, or ``None``.
     """
     configured = options.lockfile_repository
     if configured is not None and not isinstance(

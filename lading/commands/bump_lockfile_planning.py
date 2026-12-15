@@ -130,7 +130,7 @@ def reject_lockfile_override(
         raise BumpPreflightError(message)
 
 
-def plan_lockfiles(
+def plan_lockfiles(  # ruff: ignore[too-many-arguments] - cohesive star-only Cargo bindings
     workspace_root: Path,
     lockfile_manifests: cabc.Sequence[str],
     *,
@@ -148,7 +148,8 @@ def plan_lockfiles(
         Configured manifests relative to ``workspace_root``. Manifests implied
         by git-tracked lockfiles are merged before validation.
     runner : CommandRunner | None
-        Command runner for Git discovery and Cargo queries.
+        Command runner for Git discovery and Cargo queries. ``None`` uses the
+        ambient command runner.
     environ : cabc.Mapping[str, str] | None
         Environment to check for a lockfile-path override. ``None`` reads
         :data:`os.environ`; the CLI supplies it explicitly.
@@ -199,6 +200,12 @@ def _reject_override(
     silently dropped. The configuration check uses the approved sources when a
     trust decision is in force, so a confined bump inspects exactly the files
     Cargo will load rather than ambient files the session excludes.
+
+    Raises
+    ------
+    BumpPreflightError
+        If either the environment variable or a configuration file sets a
+        non-empty lockfile path.
     """
     override = environ.get(_LOCKFILE_OVERRIDE_ENV_VAR) or os.environ.get(
         _LOCKFILE_OVERRIDE_ENV_VAR

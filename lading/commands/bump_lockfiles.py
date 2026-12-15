@@ -231,10 +231,7 @@ class CargoLockfileRepository:
             workspace_root, lockfile_manifests, runner=self.runner
         )
         return regenerate_lockfiles(
-            workspace_root,
-            merged_manifests,
-            runner=self.runner,
-            environ=self.environ,
+            workspace_root, merged_manifests, runner=self.runner
         )
 
 

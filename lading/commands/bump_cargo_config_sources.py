@@ -42,9 +42,11 @@ __all__ = [
     "cargo_config_candidates",
     "cargo_home",
     "config_file",
+    "examine_or_none",
     "included_path",
     "load_config",
     "select_config",
+    "source_paths",
 ]
 
 _CONFIG_NAME = "config"
@@ -115,16 +117,26 @@ class SelectedConfig:
     sources: tuple[ConfigSource, ...]
     absent_optionals: tuple[Path, ...] = ()
 
-    @property
-    def paths(self) -> tuple[Path, ...]:
-        """The selected file paths in selection order.
 
-        Returns
-        -------
-        tuple[Path, ...]
-            Every selected configuration file.
-        """
-        return tuple(source.path for source in self.sources)
+def source_paths(sources: cabc.Iterable[ConfigSource]) -> tuple[Path, ...]:
+    """Return each source's path, preserving order.
+
+    Parameters
+    ----------
+    sources : cabc.Iterable[ConfigSource]
+        Selected configuration sources.
+
+    Returns
+    -------
+    tuple[Path, ...]
+        The paths in the sources' own order.
+
+    Examples
+    --------
+    >>> source_paths(())
+    ()
+    """
+    return tuple(source.path for source in sources)
 
 
 def cargo_home(workspace_root: Path, environ: cabc.Mapping[str, str]) -> Path:
@@ -209,7 +221,7 @@ def config_file(directory: Path) -> Path | None:
     """
     regular: list[Path] = []
     for name in (_CONFIG_NAME, _CONFIG_TOML_NAME):
-        status = _examine(directory / name)
+        status = examine_or_none(directory / name)
         if status is None:
             continue
         if not stat.S_ISREG(status.st_mode):
@@ -255,7 +267,7 @@ def select_config(
     BumpPreflightError
         If a selected file or an included file cannot be read, a directive is
         malformed, or includes form a cycle.
-    """
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
     ordered: list[ConfigSource] = []
     absent: list[Path] = []
     seen: set[Path] = set()
@@ -263,7 +275,7 @@ def select_config(
         path = config_file(directory)
         if path is None:
             continue
-        _collect_into(path, role, None, ordered, absent, seen, frozenset())
+        _collect_into(path, role, None, _Selection(ordered, absent, seen))
     return SelectedConfig(sources=tuple(ordered), absent_optionals=tuple(absent))
 
 
@@ -278,6 +290,11 @@ def _probe_directories(
     then the outermost ancestor down to the workspace root. Cargo ranks the home
     directory lowest and the deepest file highest, so a caller that keeps the
     last assignment observes the effective value.
+
+    Yields
+    ------
+    tuple[Path, str]
+        A probed ``.cargo`` directory and its provenance role.
     """
     if include_home:
         yield candidates.home, "cargo-home"
@@ -290,27 +307,56 @@ def _collect_into(
     path: Path,
     role: str,
     included_from: Path | None,
-    ordered: list[ConfigSource],
-    absent: list[Path],
-    seen: set[Path],
-    ancestors: frozenset[Path],
+    selection: _Selection,
 ) -> None:
-    """Append ``path`` and its includes to ``ordered``, rejecting cycles."""
+    """Append ``path`` and its includes to the selection, rejecting cycles.
+
+    Raises
+    ------
+    BumpPreflightError
+        If an include cycle is found or a file cannot be read.
+    """
     canonical = path.resolve(strict=False)
-    if canonical in ancestors:
+    if canonical in selection.ancestors:
         message = f"Cargo configuration include cycle at {path}"
         raise BumpPreflightError(message)
-    if canonical in seen:
+    if canonical in selection.seen:
         return
-    seen.add(canonical)
+    selection.seen.add(canonical)
     document = load_config(path)
     includes, missing = _partition_includes(document, path)
-    absent.extend(missing)
+    selection.absent.extend(missing)
+    nested = selection.descend(canonical)
     for target in includes:
-        _collect_into(
-            target, "include", path, ordered, absent, seen, ancestors | {canonical}
+        _collect_into(target, "include", path, nested)
+    selection.ordered.append(
+        ConfigSource(path=path, role=role, included_from=included_from)
+    )
+
+
+@dc.dataclass(slots=True)
+class _Selection:
+    """Mutable accumulator and visited set for one include traversal."""
+
+    ordered: list[ConfigSource]
+    absent: list[Path]
+    seen: set[Path]
+    ancestors: frozenset[Path] = frozenset()
+
+    def descend(self, canonical: Path) -> _Selection:
+        """Return a selection that shares accumulators but extends the path.
+
+        Returns
+        -------
+        _Selection
+            A view whose ancestor set includes ``canonical``.
+        """
+        return _Selection(
+            ordered=self.ordered,
+            absent=self.absent,
+            seen=self.seen,
+            ancestors=self.ancestors | {canonical},
         )
-    ordered.append(ConfigSource(path=path, role=role, included_from=included_from))
 
 
 def included_path(
@@ -337,9 +383,9 @@ def included_path(
     BumpPreflightError
         If a directive is malformed or an include path does not end in
         ``.toml``.
-    """
-    targets, _missing = _partition_includes(document, config_path)
-    return (*targets, *_missing)
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the partition helper
+    targets, missing = _partition_includes(document, config_path)
+    return (*targets, *missing)
 
 
 def _partition_includes(
@@ -427,8 +473,23 @@ def _include_path(path_text: str, config_path: Path) -> Path:
     return Path(os.path.normpath(candidate))
 
 
-def _examine(path: Path) -> os.stat_result | None:
+def examine_or_none(
+    path: Path,
+    *,
+    follow_links: bool = True,
+    subject: str = "Cargo configuration",
+) -> os.stat_result | None:
     """Return ``path``'s status, or :data:`None` when it does not exist.
+
+    Parameters
+    ----------
+    path : Path
+        File to examine.
+    follow_links : bool
+        Follow a final symlink with :meth:`Path.stat`; ``False`` uses
+        :meth:`Path.lstat` so a link is reported as itself.
+    subject : str
+        Noun used in the diagnostic that names the file.
 
     Returns
     -------
@@ -441,17 +502,17 @@ def _examine(path: Path) -> os.stat_result | None:
         If the file cannot be examined for any other reason.
     """
     try:
-        return path.stat()
+        return path.stat() if follow_links else path.lstat()
     except FileNotFoundError:
         return None
     except OSError as exc:
-        message = f"cannot examine Cargo configuration {path}: {exc}"
+        message = f"cannot examine {subject} {path}: {exc}"
         raise BumpPreflightError(message) from exc
 
 
 def _include_exists(path: Path) -> bool:
     """Return whether an include target exists, rejecting a non-regular file."""
-    status = _examine(path)
+    status = examine_or_none(path)
     if status is None:
         return False
     if not stat.S_ISREG(status.st_mode):

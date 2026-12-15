@@ -99,7 +99,7 @@ def approved_lockfile_override(
     ------
     BumpPreflightError
         If an approved file cannot be read or parsed.
-    """
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by load_config
     setting: tuple[Path, str] | None = None
     # ``trust.sources`` is ordered lowest precedence first, so the last
     # assignment carries the effective value.

@@ -235,7 +235,7 @@ def test_bump_rejects_diff_without_dry_run(
         validated.append(options)
         real_validate(options)
 
-    monkeypatch.setattr(cli, "load_bump_workspace", fail_loader)
+    monkeypatch.setattr("lading.workspace.load_bump_workspace", fail_loader)
     monkeypatch.setattr(bump_command, "validate_bump_options", record_validation)
 
     exit_code = cli.main([
@@ -267,7 +267,7 @@ def test_bump_function_rejects_diff_without_dry_run(
         message = "workspace discovery ran for a rejected invocation"
         raise AssertionError(message)
 
-    monkeypatch.setattr(cli, "load_bump_workspace", fail_loader)
+    monkeypatch.setattr("lading.workspace.load_bump_workspace", fail_loader)
 
     with pytest.raises(
         bump_command.BumpOptionsError, match="--diff requires --dry-run"
