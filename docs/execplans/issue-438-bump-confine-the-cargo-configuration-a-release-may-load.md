@@ -86,16 +86,52 @@ workspace configuration opts in with `--trust-workspace-cargo-config`.
 
 ## Acceptance commands
 
-- `uv run --locked pytest tests/unit/test_bump_cargo_config_sources.py tests/unit/test_bump_cargo_trust.py tests/unit/test_bump_cargo_session.py tests/unit/test_bump_lockfile_config.py tests/unit/test_cli_bump_flags.py tests/unit/test_cli_dispatch.py tests/unit/test_bump_preflight_cli.py
-  tests/unit/test_bump_plan_execution_cli.py`
-- `uv run --locked pytest -rs tests/integration/test_bump_confinement_cargo.py`
-- `make check-fmt`, `make lint`, `make typecheck`, `make test`,
-  `make markdownlint`, `make nixie`
+The targeted unit suites:
+
+```bash
+uv run --locked pytest \
+  tests/unit/test_bump_cargo_config_sources.py \
+  tests/unit/test_bump_cargo_trust.py \
+  tests/unit/test_bump_cargo_session.py \
+  tests/unit/test_bump_lockfile_config.py \
+  tests/unit/test_cli_bump_flags.py \
+  tests/unit/test_cli_dispatch.py \
+  tests/unit/test_bump_preflight_cli.py \
+  tests/unit/test_bump_plan_execution_cli.py
+```
+
+The real-Cargo integration lanes:
+
+```bash
+uv run --locked pytest -rs tests/integration/test_bump_confinement_cargo.py
+uv run --locked pytest -rs tests/integration/test_bump_cargo_trust_cargo.py
+```
+
+The full repository gates: `make check-fmt`, `make lint`, `make typecheck`,
+`make test`, `make markdownlint`, and `make nixie`.
 
 ## Progress
 
-- [ ] EP-M1 source graph
-- [ ] EP-M2 trust decision
-- [ ] EP-M3 session
-- [ ] EP-M4 wiring
-- [ ] EP-M5 evidence and documentation
+- [x] EP-M1 source graph: `lading/commands/bump_cargo_config_sources.py`,
+  shared with `bump_lockfile_config.py`.
+- [x] EP-M2 trust decision: `lading/commands/bump_cargo_trust.py`.
+- [x] EP-M3 session: `lading/commands/bump_cargo_session.py`.
+- [x] EP-M4 wiring: `BumpOptions.trust_workspace_cargo_config`, the CLI flag,
+  and bump-owned discovery under the session; `cli.bump` no longer preloads the
+  workspace.
+- [x] EP-M5 evidence and documentation: unit and real-Cargo integration tests,
+  the users' guide, the design note, and ADR-019.
+
+## Lessons
+
+- `tempfile.TemporaryDirectory` cleanup lists through an `os.scandir` file
+  descriptor on Python 3.15, so a test that monkeypatches `os.scandir` to raise
+  for a path must pass descriptor calls through. The session also uses
+  `ignore_cleanup_errors=True` so cleanup cannot mask the bump's real outcome.
+- The lockfile override check reads `CARGO_RESOLVER_LOCKFILE_PATH` from both the
+  supplied environment mapping and the ambient environment: a session-bound
+  repository passes its stripped mapping, so the ambient read is what still
+  rejects an operator's override.
+- The Cargo home ranks *lowest* in Cargo's merge order, not highest. The source
+  selection walks from the Cargo home through the ancestors to the workspace
+  root, so a caller that keeps the last assignment observes the effective value.

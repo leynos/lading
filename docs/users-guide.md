@@ -871,6 +871,57 @@ therefore does not regenerate lockfiles; repair a stale lockfile with
 from the workspace root, or pass an absolute manifest path, because a relative
 path resolves against the shell's current directory.
 
+#### Cargo configuration trust
+
+`cargo metadata` and `cargo update` read Cargo configuration from the workspace
+root and its ancestors, the `$CARGO_HOME` directory, and every file those files
+pull in through `include`. Any of those files can replace a registry under
+`[source]` or install a `credential-process`, both of which run a command as
+the invoking user. A planted `.cargo/config.toml` in an untrusted checkout
+would therefore execute commands during a release. Write-target confinement
+does not cover this, because the execution happens inside Cargo, not in a path
+Lading writes.
+
+By default `lading bump` refuses to load Cargo configuration it cannot vouch
+for, and runs every bump-owned Cargo invocation with an isolated environment:
+
+- A private `CARGO_HOME` and temporary directory outside the checkout, removed
+  when the bump finishes. The original Cargo home is neither loaded nor copied.
+- A `PATH` filtered of entries that resolve inside the workspace, so a checkout
+  cannot supply a `cargo` shim, and none of the inherited Cargo, Rust wrapper,
+  registry-token, or Git configuration variables. A local `CARGO_NET_OFFLINE`
+  request is preserved.
+
+Before the first Cargo launch, and again before every Cargo invocation, the run
+validates Cargo's configuration sources. Without consent, any selected
+workspace-root configuration file refuses the run, and any ancestor,
+`$CARGO_HOME`, or system (`/etc/cargo/config.toml`) configuration is refused
+outright. To load a workspace `.cargo/config.toml` you have reviewed, and the
+files it includes inside the workspace, opt in:
+
+```bash
+lading bump 1.2.3 --trust-workspace-cargo-config
+```
+
+The flag trusts only the canonical workspace root's own configuration and its
+in-workspace includes; ancestor, Cargo-home, and system configuration stay
+refused even with it. The decision cannot be granted from `lading.toml` or an
+environment variable, because the checkout must not authorize itself. The run
+logs the decision, every approved file and which file included it (never file
+contents), and re-reads each approved file before each Cargo launch, so an edit
+mid-run is caught. A planned write that would modify an approved file, or
+create a recorded optional include that was absent at the start, is rejected.
+
+This is a Cargo configuration boundary, not an OS sandbox. Approved settings
+may themselves run programs, a trusted installed toolchain is assumed, and a
+concurrent process that rewrites a file between the check and Cargo's read is
+not rolled back. If your workspace relies on an ambient registry or an
+authenticated cache to resolve a lockfile, either commit the reviewed source
+settings under `.cargo` and run with the flag, or run with
+`--no-rebuild-lockfiles` and refresh the lockfile separately in a trusted
+environment. `--no-rebuild-lockfiles` skips lockfile-specific validation, but
+the workspace discovery it still performs goes through this same trust check.
+
 ### 3. Publish in dry-run mode
 
 By default, `publish` runs `cargo publish --dry-run` so the packaging and

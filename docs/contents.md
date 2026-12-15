@@ -59,6 +59,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 - [Bump confinement preflight](execplans/bump-confinement-preflight.md) -
   delivered plan for confining every bump write target and validating the
   complete write plan before mutation.
+- [Confine the Cargo configuration a bump may
+  load](execplans/issue-438-bump-confine-the-cargo-configuration-a-release-may-load.md)
+  - delivered plan for the Cargo configuration trust boundary, the isolated
+    Cargo session, and the refusal-before-launch evidence (issue 438).
 - [Documentation dependency tables in bump][execplan-issue-370] - delivered plan
   for rewriting `[workspace.*]` and `[target.<spec>.*]` dependency tables in
   documentation fences; the target tables are documentation-only, while the
@@ -137,6 +141,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   behind][adr-018] - proposed advisory for previous-version references outside
   the rewritten fences, the marker acknowledgement, and the stage disclosure in
   the no-change message.
+- [ADR-019: Confine the Cargo configuration a bump may
+  load][adr-019] - accepted trust boundary for bump-owned Cargo invocations:
+  confinement by default, explicit non-self-granted consent for a reviewed
+  workspace configuration, and one isolated Cargo session.
 
 ## Reference documents
 
@@ -181,6 +189,7 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-016]: adrs/adr-0016-verify-archives-against-expected-digests.md
 [adr-017]: adrs/adr-0017-publish-retained-release-candidates.md
 [adr-018]: adrs/adr-0018-report-documentation-references-left-behind.md
+[adr-019]: adrs/adr-0019-confine-the-cargo-configuration-a-bump-may-load.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md
 [execplan-issue-451]: execplans/issue-451-bump-a-tracked-lockfile-beside-a-workspace-member-is-discovered-then-silently-left-stale.md

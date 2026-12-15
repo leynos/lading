@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted.
+Accepted. Amended by ADR-0019 (2026-12-15): the write-target confinement above
+does not govern the Cargo configuration Cargo loads, so bump also confines the
+configuration a release may load.
 
 ## Date
 
