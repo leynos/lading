@@ -16,11 +16,10 @@ Examples
 
 import collections.abc as cabc
 import os
-import stat
 import typing as typ
 from pathlib import Path
 
-from lading.commands.bump_cargo_config_probe import examine_or_none
+from lading.commands.bump_cargo_config_probe import is_regular_file
 from lading.utils.confinement import BumpPreflightError
 
 __all__ = ["included_path", "scan_includes"]
@@ -110,7 +109,9 @@ def scan_includes(
     for entry in entries:
         target, optional = _include_entry(entry, config_path)
         ordered.append(target)
-        if _include_exists(target) or not optional:
+        if is_regular_file(target, subject="included Cargo configuration") or (
+            not optional
+        ):
             # A missing required include is kept so the read that follows
             # reports the standard failure.
             existing.append(target)
@@ -189,14 +190,3 @@ def _include_path(path_text: str, config_path: Path) -> Path:
     # Cargo removes ``..`` components lexically before probing the path, so a
     # missing intermediate directory must not hide the file it resolves to.
     return Path(os.path.normpath(candidate))
-
-
-def _include_exists(path: Path) -> bool:
-    """Return whether an include target exists, rejecting a non-regular file."""
-    status = examine_or_none(path)
-    if status is None:
-        return False
-    if not stat.S_ISREG(status.st_mode):
-        message = f"included Cargo configuration is not a regular file: {path}"
-        raise BumpPreflightError(message)
-    return True

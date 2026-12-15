@@ -1320,7 +1320,8 @@ has one owner:
 - `lading/commands/bump_cargo_config_probe.py` selects the files Cargo would
   read from a probed directory and reads one file into a parsed document plus a
   digest from the same bytes. It owns `ConfigSource`, `SelectedConfig`,
-  `CargoConfigCandidates`, `config_file`, `examine_or_none` and `load_source`.
+  `CargoConfigCandidates`, `config_file`, `examine_or_none`, `is_regular_file`,
+  and `load_source`.
 - `lading/commands/bump_cargo_config_includes.py` owns one file's `include`
   grammar: `included_path`, `scan_includes`, how an entry becomes a path, and
   the shared per-entry source bound.

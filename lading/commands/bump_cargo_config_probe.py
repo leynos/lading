@@ -358,3 +358,33 @@ def _read_bounded(config_path: Path) -> bytes:
         )
         raise BumpPreflightError(message)
     return raw
+
+
+def is_regular_file(path: Path, *, subject: str) -> bool:
+    """Return whether ``path`` is a regular file, refusing a present other kind.
+
+    Parameters
+    ----------
+    path : Path
+        File to examine.
+    subject : str
+        Noun used in the diagnostic that names the file.
+
+    Returns
+    -------
+    bool
+        ``True`` when a regular file exists at ``path``; ``False`` when nothing
+        is there.
+
+    Raises
+    ------
+    BumpPreflightError
+        If something exists at ``path`` but is not a regular file.
+    """
+    status = examine_or_none(path, subject=subject)
+    if status is None:
+        return False
+    if not stat.S_ISREG(status.st_mode):
+        message = f"{subject} is not a regular file: {path}"
+        raise BumpPreflightError(message)
+    return True
