@@ -38,6 +38,27 @@ def _isolated_cargo(
     monkeypatch.delenv("CARGO_RESOLVER_LOCKFILE_PATH", raising=False)
 
 
+def _host_has_ancestor_config(root: Path) -> bool:
+    """Return whether any ancestor above ``root`` holds Cargo configuration.
+
+    The bump trust decision probes every ancestor of the workspace root. When
+    the test's temporary base sits under a directory that already has a
+    ``.cargo/config`` (a home directory with an sccache wrapper, for example),
+    the trusted run would legitimately refuse it, so the trusted case skips
+    rather than failing on host state the test does not control.
+
+    Returns
+    -------
+    bool
+        ``True`` when an ancestor of ``root`` carries Cargo configuration.
+    """
+    for ancestor in root.resolve().parents:
+        cargo_dir = ancestor / ".cargo"
+        if (cargo_dir / "config").is_file() or (cargo_dir / "config.toml").is_file():
+            return True
+    return False
+
+
 def _write_root_workspace(root: Path) -> None:
     """Write a single-crate workspace that depends on the vendored crate."""
     (root / "src").mkdir(parents=True)
@@ -135,6 +156,8 @@ def test_trusted_release_resolves_through_approved_source_replacement(
     root.mkdir()
     _write_root_workspace(root)
     _write_directory_source(root)
+    if _host_has_ancestor_config(root):
+        pytest.skip("host ancestry carries Cargo configuration")
 
     message = bump.run(
         root,

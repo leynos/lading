@@ -77,9 +77,12 @@ def test_build_environment_drops_ambient_cargo_state(tmp_path: Path) -> None:
             "CARGO_TOKEN": "secret",
             "CARGO_HOME": "/operator/.cargo",
             "RUSTC_WRAPPER": "/wrap",
+            "RUSTUP_HOME": "/rustup",
             "RUSTUP_TOOLCHAIN": "nightly",
             "GIT_CONFIG_GLOBAL": "/evil",
             "CARGO_NET_OFFLINE": "true",
+            "HTTPS_PROXY": "http://proxy:3128",
+            "SSL_CERT_FILE": "/ca.pem",
         },
     )
 
@@ -88,12 +91,11 @@ def test_build_environment_drops_ambient_cargo_state(tmp_path: Path) -> None:
     assert environment["CARGO_NET_OFFLINE"] == "true", (
         "the restrictive offline switch is preserved"
     )
-    for dropped in (
-        "CARGO_TOKEN",
-        "RUSTC_WRAPPER",
-        "RUSTUP_TOOLCHAIN",
-        "GIT_CONFIG_GLOBAL",
-    ):
+    for kept in ("RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "HTTPS_PROXY", "SSL_CERT_FILE"):
+        assert kept in environment, (
+            f"{kept} must reach the child so it can find a toolchain and network"
+        )
+    for dropped in ("CARGO_TOKEN", "RUSTC_WRAPPER", "GIT_CONFIG_GLOBAL"):
         assert dropped not in environment, f"{dropped} must not reach the child"
 
 

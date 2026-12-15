@@ -81,8 +81,11 @@ def test_ancestors_lay_below_the_workspace_and_home_lowest(tmp_path: Path) -> No
     home_file = _write(home / "config.toml", "[alias]\nh = 1\n")
     ancestor_file = _write(tmp_path / "outer" / ".cargo" / "config.toml", "")
     workspace_file = _write(root / ".cargo" / "config.toml", "")
+    # Constrain the chain to the directories this test controls: the real
+    # ancestors above tmp_path may carry their own Cargo configuration on some
+    # hosts, which would add unrelated sources.
     candidates = CargoConfigCandidates(
-        workspace=(root, *root.parents), home=home, system=Path("/etc/cargo")
+        workspace=(root, root.parent), home=home, system=Path("/etc/cargo")
     )
 
     selection = select_config(candidates, include_home=True)

@@ -65,10 +65,28 @@ _DROPPED_PREFIXES: tuple[str, ...] = (
     "LD_LIBRARY_PATH",
     "DYLD_",
 )
-#: Restrictive Cargo switches that are preserved even though they match a
-#: dropped prefix. ``CARGO_NET_OFFLINE`` only forbids network access, so a bump
-#: that the operator asked to run offline keeps that policy.
-_KEPT_CARGO: tuple[str, ...] = ("CARGO_NET_OFFLINE",)
+#: Ambient variables preserved even though they match a dropped prefix, because
+#: the child needs them to locate a toolchain or reach the network. They carry no
+#: credential or process-execution setting: `CARGO_NET_OFFLINE` only forbids
+#: network access; `RUSTUP_HOME` locates the installed toolchain; the proxy and
+#: CA variables let a legitimate network fetch trust its TLS peers. Anything that
+#: could select a wrapper or inject a command stays dropped.
+_KEPT_EXCEPTIONS: tuple[str, ...] = (
+    "CARGO_NET_OFFLINE",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "CURL_CA_BUNDLE",
+)
 #: Variables a child needs to launch at all, plus locale, which the runtime
 #: adapter would otherwise inherit from a possibly hostile parent.
 _KEPT_EXACT: tuple[str, ...] = (
@@ -177,7 +195,7 @@ def build_cargo_environment(
         for name in _KEPT_EXACT
         if name in base and not _is_dropped(name)
     }
-    environment.update({name: base[name] for name in _KEPT_CARGO if name in base})
+    environment.update({name: base[name] for name in _KEPT_EXCEPTIONS if name in base})
     environment["PATH"] = filter_path(environment.get("PATH", ""), workspace_root)
     environment["CARGO_HOME"] = str(cargo_home)
     environment["TMPDIR"] = str(temporary_dir)

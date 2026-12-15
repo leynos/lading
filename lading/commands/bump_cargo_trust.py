@@ -86,6 +86,10 @@ class CargoTrustSnapshot:
     candidates : CargoConfigCandidates | None
         The probed locations, retained so a freshness check can recompute the
         selected chain and catch a file that appeared after the decision.
+    system_probe : SystemConfigProbe | None
+        The callable the decision probed the system location with, reused by the
+        freshness recheck so both observations agree. ``None`` reads the real
+        ``/etc/cargo``.
     """
 
     workspace_root: Path
@@ -94,6 +98,7 @@ class CargoTrustSnapshot:
     digests: cabc.Mapping[Path, str]
     absent_optionals: tuple[Path, ...]
     candidates: CargoConfigCandidates | None = None
+    system_probe: SystemConfigProbe | None = None
 
 
 def establish_cargo_trust(
@@ -147,6 +152,7 @@ def establish_cargo_trust(
         digests={source.path.resolve(): source.digest for source in approved},
         absent_optionals=selection.absent_optionals,
         candidates=candidates,
+        system_probe=system_probe,
     )
     _log_decision(snapshot)
     return snapshot

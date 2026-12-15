@@ -167,6 +167,25 @@ Unverified findings:
   caller that supplies its own mapping without the variable is honoured, and
   only a confined session (`trust` set) also reads the ambient value.
 
+## Review round 2 (CodeRabbit `--agent`)
+
+Seven findings; all actioned:
+
+- `cli.py` exceeded 400 lines: move the confined-bump entry point into
+  `lading/cli_bump.py`, keeping `cli.bump` as a one-line dispatch.
+- ADR-018 repeated inline ADR links in the design doc: declined. The design
+  document uses inline ADR cross-links for every ADR reference (ADR-011, 013,
+  014, 016, 018), and the style guide permits inline links for references;
+  converting only ADR-018 would make the document internally inconsistent.
+- Test robustness: build the ancestor chain explicitly in the config-sources
+  test, isolate the host ancestor chain in the trust integration test, and give
+  the session recheck the same stubbed system probe.
+- `_last_declared_override` re-read files: use the `document`/`digest` already
+  carried on each `ConfigSource`.
+- `RUSTUP_HOME`, proxy, and CA settings were stripped: preserve an allowlist of
+  toolchain-location and TLS/proxy variables the child needs to reach the
+  network, while still dropping registry tokens, wrappers, and Git config.
+
 ## Lessons
 
 - `tempfile.TemporaryDirectory` cleanup lists through an `os.scandir` file

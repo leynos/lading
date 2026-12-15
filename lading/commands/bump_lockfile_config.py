@@ -22,7 +22,6 @@ from pathlib import Path
 from lading.commands.bump_cargo_config_sources import (
     ConfigSource,
     cargo_config_candidates,
-    load_config,
     select_config,
 )
 from lading.utils.confinement import BumpPreflightError
@@ -158,12 +157,7 @@ def approved_lockfile_override(
     tuple[Path, str] | None
         The approved file that supplied the effective non-empty value and the
         value, or ``None`` when the approved configuration sets no path.
-
-    Raises
-    ------
-    BumpPreflightError
-        If an approved file cannot be read or parsed.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by load_config
+    """
     return _last_declared_override(trust.sources)
 
 
@@ -175,6 +169,9 @@ def _last_declared_override(
     The sources are ordered lowest precedence first and list an included file
     before the file that includes it, so keeping the last declaration observes
     the layer Cargo ranks highest. An empty declaration clears an earlier value.
+    Each source already carries the document parsed from the same bytes as its
+    digest, so the override is read from that approved observation rather than
+    reopening the file and risking bytes the trust decision never saw.
 
     Returns
     -------
@@ -184,7 +181,7 @@ def _last_declared_override(
     """
     setting: tuple[Path, str] | None = None
     for source in sources:
-        declared = _declared_path(load_config(source.path))
+        declared = _declared_path(source.document)
         if declared is not None:
             setting = (source.path, declared)
     if setting is None or not setting[1]:

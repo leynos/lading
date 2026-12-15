@@ -25,7 +25,7 @@ from pathlib import Path
 
 from cyclopts import Parameter
 
-from . import commands, config
+from . import cli_bump, commands, config
 from .cli_app import app as _shared_app
 from .cli_app import create_app
 from .cli_entrypoint import _dispatch_and_print as _dispatch_and_print
@@ -229,42 +229,15 @@ def bump(
         commands.bump.BumpOptions(dry_run=flags.dry_run, diff=flags.diff)
     )
     resolved = normalize_workspace_root(workspace_root)
-    return _run_bump(resolved, version, flags)
-
-
-def _run_bump(workspace_root: Path, version: str, flags: BumpFlags) -> str:
-    """Load configuration and hand discovery to the confined bump session.
-
-    The workspace graph is deliberately not loaded here. ``bump.run``
-    establishes the Cargo trust decision and one isolated Cargo session, then
-    discovers the workspace and regenerates lockfiles through it. Loading the
-    graph here would run ``cargo metadata`` before that decision existed.
-
-    Returns
-    -------
-    str
-        The rendered summary of the bump operation.
-    """
-    configuration, configuration_scope = _command_configuration(workspace_root)
-    active_runner = _select_runner()
-    with configuration_scope:
-        return commands.bump.run(
-            workspace_root,
-            version,
-            options=commands.bump.BumpOptions(
-                dry_run=flags.dry_run,
-                diff=flags.diff,
-                # Forwarded unresolved: default-resolution against the
-                # configuration is the bump command's responsibility
-                # (_initialize_bump_context), not the CLI adapter's.
-                rebuild_lockfiles=flags.rebuild_lockfiles,
-                configuration=configuration,
-                lockfile_repository=commands.bump_lockfiles.CargoLockfileRepository(
-                    runner=active_runner
-                ),
-                trust_workspace_cargo_config=flags.trust_workspace_cargo_config,
-            ),
+    return cli_bump.run_bump(
+        cli_bump.BumpInvocation(
+            workspace_root=resolved,
+            version=version,
+            flags=flags,
+            load_configuration=_command_configuration,
+            select_runner=_select_runner,
         )
+    )
 
 
 @app.command

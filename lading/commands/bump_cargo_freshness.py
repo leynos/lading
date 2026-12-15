@@ -129,7 +129,8 @@ def require_fresh_trust(
         The decision recorded before the first Cargo launch.
     system_probe : SystemConfigProbe | None
         Callable returning the configuration files a system directory holds.
-        ``None`` reads the real ``/etc/cargo``.
+        ``None`` reuses the probe the decision recorded, falling back to the
+        real ``/etc/cargo`` when the snapshot has none.
 
     Raises
     ------
@@ -138,7 +139,8 @@ def require_fresh_trust(
         the recorded one, an approved file changed or vanished, or an absent
         optional include became active.
     """
-    refuse_system_config(probe_system_config if system_probe is None else system_probe)
+    probe = system_probe if system_probe is not None else snapshot.system_probe
+    refuse_system_config(probe_system_config if probe is None else probe)
     if snapshot.candidates is not None:
         _require_unchanged_chain(snapshot, snapshot.candidates)
     for option in snapshot.absent_optionals:
