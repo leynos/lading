@@ -80,6 +80,21 @@ def require_no_lockfile_override(
     BumpPreflightError
         If the environment variable or a configuration file sets a non-empty
         lockfile path.
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    _reject_env_override(environ, trust)
+    _reject_config_override(workspace_root, environ, trust)
+
+
+def _reject_env_override(
+    environ: cabc.Mapping[str, str],
+    trust: CargoTrustSnapshot | None,
+) -> None:
+    """Reject a ``CARGO_RESOLVER_LOCKFILE_PATH`` override.
+
+    Raises
+    ------
+    BumpPreflightError
+        If the variable is set to a non-empty value.
     """
     override = environ.get(_LOCKFILE_OVERRIDE_ENV_VAR)
     if override is None and trust is not None:
@@ -92,10 +107,25 @@ def require_no_lockfile_override(
             "Cargo writes the lockfiles the bump plan validated"
         )
         raise BumpPreflightError(message)
-    if trust is None:
-        found = configured_lockfile_override(workspace_root, environ)
-    else:
-        found = approved_lockfile_override(trust)
+
+
+def _reject_config_override(
+    workspace_root: Path,
+    environ: cabc.Mapping[str, str],
+    trust: CargoTrustSnapshot | None,
+) -> None:
+    """Reject a ``resolver.lockfile-path`` set in Cargo configuration.
+
+    Raises
+    ------
+    BumpPreflightError
+        If a configuration file sets a non-empty lockfile path.
+    """
+    found = (
+        configured_lockfile_override(workspace_root, environ)
+        if trust is None
+        else approved_lockfile_override(trust)
+    )
     if found is not None:
         config_path, configured = found
         message = (

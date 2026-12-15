@@ -20,6 +20,8 @@ from pathlib import Path
 
 from lading.commands.bump_cargo_config_probe import (
     CargoConfigCandidates,
+    ConfigSource,
+    SelectedConfig,
     examine_or_none,
 )
 from lading.commands.bump_cargo_config_sources import select_config
@@ -200,31 +202,63 @@ def _require_unchanged_chain(
         reported with the lockfile repair step, because the refusal can arrive
         after manifests were already rewritten.
     """
-    try:
-        fresh = select_config(candidates, include_home=False)
-    except BumpPreflightError as exc:
-        # A configuration file that became invalid TOML after the manifest
-        # commit would otherwise stop the bump without naming the repair step.
-        raise BumpPreflightError(_drift_message(str(exc))) from exc
+    fresh = _reselect(candidates)
     recorded = {(source.role, source.path): source for source in snapshot.sources}
-    fresh_paths = [source.path.resolve() for source in fresh.sources]
     for source in fresh.sources:
-        prior = recorded.get((source.role, source.path))
-        if prior is None or source.path.resolve() != prior.path.resolve():
-            message = _drift_message(
-                f"Cargo configuration {source.path} became active during the bump"
-            )
-            raise BumpPreflightError(message)
-        if source.digest != prior.digest:
-            message = _drift_message(
-                f"approved Cargo configuration {source.path} changed during the bump"
-            )
-            raise BumpPreflightError(message)
+        _require_matching_source(source, recorded)
+    fresh_resolved = {source.path.resolve() for source in fresh.sources}
     recorded_resolved = {source.path.resolve() for source in snapshot.sources}
-    removed = recorded_resolved - set(fresh_paths)
+    removed = recorded_resolved - fresh_resolved
     if removed:
         missing = min(removed)
         message = _drift_message(
             f"approved Cargo configuration {missing} disappeared during the bump"
+        )
+        raise BumpPreflightError(message)
+
+
+def _reselect(candidates: CargoConfigCandidates) -> SelectedConfig:
+    """Recompute the selection, naming the repair step on a read failure.
+
+    Returns
+    -------
+    SelectedConfig
+        The freshly selected configuration.
+
+    Raises
+    ------
+    BumpPreflightError
+        If a file became unreadable or unparsable, reported with the lockfile
+        repair step because the refusal can follow a manifest rewrite.
+    """
+    try:
+        return select_config(candidates, include_home=False)
+    except BumpPreflightError as exc:
+        # A configuration file that became invalid TOML after the manifest
+        # commit would otherwise stop the bump without naming the repair step.
+        raise BumpPreflightError(_drift_message(str(exc))) from exc
+
+
+def _require_matching_source(
+    source: ConfigSource,
+    recorded: cabc.Mapping[tuple[str, Path], ConfigSource],
+) -> None:
+    """Raise unless ``source`` matches a recorded entry by provenance and bytes.
+
+    Raises
+    ------
+    BumpPreflightError
+        If the source has no recorded counterpart, its provenance changed, or
+        its bytes changed.
+    """
+    prior = recorded.get((source.role, source.path))
+    if prior is None or source.path.resolve() != prior.path.resolve():
+        message = _drift_message(
+            f"Cargo configuration {source.path} became active during the bump"
+        )
+        raise BumpPreflightError(message)
+    if source.digest != prior.digest:
+        message = _drift_message(
+            f"approved Cargo configuration {source.path} changed during the bump"
         )
         raise BumpPreflightError(message)

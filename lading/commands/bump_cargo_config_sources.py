@@ -172,6 +172,38 @@ def _collect_into(
     BumpPreflightError
         If an include repeats within this layer, a cycle is found, the graph
         exceeds its depth or total-source bound, or a file cannot be read.
+    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    canonical = _admit_into_traversal(path, traversal)
+    document, digest = load_source(path)
+    _ordered, includes, missing = _scan_includes(document, path)
+    traversal.absent.extend(missing)
+    nested = traversal.descend(canonical)
+    for target in includes:
+        _collect_into(target, "include", path, nested)
+    traversal.ordered.append(
+        ConfigSource(
+            path=path,
+            role=role,
+            included_from=included_from,
+            digest=digest,
+            document=document,
+        )
+    )
+
+
+def _admit_into_traversal(path: Path, traversal: _Traversal) -> Path:
+    """Admit ``path`` into ``traversal``, rejecting a cycle, repeat, or oversize.
+
+    Returns
+    -------
+    Path
+        The resolved canonical path, now recorded as visited.
+
+    Raises
+    ------
+    BumpPreflightError
+        If the chain is too deep, a cycle is found, an include repeats within
+        its layer, or the graph exceeds its total-source bound.
     """
     if len(traversal.ancestors) >= _MAX_INCLUDE_DEPTH:
         message = (
@@ -195,21 +227,7 @@ def _collect_into(
         )
         raise BumpPreflightError(message)
     traversal.seen.add(canonical)
-    document, digest = load_source(path)
-    _ordered, includes, missing = _scan_includes(document, path)
-    traversal.absent.extend(missing)
-    nested = traversal.descend(canonical)
-    for target in includes:
-        _collect_into(target, "include", path, nested)
-    traversal.ordered.append(
-        ConfigSource(
-            path=path,
-            role=role,
-            included_from=included_from,
-            digest=digest,
-            document=document,
-        )
-    )
+    return canonical
 
 
 @dc.dataclass(slots=True)

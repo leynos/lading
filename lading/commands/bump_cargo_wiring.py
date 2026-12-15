@@ -22,9 +22,69 @@ if typ.TYPE_CHECKING:  # pragma: no cover - typing aid only
     from lading.commands.bump import BumpOptions
     from lading.commands.bump_cargo_session import CargoSession
     from lading.commands.bump_cargo_trust import CargoTrustSnapshot as TrustSnapshot
+    from lading.config import LadingConfig
     from lading.runtime import CommandRunner
+    from lading.workspace import WorkspaceGraph
 
-__all__ = ["base_runner", "session_repository"]
+__all__ = ["base_runner", "compose_base_options", "session_repository"]
+
+
+def compose_base_options(
+    options: BumpOptions,
+    configuration: LadingConfig,
+    workspace: WorkspaceGraph,
+    cargo_binding: tuple[CargoSession | None, TrustSnapshot | None],
+) -> BumpOptions:
+    """Return the fully resolved options the pipeline stages consume.
+
+    Parameters
+    ----------
+    options : BumpOptions
+        The caller's request.
+    configuration : LadingConfig
+        The loaded configuration.
+    workspace : WorkspaceGraph
+        The discovered or injected workspace.
+    cargo_binding : tuple[CargoSession | None, TrustSnapshot | None]
+        The ``(session, trust)`` pair used to rebind the built-in lockfile
+        repository.
+
+    Returns
+    -------
+    BumpOptions
+        Options with the resolved lockfile repository and rebuild flag.
+    """
+    from lading.commands.bump import BumpOptions as _BumpOptions
+
+    session, trust = cargo_binding
+    rebuild_lockfiles = _resolve_rebuild_lockfiles(options, configuration)
+    return _BumpOptions(
+        dry_run=options.dry_run,
+        diff=options.diff,
+        rebuild_lockfiles=rebuild_lockfiles,
+        configuration=configuration,
+        workspace=workspace,
+        lockfile_repository=session_repository(options, session, trust),
+        dependency_sections=options.dependency_sections,
+        include_workspace_sections=options.include_workspace_sections,
+        trust_workspace_cargo_config=options.trust_workspace_cargo_config,
+    )
+
+
+def _resolve_rebuild_lockfiles(
+    options: BumpOptions,
+    configuration: LadingConfig,
+) -> bool:
+    """Return the run's lockfile-rebuild flag, honouring the explicit override.
+
+    Returns
+    -------
+    bool
+        The resolved flag.
+    """
+    if options.rebuild_lockfiles is not None:
+        return options.rebuild_lockfiles
+    return configuration.bump.rebuild_lockfiles
 
 
 def base_runner(options: BumpOptions) -> CommandRunner | None:

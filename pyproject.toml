@@ -571,6 +571,7 @@ members = [
     "lading/commands/bump_manifests.py",
     "lading/commands/publish_plan.py",
     "lading/testing/toml_utils.py",
+    "lading/commands/bump_cargo_wiring.py",
 ]
 reason = "Type-checking import blocks, each listing the types that module alone needs in the conventional grouped order. Merging them would create a shared typing module every command imports, which is the cross-layer coupling these blocks exist to avoid; the repetition is the import graph staying local."
 
@@ -697,6 +698,9 @@ reason = "Type-checking import blocks only: each lists the context, configuratio
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/bump_cargo_trust.py::_raise_role", "lading/commands/bump_cargo_trust.py::_raise_outside"]
 reason = "Two sibling diagnostics in one module that differ only in their wording: one explains a source refused for its provenance (an ancestor or Cargo-home role), the other a source whose resolved path escapes the workspace. Both read the shared _describe_origin helper and raise BumpPreflightError; merging them behind a message-selecting flag would hide which invariant each protects and make the two refusal reasons harder to test independently."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/bump_cargo_config_sources.py", "lading/commands/bump_cargo_freshness.py"]
+reason = "Import preamble only: the include-graph traversal and the freshness recheck both sit over the same configuration-source layer, so each imports the probe dataclasses, select_config and BumpPreflightError. Their logic differs (one walks includes, one recomputes and compares the chain), and a shared imports module would add a layer without behaviour."
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/bump_cargo_temp.py", "lading/commands/clean.py"]
 reason = "A two-line 'is it a directory' guard only: the temp-parent selector returns False for a non-directory candidate, and the staging-copy inspector returns False for a non-directory staging entry. The surrounding predicates and their subjects differ (a temporary search root versus a staging directory named with the staging prefix), so a shared guard would couple Cargo session setup to workspace cleanup for two lines."
