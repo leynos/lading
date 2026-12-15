@@ -246,37 +246,35 @@ Declined with reason:
 
 ## Delivery ledger
 
-- PR 459, base `a2f5b6b6` on `main`, head `01c81c4d`, ready, mergeable,
-  `mergeStateStatus` CLEAN.
-- Hosted checks for `01c81c4d`: `lint-test` pass, `build-dist` pass, CodeScene
-  Code Health Review pass (6 gates, no advisory), Gecko pass.
-- CodeRabbit: formal reviews cover heads up to `afbd51bf`; the current head is
-  not yet reviewed, and automatic reviews are paused at the commit limit. One
-  `@coderabbitai resume` is queued through comenq for `01c81c4d`.
-- Review threads: 23 total, 0 open. Findings from rounds 1-9 all carry a
-  disposition in the sections below, and every reply that asked for
-  confirmation was answered.
+- PR 459, base `a2f5b6b6` on `main`, ready, mergeable, `mergeStateStatus`
+  CLEAN.
+- Remote head `abee3bc0`: the marker-free empty commit that ran CI for the
+  ledger checkpoint `9fe3d91a`, whose own push carried `[skip ci]`. All
+  applicable hosted checks pass on it: `lint-test`, `build-dist`, CodeScene
+  Code Health Review (6 gates, no advisory), Gecko.
+- CodeRabbit's formal reviews cover heads up to `afbd51bf`. The pinned review of
+  `abee3bc0` was running when this entry was written, after the queued
+  `@coderabbitai resume` (`comenq` id `cb2f25c1`) posted at
+  issuecomment-7743496977.
+- Review threads: 23 total, 0 open. Every round's findings carry a disposition
+  below, and every reply that asked for confirmation was answered.
 - Merge gate: `lint-test` is the only required status check on `main`; there is
-  no required-review rule. The remaining blocker to an "equilibrium" merge is
-  CodeRabbit's CHANGES_REQUESTED from an older head, cleared by the queued
-  resume plus a re-review of `01c81c4d`.
-- The full local suite is green except one environmental artefact: the run that
-  finished at 15:57 reported 19 failures in
-  `tests/bdd/steps/test_common_steps.py` with `Shim template not found` from a
+  no required-review rule. Only CodeRabbit's CHANGES_REQUESTED, from an older
+  head, keeps the PR from an equilibrium merge.
+- Two commits are held locally and deliberately unpushed, to batch with the next
+  push rather than start two more CI and review cycles:
+  - `7f3cb29f` names `CargoBindings` in the developers'-guide module map.
+  - `cf88facf` splits the include grammar into
+    `bump_cargo_config_includes`, bringing `bump_cargo_config_sources` back
+    under the 400-line limit after this round's `Returns` addition took it to
+    404. Gates re-run for it locally: `ruff` clean, `make typecheck`,
+    `make lint`, `make check-fmt`, `make markdownlint`, and the affected unit
+    suites; the full suite was running.
+- The full local suite is otherwise green except one environmental artefact: a
+  run that finished at 15:57 reported 19 failures in
+  `tests/bdd/steps/test_common_steps.py` with `Shim template not found`, from a
   `.venv` rebuilt underneath it by an overlapping run; the same file passes
   90/90 in isolation.
-- Head `abee3bc0` is the marker-free empty commit that ran CI for the
-  ledger-only checkpoint `9fe3d91a`, whose push carried `[skip ci]`. All
-  applicable checks pass on `abee3bc0`.
-- Pending at the time of writing: the queued `@coderabbitai resume`
-  (`comenq` id `cb2f25c1`) posts in about ten minutes, then CodeRabbit reviews
-  `abee3bc0`. Everything else is terminal, so the next action is to read that
-  review, answer or fix any finding, and re-run the gate set if the code
-  changes.
-- One docs commit (`7f3cb29f`, the developers'-guide `CargoBindings` mention) is
-  committed locally and deliberately unpushed, so it batches with any review
-  fix rather than starting another cycle by itself. Push it, or amend it into
-  the next repair, when the review lands.
 
 ## Review round 9 (CodeScene advisory cleared by refactoring)
 
