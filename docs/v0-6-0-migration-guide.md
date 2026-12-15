@@ -6,25 +6,27 @@ Maintainers who run `lading bump` in a workspace that carries a Cargo
 configuration file (`.cargo/config.toml` or `.cargo/config`) should read this
 guide. Lading 0.6.0 confines the Cargo configuration a bump may load: by
 default the release helper refuses to run `cargo metadata` and `cargo update`
-under Cargo configuration it cannot vouch for. A workspace that keeps all its
-Cargo settings in the checkout and its lineage — with no ancestor or system
-configuration, and no reliance on an ambient cache or registry — needs no
-change. A workspace that relies on ambient Cargo settings, including an ambient
-cache used with `CARGO_NET_OFFLINE` set, must follow
-[section 3](#3-workspaces-that-relied-on-ambient-cargo-settings): the private
-`CARGO_HOME` cannot use that cache.
+under Cargo configuration it cannot vouch for. A workspace with no Cargo
+configuration in the checkout, no ancestor or system configuration, and no
+reliance on an ambient cache or registry needs no change. A workspace with a
+root `.cargo/config.toml` must follow
+[section 1](#1-workspace-cargo-configuration-now-needs-explicit-consent), even
+when that file is committed to the checkout. A workspace that relies on ambient
+Cargo settings, including an ambient cache used with `CARGO_NET_OFFLINE` set,
+must follow [section 3](#3-workspaces-that-relied-on-ambient-cargo-settings):
+the private `CARGO_HOME` cannot use that cache.
 
 ## Impact at a glance
 
-| Priority    | Area                      | What to do                                                      |
-| ----------- | ------------------------- | --------------------------------------------------------------- |
-| Conditional | Workspace `.cargo` config | Review it and pass `--trust-workspace-cargo-config` to load it. |
-| Conditional | Ancestor Cargo config     | Remove it, or run from a checkout with clear ancestry.          |
-| Conditional | `/etc/cargo/config.toml`  | Remove it; moving the checkout does not help on the same host.  |
-| Optional    | Ambient registry or cache | Commit reviewed source settings, or refresh separately.         |
+| Priority           | Area                      | What to do                                                      |
+| ------------------ | ------------------------- | --------------------------------------------------------------- |
+| Required if called | Workspace `.cargo` config | Review it and pass `--trust-workspace-cargo-config` to load it. |
+| Required           | Ancestor Cargo config     | Remove it, or run from a checkout with clear ancestry.          |
+| Required           | `/etc/cargo/config.toml`  | Remove it; moving the checkout does not help on the same host.  |
+| Recommended        | Ambient registry or cache | Commit reviewed source settings, or refresh separately.         |
 
-_Table 1: Obligations when moving from v0.5.0 to v0.6.0. "Conditional" means
-the obligation applies only when the described configuration is present._
+_Table 1: Obligations when moving from v0.5.0 to v0.6.0. "Required if called"
+means the action applies only when the described configuration is present._
 
 ## 1. Workspace Cargo configuration now needs explicit consent
 

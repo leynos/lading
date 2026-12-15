@@ -122,7 +122,9 @@ def select_config(
         # Cargo loads each probed file with its own visited set, so a diamond
         # inside one file is an error while the same file reached from two
         # layers is not.
-        _collect_into(path, role, None, _Traversal(ordered, absent, set(), frozenset()))
+        _collect_into(
+            path, role, None, _Traversal(ordered, absent, set(), [0], frozenset())
+        )
     return SelectedConfig(sources=tuple(ordered), absent_optionals=tuple(absent))
 
 
@@ -166,7 +168,7 @@ def _collect_into(
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
     canonical = _admit_into_traversal(path, traversal)
     document, digest = load_source(path)
-    _ordered, includes, missing = _scan_includes(document, path)
+    _ordered, includes, missing = _scan_includes(document, path, traversal.budget)
     traversal.absent.extend(missing)
     nested = traversal.descend(canonical)
     for target in includes:
@@ -204,8 +206,6 @@ def _unvisited_reason(canonical: Path, traversal: _Traversal) -> str | None:
     """
     if canonical in traversal.ancestors:
         return "include cycle"
-    if len(traversal.seen) >= _MAX_INCLUDE_SOURCES:
-        return "graph over the source bound"
     if canonical in traversal.seen:
         return "repeated within its layer"
     return None
@@ -213,11 +213,17 @@ def _unvisited_reason(canonical: Path, traversal: _Traversal) -> str | None:
 
 @dc.dataclass(slots=True)
 class _Traversal:
-    """Mutable accumulator and visited set for one layer's include traversal."""
+    """Mutable accumulators shared across one layer's include traversal.
+
+    ``budget`` is a one-element list holding the declarations charged so far;
+    it is shared by every descendant so absent optional includes still consume
+    the cumulative bound a ``seen``-only check would let escape.
+    """
 
     ordered: list[ConfigSource]
     absent: list[Path]
     seen: set[Path]
+    budget: list[int]
     ancestors: frozenset[Path] = frozenset()
 
     def descend(self, canonical: Path) -> _Traversal:
@@ -226,12 +232,14 @@ class _Traversal:
         Returns
         -------
         _Traversal
-            A view whose ancestor set includes ``canonical``.
+            A view whose ancestor set includes ``canonical`` and which shares
+            ``ordered``, ``absent``, ``seen`` and ``budget`` with this one.
         """
         return _Traversal(
             ordered=self.ordered,
             absent=self.absent,
             seen=self.seen,
+            budget=self.budget,
             ancestors=self.ancestors | {canonical},
         )
 
@@ -261,15 +269,20 @@ def included_path(
         If a directive is malformed or an include path does not end in
         ``.toml``.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by the scan helper
-    ordered, _existing, _absent = _scan_includes(document, config_path)
+    ordered, _existing, _absent = _scan_includes(document, config_path, [0])
     return ordered
 
 
 def _scan_includes(
     document: cabc.Mapping[str, typ.Any],
     config_path: Path,
+    budget: list[int],
 ) -> tuple[tuple[Path, ...], tuple[Path, ...], tuple[Path, ...]]:
     """Resolve every include once: all targets, the existing, the absent.
+
+    ``budget`` is the traversal-wide one-element counter; every declared entry,
+    present or absent, is charged to it before probing, so a file cannot declare
+    more includes than the shared source bound allows.
 
     Returns
     -------
@@ -279,7 +292,7 @@ def _scan_includes(
     Raises
     ------
     BumpPreflightError
-        If a directive is malformed, a file exceeds the source bound, or a
+        If a directive is malformed, the shared source bound is exceeded, or a
         target exists as a non-regular file.
     """
     ordered: list[Path] = []
@@ -287,12 +300,13 @@ def _scan_includes(
     absent: list[Path] = []
     entries = _include_value(document, config_path)
     # Absent optional includes are probed but never enter ``traversal.seen``,
-    # so they would escape the total-source bound. Charging every declared
-    # entry here, before probing, closes that gap.
-    if len(entries) > _MAX_INCLUDE_SOURCES:
+    # so they would escape a ``seen``-only bound. Charging every declared entry
+    # to the shared counter, before probing, closes that gap.
+    budget[0] += len(entries)
+    if budget[0] > _MAX_INCLUDE_SOURCES:
         message = (
-            f"{config_path} declares {len(entries)} include entries, more than "
-            f"the {_MAX_INCLUDE_SOURCES}-source bound"
+            f"{config_path} declares includes beyond the shared "
+            f"{_MAX_INCLUDE_SOURCES}-source bound"
         )
         raise BumpPreflightError(message)
     for entry in entries:

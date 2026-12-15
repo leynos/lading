@@ -244,6 +244,41 @@ Declined with reason:
   document uses inline ADR links for every ADR reference, and the style guide
   permits inline links.
 
+## Review round 7 (hosted CodeRabbit, second re-review)
+
+Actioned:
+
+- `require_outside_workspace` now raises `BumpPreflightError` with the cause on
+  a resolution failure instead of swallowing `OSError` into `False`.
+- `_global_temp_root` propagates a raising global lookup as a
+  `BumpPreflightError` rather than returning `None`.
+- Every include declaration, including absent optionals, charges one shared
+  cumulative traversal budget, so a file of absent optionals cannot escape the
+  source bound.
+- v0.6.0 migration guide: obligation column uses the allowed vocabulary, the
+  intro routes a committed root config to section 1, and ambient-cache users to
+  section 3.
+- Added property tests for the include-graph invariants (ordering, uniqueness,
+  depth rejection), the write-overlap gate, and a `load_source` size-bound
+  boundary test.
+
+Declined with reason:
+
+- The Domain-Architecture "ports everywhere" refactor (inject an environment
+  port into `bump.py`, a runner/tempdir factory into the session, a
+  `session_binding()` hook on `LockfileRepository`, a source port for the
+  probe, and drop every concrete import). This repository deliberately composes
+  at the command boundary with concrete, injectable callables — see `publish`,
+  `cli_runner`, and `bump_cargo_session`'s `base_runner` parameter and this
+  design's `SystemConfigProbe` seam. The trust decision already takes an
+  injectable `system_probe`; the session takes an injectable `base_runner` and
+  environment; the probe reads through a narrow, testable surface. Turning
+  every one of those into a nominal port would add indirection the surrounding
+  code does not use, and the CLI is already the adaptive edge that supplies
+  `os.environ` and the selected runner. The `environ`/ambient-override reads
+  are captured at that edge (`cli_bump`, `plan_lockfiles`) rather than deep in
+  the units.
+
 ## Review round 6 (local `coderabbit review --agent`)
 
 Actioned:

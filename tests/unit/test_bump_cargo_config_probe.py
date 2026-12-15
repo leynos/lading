@@ -87,3 +87,24 @@ def test_refuse_system_config_accepts_a_clear_location() -> None:
     from lading.commands.bump_cargo_freshness import refuse_system_config
 
     refuse_system_config(lambda _root: ())
+
+
+def test_load_source_accepts_exactly_the_size_bound(tmp_path: Path) -> None:
+    """A file of exactly MAX_CONFIG_BYTES is read; one byte more is refused."""
+    exact = tmp_path / "exact"
+    exact.write_bytes(b"a" * MAX_CONFIG_BYTES)
+    over = tmp_path / "over"
+    over.write_bytes(b"a" * (MAX_CONFIG_BYTES + 1))
+
+    # The exact-bound file parses as TOML only if it is valid; 'aaaa...' is not
+    # valid TOML, so it raises the parse error, not the size error.
+    with pytest.raises(BumpPreflightError) as exact_exc:
+        load_source(exact)
+    assert "larger than" not in str(exact_exc.value), (
+        "an exactly-sized file must not trip the size bound"
+    )
+    with pytest.raises(BumpPreflightError) as over_exc:
+        load_source(over)
+    assert "larger than" in str(over_exc.value), (
+        "one byte past the bound must be refused"
+    )

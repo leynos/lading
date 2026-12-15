@@ -10,10 +10,18 @@ import os
 import string
 from pathlib import Path
 
-from hypothesis import given
+import pytest
+from hypothesis import HealthCheck, given
 from hypothesis import strategies as st
 
+from lading.commands.bump_cargo_config_overlap import (
+    protected_config_paths,
+    reject_config_write_overlap,
+)
+from lading.commands.bump_cargo_config_probe import ConfigSource
 from lading.commands.bump_cargo_session import build_cargo_environment, filter_path
+from lading.commands.bump_cargo_trust import CargoTrustSnapshot
+from lading.utils.confinement import BumpPreflightError
 from tests.helpers.hypothesis_settings import filesystem_property_settings
 
 _ROOT = Path("/workspace")
@@ -74,6 +82,13 @@ def _is_kept(key: str) -> bool:
     return key in _KEPT_EXCEPTIONS or key.startswith(("SSL_CERT_", "CURL_CA_"))
 
 
+#: Names the builder always writes itself, after filtering the base mapping.
+#: An ambient value for one of these must be *replaced*, not simply absent, so
+#: they are excluded from the "never reaches the child" check and asserted
+#: against the private value below instead.
+_REPLACED_NAMES = ("CARGO_HOME", "TMPDIR", "TMP", "TEMP", "PATH")
+
+
 @st.composite
 def _prefixed_keys(draw: st.DrawFn) -> list[str]:
     """Return unique keys, most of which start with a dropped prefix.
@@ -117,8 +132,44 @@ def test_build_cargo_environment_drops_ambient_state(keys: list[str]) -> None:
     )
 
     for key in keys:
-        if key.startswith(_DROPPED_PREFIXES) and not _is_kept(key):
+        if key in _REPLACED_NAMES or _is_kept(key):
+            continue
+        if key.startswith(_DROPPED_PREFIXES):
             assert key not in environment, f"{key} must not reach the child"
     assert environment["CARGO_HOME"] == "/private-home", "the private home is pinned"
     for name in ("TMPDIR", "TMP", "TEMP"):
         assert environment[name] == "/private-tmp", f"{name} must be the private tmp"
+
+
+@given(
+    target_is_protected=st.booleans(),
+    suffix=st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=8),
+)
+@filesystem_property_settings(
+    suppress_health_check=(HealthCheck.function_scoped_fixture,)
+)
+def test_overlap_rejects_exactly_the_protected_targets(
+    tmp_path: Path, suffix: str, *, target_is_protected: bool
+) -> None:
+    """A target raises iff its resolved path is in the protected set."""
+    protected = (tmp_path / "protected.toml").resolve()
+    source = _config_source(protected)
+    snapshot = CargoTrustSnapshot(
+        workspace_root=tmp_path,
+        consent=True,
+        sources=(source,),
+        digests={protected: "x"},
+        absent_optionals=(),
+    )
+    target = protected if target_is_protected else tmp_path / f"{suffix}.toml"
+
+    if target.resolve() in protected_config_paths(snapshot):
+        with pytest.raises(BumpPreflightError):
+            reject_config_write_overlap(snapshot, (target,))
+    else:
+        reject_config_write_overlap(snapshot, (target,))
+
+
+def _config_source(path: Path) -> ConfigSource:
+    """Return a workspace-role :class:`ConfigSource` for ``path``."""
+    return ConfigSource(path=path, role="workspace", included_from=None)

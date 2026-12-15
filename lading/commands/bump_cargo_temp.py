@@ -88,18 +88,29 @@ def select_temp_parent(
 
 
 def _global_temp_root() -> Path | None:
-    """Return ``tempfile.gettempdir()``, or :data:`None` if it raises.
+    """Return ``tempfile.gettempdir()``, or :data:`None` when it resolves empty.
+
+    A lookup that *raises* is propagated rather than swallowed, so a broken
+    temporary environment is reported with its cause instead of looking like an
+    exhausted candidate list.
 
     Returns
     -------
     Path | None
         The process-global temporary directory, or :data:`None` when the lookup
-        itself fails.
+        yields an empty value.
+
+    Raises
+    ------
+    BumpPreflightError
+        If the process-global lookup raises, with the original error as cause.
     """
     try:
-        return Path(tempfile.gettempdir())
-    except OSError, RuntimeError:  # pragma: no cover - platform dependent
-        return None
+        value = tempfile.gettempdir()
+    except (OSError, RuntimeError) as exc:
+        message = f"cannot determine the process temporary directory: {exc}"
+        raise BumpPreflightError(message) from exc
+    return Path(value) if value else None
 
 
 def _extra_temp_roots(environ: cabc.Mapping[str, str]) -> tuple[Path, ...]:
@@ -173,13 +184,19 @@ def require_outside_workspace(base_dir: Path, workspace_root: Path) -> None:
     Raises
     ------
     BumpPreflightError
-        If ``base_dir`` lies inside ``workspace_root``.
+        If ``base_dir`` lies inside ``workspace_root``, or either path cannot
+        be resolved (the resolution failure is preserved as the cause).
     """
     try:
-        inside = is_within(base_dir, workspace_root.resolve())
-    except OSError:  # pragma: no cover - resolution should not fail here
-        inside = False
-    if inside:
+        resolved_root = workspace_root.resolve()
+        resolved_base = base_dir.resolve()
+    except OSError as exc:
+        message = (
+            "cannot resolve the bump session temporary directory "
+            f"{base_dir} against the workspace root {workspace_root}: {exc}"
+        )
+        raise BumpPreflightError(message) from exc
+    if is_within(resolved_base, resolved_root):
         message = (
             "the bump session's temporary directory must lie outside the "
             f"workspace root {workspace_root}: {base_dir}"
