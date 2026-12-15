@@ -118,10 +118,12 @@ def test_build_environment_filters_the_path(tmp_path: Path) -> None:
 def test_filter_path_keeps_the_root_outside_entries(tmp_path: Path) -> None:
     """A PATH entry resolving inside the root is dropped."""
     inside = str(tmp_path / "ws" / "sub")
+    base = os.pathsep.join(["/usr/bin", inside, "/bin"])
 
-    assert filter_path(f"/usr/bin:{inside}:/bin", tmp_path / "ws") == (
-        "/usr/bin:/bin"
-    ), "the checkout entry is removed and the rest kept"
+    assert filter_path(base, tmp_path / "ws") == os.pathsep.join([
+        "/usr/bin",
+        "/bin",
+    ]), "the checkout entry is removed and the rest kept"
 
 
 def test_open_session_creates_a_private_home_outside_the_checkout(

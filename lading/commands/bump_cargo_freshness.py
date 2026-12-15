@@ -218,7 +218,7 @@ def _require_unchanged_chain(
     fresh = _reselect(candidates)
     recorded = {(source.role, source.path): source for source in snapshot.sources}
     for source in fresh.sources:
-        _require_matching_source(source, recorded)
+        _require_matching_source(source, recorded, snapshot.digests)
     _require_none_removed(snapshot, fresh)
 
 
@@ -265,19 +265,27 @@ def _reselect(candidates: CargoConfigCandidates) -> SelectedConfig:
 def _require_matching_source(
     source: ConfigSource,
     recorded: cabc.Mapping[tuple[str, Path], ConfigSource],
+    approved_canonical: cabc.Mapping[Path, str],
 ) -> None:
     """Raise unless ``source`` matches a recorded entry by provenance and bytes.
+
+    The fresh source's *current* canonical path must be one the decision
+    recorded, so a file swapped for a symlink to a byte-identical external file
+    is refused: its new canonical is absent from ``approved_canonical``, which
+    was keyed by the canonical recorded at approval.
 
     Raises
     ------
     BumpPreflightError
-        If the source has no recorded counterpart, its provenance changed, or
-        its bytes changed.
+        If the source has no recorded counterpart, its provenance or canonical
+        destination changed, or its bytes changed.
     """
     prior = recorded.get((source.role, source.path))
-    if prior is None or source.path.resolve() != prior.path.resolve():
+    canonical = source.path.resolve()
+    if prior is None or canonical not in approved_canonical:
         message = _drift_message(
-            f"Cargo configuration {source.path} became active during the bump"
+            f"Cargo configuration {source.path} changed destination or "
+            "became active during the bump"
         )
         raise BumpPreflightError(message)
     if source.digest != prior.digest:

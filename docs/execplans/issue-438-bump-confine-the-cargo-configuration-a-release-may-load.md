@@ -37,8 +37,9 @@ workspace configuration opts in with `--trust-workspace-cargo-config`.
 - Without consent, any selected Cargo configuration file outside the workspace
   root, and any selected workspace-root configuration file, refuses the run.
 - With consent, only the canonical workspace root `.cargo` configuration and
-  its validated in-workspace includes are approved. Ancestor directories, the
-  ambient Cargo home, and `/etc/cargo/config.toml` are refused.
+  its validated in-workspace includes are approved. Ancestor directories and
+  `/etc/cargo/config.toml` are refused; the ambient Cargo home is excluded by
+  replacement (the child runs with a private home) rather than refused.
 - Every Cargo invocation in one bump uses the same replacement environment: a
   private temporary `CARGO_HOME` outside the checkout, an absolute `PATH`
   filtered of checkout entries, and no inherited Cargo, Rust wrapper, registry
@@ -209,7 +210,7 @@ Actioned:
   `bump_cargo_temp` to keep the session module under 400 lines.
 - Describe the ambient Cargo home as excluded, not refused, in the module,
   parameter and outside-workspace diagnostics.
-- ADR-0012: add an `## Amendments` entry recording the ADR-0018 correction.
+- ADR-0012: add an `## Amendments` entry recording the ADR-0019 correction.
 
 Declined with reason:
 
@@ -223,6 +224,38 @@ Declined with reason:
   already directs a workspace that relies on an ambient cache to refresh its
   lockfile separately or use `--no-rebuild-lockfiles`; the private home is the
   deliberate isolation boundary and is now documented as such.
+
+## Review round 4 (CodeRabbit `--agent`)
+
+Actioned:
+
+- Store the canonical destination recorded at approval and compare the fresh
+  source's current canonical against it, so an approved file swapped for a
+  symlink to a byte-identical external file is refused, not accepted.
+- Renumber the remaining prose references from ADR-0018 to ADR-0019.
+- Describe the ambient Cargo home as excluded, not refused, in the plan.
+- Constrain the unit trust cases and make the session PATH fixture
+  `os.pathsep`-aware, so neither depends on the host's ancestor configuration
+  or the platform path separator.
+
+Declined with reason:
+
+- Footnote conversion of the design doc's two ADR-019 inline links: the design
+  document uses inline ADR links for every ADR reference, and the style guide
+  permits inline links.
+
+## CodeScene disposition
+
+CodeScene's hard gates — "Prevent hotspot decline" and "New code is healthy" —
+pass after splitting the Large/Complex methods. One advisory rule remains:
+"Excess Number of Function Arguments" on `plan_lockfiles`, which carries five
+(cohesive, star-only) parameters. It already holds a documented ruff
+`too-many-arguments` ignore for the same reason: the three Cargo bindings
+(`runner`, `environ`, `trust`) are the function's own inputs and 41 call sites
+pass them by keyword. Bundling them into a record purely to satisfy an advisory
+metric would churn those 41 sites and add indirection without removing logic,
+so the advisory is accepted rather than suppressed in the web UI. CodeScene is
+not a required status check here; `lint-test` is.
 
 ## Lessons
 

@@ -32,8 +32,24 @@ def _write(path: Path, text: str = "[alias]\na = 1\n") -> Path:
 
 
 def _root(tmp_path: Path) -> Path:
-    """Return a canonical workspace root with a root manifest."""
+    """Return a canonical workspace root with a root manifest.
+
+    The trust decision probes every real ancestor of the workspace root. When
+    the test's temporary base sits under a directory that already has Cargo
+    configuration (a home with an sccache wrapper, for example), the case would
+    see an unplanned ancestor source, so it skips rather than failing on host
+    state the test does not control.
+
+    Returns
+    -------
+    Path
+        The canonical workspace root.
+    """
     root = (tmp_path / "workspace").resolve()
+    for ancestor in root.parents:
+        cargo_dir = ancestor / ".cargo"
+        if (cargo_dir / "config").is_file() or (cargo_dir / "config.toml").is_file():
+            pytest.skip("host ancestry carries Cargo configuration")
     root.mkdir(parents=True)
     (root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
     return root
@@ -210,6 +226,29 @@ def test_fresh_trust_rejects_a_provenance_swap(tmp_path: Path) -> None:
 
     with pytest.raises(BumpPreflightError):
         require_fresh_trust(snapshot, system_probe=_no_system)
+
+
+def test_fresh_trust_rejects_a_symlink_swap_to_the_same_bytes(
+    tmp_path: Path,
+) -> None:
+    """An approved file swapped for a symlink to identical bytes is refused.
+
+    The current canonical path changes, so the recheck must reject it even
+    though the digest is unchanged.
+    """
+    root = _root(tmp_path)
+    config = _write(root / ".cargo" / "config.toml", "[alias]\na = 1\n")
+    snapshot = _trust(root, consent=True)
+    external = _write(tmp_path / "external.toml", "[alias]\na = 1\n")
+    config.unlink()
+    config.symlink_to(external)
+
+    with pytest.raises(BumpPreflightError) as excinfo:
+        require_fresh_trust(snapshot, system_probe=_no_system)
+
+    assert "changed destination" in str(excinfo.value), (
+        "a swapped canonical destination must be reported"
+    )
 
 
 def test_fresh_trust_detects_a_newly_active_optional_include(
