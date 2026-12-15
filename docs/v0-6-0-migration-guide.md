@@ -83,10 +83,10 @@ read is not rolled back.
 
 - `Preflight error: bump refused the workspace Cargo configuration ...` — review
   the named file, then rerun with `--trust-workspace-cargo-config`.
-- `Preflight error: Cargo configuration … is selected as ancestor configuration …` —
-  remove the named ancestor file, or move the workspace.
-- `Preflight error: system Cargo configuration is present ...` — remove the
-  system file, or run where none exists.
+- A `Preflight error` naming an ancestor Cargo configuration — remove the
+  named ancestor file, or move the workspace.
+- A `Preflight error` saying a system Cargo configuration is present — remove
+  the system file, or run where none exists.
 - A bump that previously regenerated the lockfile now fails to resolve a
   registry crate — commit reviewed source settings and pass the flag, or run
   with `--no-rebuild-lockfiles` and refresh the lockfile separately.
