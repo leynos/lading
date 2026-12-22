@@ -93,9 +93,10 @@ on such a restriction.[^3]
   unpublished sibling crates on it. Renamed, optional, build, and
   target-specific dependencies are publication edges regardless of the runner
   platform or feature selection; a versioned development dependency is an edge
-  while a path-only development dependency is stripped; a path dependency
-  without a version fails before packaging. A complete, acyclic sibling order
-  satisfying those edges is required, including for explicit lists.
+  while a path-only development dependency is stripped; a non-development path
+  dependency without a version fails before packaging. A complete, acyclic
+  sibling order satisfying those edges is required, including for explicit
+  lists.
 - **Metadata conformance.** The 6.3.1 gate compares metadata derived from the
   exact packaged root manifest and packaged README with Cargo submissions
   captured at a fixture registry for each supported Cargo version. Differences

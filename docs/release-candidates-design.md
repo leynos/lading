@@ -285,11 +285,11 @@ The candidate graph includes the publication prerequisites Cargo requires for
 the selected manifests and toolchain. Renamed, optional, build, and
 target-specific dependency edges must not disappear merely because the runner
 uses another platform or feature set. A versioned development dependency is an
-edge; a path-only development dependency is stripped by Cargo and is not, and a
-path dependency without a version fails before packaging. An explicit
-`publish.order` must cover the release set and respect those edges; an invalid
-order fails before any registry write. Current Lading only validates the
-explicit list's coverage, duplicates, and names.[^9]
+edge; a path-only development dependency is stripped by Cargo and is not. A
+non-development path dependency without a version fails before packaging. An
+explicit `publish.order` must cover the release set and respect those edges; an
+invalid order fails before any registry write. Current Lading only validates
+the explicit list's coverage, duplicates, and names.[^9]
 
 For a release candidate, preparation requires a clean source snapshot and
 records the exact commit. The consuming workflow supplies the expected
@@ -390,9 +390,9 @@ kinds, targets, optional/default-feature flags, feature definitions, registry
 fields, licence data, links, and Rust-version metadata must match Cargo's
 publication payload for each supported Cargo version, compared against
 submissions captured at a fixture registry (6.3.1). Differences are permitted
-only when enumerated as normalization; decoy manifests, unexplained
-differences, and unsupported metadata fail before the first upload. Length
-framing and the exact archive receipt are 6.3.2.
+only when enumerated as normalization; selection of a decoy manifest as the
+root manifest, unexplained differences, and unsupported metadata fail before
+the first upload. Length framing and the exact archive receipt are 6.3.2.
 
 The transport implements Cargo's documented `PUT /api/v1/crates/new` framing: a
 32-bit little-endian metadata length, metadata JSON, a 32-bit little-endian

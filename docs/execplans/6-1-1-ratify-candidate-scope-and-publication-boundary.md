@@ -1,6 +1,8 @@
 # Ratify the candidate scope and publication boundary (6.1.1)
 
-Status: COMPLETE (implementation and gates; pull request pending merge). Plan
+Status: COMPLETE
+
+Implementation and gates are finished; the pull request is pending merge. Plan
 approved by the repository owner on 2026-12-22. Approval permitted
 documentation work only and did not authorize a release.
 
@@ -176,10 +178,22 @@ ADR-017 Proposed until the owner accepts the complete decision.
 
 ### Owner dispositions (2026-12-22)
 
-The repository owner approved this plan on 2026-12-22 and directed
-implementation to completion and merge in the session goal. That approval is
-the owner disposition for the five rows below. ADR-017 stayed Proposed until
-the dispositions were recorded here.
+The repository owner issued the implementation directive in Lody session
+`f91e2333-11b2-420e-a06c-2c08b2ee1c45` on 2026-12-22 at 20:28 UTC:
+
+> Begin implementation. use /sdlc-implementation … plan:
+> 6-1-1-ratify-candidate-scope-and-publication-boundary … Mark the plan
+> (docs/execplans/6-1-1-ratify-candidate-scope-and-publication-boundary.md) as
+> approved prior to beginning. … Do not end your turn until implementation is
+> complete, taken the PR through the babysitting process to equilibrium and
+> merged.
+
+That directive is the owner's explicit disposition: it approved the plan and
+directed both implementation milestones to completion and merge, and the five
+rows below record the values it accepted as proposed. The M2 precondition to
+accept ADR-017 with the recorded 6.1.1 decisions is met by this directive
+together with these recorded dispositions; no other owner disposition exists.
+ADR-017 stayed Proposed until the dispositions were recorded here.
 
 1. **Formats and limits (§§2, 4, 8).**
    - Proposed value: ratify candidate schema v1 for crates.io single-crate and
@@ -205,10 +219,10 @@ the dispositions were recorded here.
      target-specific dependencies are publication edges regardless of the
      runner's platform or feature selection. A versioned development
      dependency is an edge; a path-only development dependency is stripped by
-     Cargo and is not. A path dependency without a version fails before
-     packaging. Require a complete, acyclic sibling order satisfying those
-     edges, including for explicit lists; unresolved cases block packaging and
-     publication.
+     Cargo and is not. A non-development path dependency without a version
+     fails before packaging. Require a complete, acyclic sibling order
+     satisfying those edges, including for explicit lists; unresolved cases
+     block packaging and publication.
    - Source: design §5; Cargo 1.90.0 changelog; the baseline witness below.
    - Blocker: none.
    - Affected tasks: 6.1.4, 6.1.5, 6.3.1, 6.3.2.
@@ -320,9 +334,12 @@ copy of either crate available:
 - A stale-`Cargo.lock` control with unchanged requirements exited 101 with the
   lockfile-needs-updating error, so the mismatch result is the requirement, not
   the lockfile.
-- The same base and mismatch witness repeated across Cargo 1.90.0, 1.91.0,
-  1.92.0, 1.93.0, 1.93.1, 1.94.0, 1.95.0, 1.97.1, 1.98.1, 1.99.1, 1.100.0, and
-  1.100.1 gave base exit 0 and mismatch exit 101 on every version.
+- The same base and mismatch witness repeated across every stable Rust release
+  from 1.90.0 through 1.100.1: Cargo 1.90.0, 1.91.0, 1.91.1, 1.92.0, 1.93.0,
+  1.93.1, 1.94.0, 1.94.1, 1.95.0, 1.96.0, 1.96.1, 1.97.0, 1.97.1, 1.98.0,
+  1.98.1, 1.99.0, 1.99.1, 1.100.0, and 1.100.1 (19 toolchains) gave base exit 0
+  and mismatch exit 101 on every version. Every published Rust release in that
+  interval was tested; the range therefore contains no untested gap.
 - Cargo 1.85.0, 1.88.0, and 1.89.0 failed the base case with
   `no matching package named lading-witness-alpha found`, searching the
   crates.io index, so the floor is 1.90.0. The Cargo 1.90.0 changelog records
@@ -334,9 +351,9 @@ dependent predecessor first (`Uploading lading-witness-zeta`, then
 `lading-witness-abeta`) for a normal, renamed, optional, build,
 target-specific, and versioned development dependency. A path-only development
 dependency had no publication edge, which matches the `cargo package` reference
-that only dev-dependencies may omit the version; a path-only normal dependency
-failed `cargo package` with
-`path dependencies are not allowed unless they have a version key`.
+that only dev-dependencies may omit the version; a path-only normal, build, or
+target-specific dependency failed `cargo package` with
+`all dependencies must have a version requirement specified when packaging`.
 
 ### M2. Record and close the decision
 
@@ -385,7 +402,42 @@ over the limit and a renamed dependency omitted from metadata, independently.
 Each must block publication. Substitute a yanked version or mismatched index
 checksum after upload. Each blocks completion even with a passing smoke test.
 
-### Manual acceptance-case outcomes (2026-12-22)
+### Manual acceptance-case outcomes at M1 (2026-12-22)
+
+Reviewed while ADR-017 was still Proposed and the design was at the recorded
+baseline `63703cef`, before M2 reconciliation. Each row names the controlling
+section in that baseline design; the section numbers did not change.
+
+- **Distinct sibling versions — passes.** Design §2.1 (per-crate versions;
+  caller tag policy) and §4.1 (`crates` order, `publish_after`) admit siblings
+  at different versions; only the admitted archives are named by the manifest
+  digest.
+- **A successful survey refuses — passes.** Design §6 (`refuse` plan) and §8
+  (exit 0 with a structured `refuse` action) block every sibling upload after
+  one late conflict or an unavailable index.
+- **Substitution — passes.** Design §2.2 invariant 1 and §7.1 (independent
+  receipt, private validated snapshot, per-archive digest) block publication on
+  a changed producer attempt or a changed archive under the same name.
+- **Evidence lost after upload — passes.** Design §2.2 invariant 7 and §8
+  (durable reports; finalization requires a successful verify job and a
+  complete report) stop finalization and require independent reconciliation.
+- **Rehearsal intent — blocks publication.** Design §5 (publication requires
+  `intent: release`, a non-null tag, and `verification: verified` for every
+  crate).
+- **Unknown schema — blocks publication.** Design §4.2 (readers reject an
+  unknown schema version before further effects).
+- **One archive over the limit — blocks publication.** Design §4.2 table 3
+  (resource limits reject before registry access or authentication).
+- **Renamed dependency omitted from metadata — blocks publication.** Design
+  §7.1 (dependency names and renames must match Cargo's payload; unsupported
+  metadata fails before the first upload).
+- **Yanked version after upload — blocks completion.** Design §6 table 4
+  (`yanked` refuses; yank evidence blocks publication even when bytes match).
+- **Mismatched index checksum after upload — blocks completion.** Design §6
+  (`identical` requires matching archive digest and index checksum) and §8
+  (verification requires matching public bytes and index readiness).
+
+### Manual acceptance-case outcomes at M2 (2026-12-22)
 
 Reviewed against the accepted ADR-017 (2026-12-22) and the reconciled design
 §§2–12. Each row names the controlling design section.
@@ -482,6 +534,10 @@ the roadmap and ADR at each milestone and never repeat closed work.
 - [x] 2026-12-22. M2: accepted ADR-017, reconciled design §§2–12, corrected the
   stale #379 reference in roadmap 6.1.3, marked 6.1.1 complete, and ran the
   common gates.
+- [x] 2026-12-23. Review repairs: tested the seven missing stable releases in
+  the range (19 toolchains total), corrected the path-dependency and decoy
+  wording in design and ADR-017, added M1 case outcomes, recorded the owner
+  directive, and set the status to bare `COMPLETE`.
 
 ## Surprises & discoveries
 
@@ -491,9 +547,10 @@ already satisfied. Neither observation establishes release readiness.
 Cargo 1.90.0 is the exact floor for multi-package sibling verification: it
 stabilized multi-package publishing, and Cargo 1.85.0, 1.88.0, and 1.89.0 fail
 the base witness with `no matching package named lading-witness-alpha found`
-while 1.90.0 through 1.100.1 verify both siblings. `cargo package` strips a
-path-only development dependency (no publication edge) but rejects a path-only
-normal dependency before packaging.
+while every stable release from 1.90.0 through 1.100.1 (19 toolchains) verifies
+both siblings. `cargo package` strips a path-only development dependency (no
+publication edge) but rejects a path-only normal, build, or target-specific
+dependency before packaging.
 
 `docs/contents.md` still describes ADR-017 as a "proposed boundary". That index
 entry is outside this plan's three-file prose tolerance (ADR-017, design,
@@ -509,7 +566,15 @@ roadmap) and was left unchanged; it is a one-line follow-up when scope permits.
   five rows as accepted as proposed and accepted ADR-017 with those values.
 - 2026-12-22. Recorded Cargo 1.90.0 as the exact minimum with a tested range
   through 1.100.1, from the witness across twelve toolchains.
-- 2026-12-22. Left `docs/contents.md` unchanged to stay inside the three-file
+- 2026-12-23. After the ExecPlan assessment, tested the seven previously
+  untested stable releases in the range (1.91.1, 1.94.1, 1.96.0, 1.96.1,
+  1.97.0, 1.98.0, 1.99.0), bringing the matrix to all 19 stable releases; every
+  one gave base exit 0 and mismatch exit 101.
+- 2026-12-23. Corrected the path-dependency rule to limit the version
+  requirement to non-development dependencies, and the archive rule to reject
+  selection of a decoy as the root manifest rather than ordinary nested fixture
+  manifests.
+- 2026-12-23. Left `docs/contents.md` unchanged to stay inside the three-file
   tolerance; its stale "proposed" descriptor is recorded above.
 
 ## Outcomes & retrospective
@@ -522,4 +587,7 @@ Revision note (2026-12-22). Recorded M1 owner dispositions and Cargo witness,
 accepted ADR-017, reconciled the design and roadmap, and closed 6.1.1. Revision
 note (2026-12-22, status). Set the header status to COMPLETE after M1 and M2
 passed the common gates on the committed tree; review and merge remain delivery
-activity.
+activity. Revision note (2026-12-23). Recorded the owner directive, the M1
+acceptance-case outcomes, and the completed 19-toolchain matrix; corrected the
+path-dependency and decoy wording; set the status to bare `COMPLETE` with its
+qualifier below the header, per the first ExecPlan completeness assessment.
