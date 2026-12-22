@@ -1,7 +1,8 @@
 # Ratify the candidate scope and publication boundary (6.1.1)
 
-Status: IN PROGRESS. Plan approved by the repository owner on 2026-12-22.
-Approval permits documentation work only and does not authorize a release.
+Status: COMPLETE (implementation and gates; pull request pending merge). Plan
+approved by the repository owner on 2026-12-22. Approval permitted
+documentation work only and did not authorize a release.
 
 ## Purpose and outcome
 
@@ -518,4 +519,7 @@ the roadmap; roadmap 6.1.1 is marked complete. No runtime behaviour, API, test,
 or dependency changed, and no publication occurred.
 
 Revision note (2026-12-22). Recorded M1 owner dispositions and Cargo witness,
-accepted ADR-017, reconciled the design and roadmap, and closed 6.1.1.
+accepted ADR-017, reconciled the design and roadmap, and closed 6.1.1. Revision
+note (2026-12-22, status). Set the header status to COMPLETE after M1 and M2
+passed the common gates on the committed tree; review and merge remain delivery
+activity.
