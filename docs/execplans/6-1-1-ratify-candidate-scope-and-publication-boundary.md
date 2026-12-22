@@ -1,7 +1,7 @@
 # Ratify the candidate scope and publication boundary (6.1.1)
 
-Status: DRAFT. Stop for explicit plan approval. Approval permits documentation
-work only. It does not accept an architectural decision or authorize a release.
+Status: IN PROGRESS. Plan approved by the repository owner on 2026-12-22.
+Approval permits documentation work only and does not authorize a release.
 
 ## Purpose and outcome
 
@@ -173,6 +173,94 @@ ADR-017 Proposed until the owner accepts the complete decision.
    protected settings and live evidence to 6.5–6.6 owners. Obtain owner
    agreement to this timing or leave §12 open.
 
+### Owner dispositions (2026-12-22)
+
+The repository owner approved this plan on 2026-12-22 and directed
+implementation to completion and merge in the session goal. That approval is
+the owner disposition for the five rows below. ADR-017 stayed Proposed until
+the dispositions were recorded here.
+
+1. **Formats and limits (§§2, 4, 8).**
+   - Proposed value: ratify candidate schema v1 for crates.io single-crate and
+     ordinary or virtual multi-crate workspaces, with per-crate versions and
+     caller-selected tag mapping and lockstep rules. Readers reject unknown
+     schema versions, fields, duplicate keys, and unsafe, extra, missing, or
+     non-regular files. `schema_version` increments for field or mandatory
+     semantic changes independently of tool releases. The candidate manifest,
+     retained archive, metadata, registry-observation, publication-session,
+     and command-deadline limits in design §4.2 and §8 are ratified as
+     written; cleanup is included in a command deadline and reports are
+     durable and live outside the candidate. Exit status 0 means the selected
+     command completed its contract, including survey refusal; 1 is a policy
+     or operational failure; 2 is invalid invocation or input.
+   - Source: design §§2, 4, and 8; Cargo registry Web API.
+   - Blocker: none.
+   - Affected tasks: 6.1.2, 6.1.5, 6.2.3, 6.2.4, 6.3.4, 6.4.3.
+   - Owner disposition: accepted as proposed.
+2. **Cargo and graph (§5).**
+   - Proposed value: require exact minimum Cargo 1.90.0 (Rust 1.90.0); record
+     the tested supported range 1.90.0 through 1.100.1 and require renewed
+     conformance evidence for a newer toolchain. Renamed, optional, build, and
+     target-specific dependencies are publication edges regardless of the
+     runner's platform or feature selection. A versioned development
+     dependency is an edge; a path-only development dependency is stripped by
+     Cargo and is not. A path dependency without a version fails before
+     packaging. Require a complete, acyclic sibling order satisfying those
+     edges, including for explicit lists; unresolved cases block packaging and
+     publication.
+   - Source: design §5; Cargo 1.90.0 changelog; the baseline witness below.
+   - Blocker: none.
+   - Affected tasks: 6.1.4, 6.1.5, 6.3.1, 6.3.2.
+   - Owner disposition: accepted as proposed.
+3. **Metadata (§§7, 11).**
+   - Proposed value: in 6.3.1 compare metadata derived from the exact packaged
+     root manifest and packaged README against independent Cargo submissions
+     captured at a fixture registry for each supported Cargo version. Compare
+     dependency names, aliases, requirements, flags, kinds, targets,
+     registries, features, licence data, links, and Rust version. Enumerate
+     permitted normalization and reject unexplained differences, decoy manifest
+     selection, and unsupported fields before authentication. Repeat
+     validation before writes. A 6.2.4 survey alone cannot qualify this gate.
+     Leave length framing and the exact archive receipt to 6.3.2.
+   - Source: design §§7 and 11; Cargo registry Web API; Cargo package
+     reference.
+   - Blocker: none.
+   - Affected tasks: 6.2.4, 6.3.1, 6.3.2, 6.3.4.
+   - Owner disposition: accepted as proposed.
+4. **Source and authority (§§3, 5, 9).**
+   - Proposed value: version 1 supports an ordinary Git root, meaning a
+     standalone repository whose workspace root is the repository root,
+     reconstructed self-containedly for packaging. Linked worktrees, nested
+     workspaces, and any layout without self-contained reconstruction are
+     refused before packaging until demonstrated safe. Require a clean release
+     source and a remote release tag peeling to the expected commit. Lading
+     owns portable validation, ordering, registry observation, upload, and
+     recovery. `shared-actions` owns pinned installation, transport, receipt
+     validation, OpenID Connect (OIDC) exchange, and output translation.
+     Independently bind repository, commit, workflow, run, producer attempt,
+     immutable artefact ID, and candidate digest. Reuse the successful receipt
+     on failed-job reruns; rerunning production requires new admission.
+   - Source: design §§3, 5, and 9; ADR-017.
+   - Blocker: none.
+   - Affected tasks: 6.1.3, 6.2, 6.3, 6.4, 6.5, 6.6.
+   - Owner disposition: accepted as proposed.
+5. **Caller policy (§§9–12).**
+   - Proposed value: callers own triggers, checks, tag rules, protected
+     environments, permissions, serialization, smoke tests, and finalization.
+     Keep the pinned composite in the caller's publisher job. Exclude
+     candidate code, Cargo, build hooks, and arbitrary credential providers
+     from that entire OIDC-capable job, even before exchange. Prepare and
+     verify separately without publication authority. Select exact released
+     Lading and reviewed immutable shared-action pins, require Trusted
+     Publisher enrolment for every release-set crate, and use a controlled
+     release procedure. Assign actual released pins, protected settings, and
+     live evidence to the 6.5–6.6 owners; the owner accepts this timing.
+   - Source: design §§9–12; ADR-017.
+   - Blocker: none; owner agreement to the 6.5–6.6 assignment is recorded
+     here.
+   - Affected tasks: 6.5, 6.6.
+   - Owner disposition: accepted as proposed.
+
 ### Operator evidence for M1
 
 The owner alone selects the support commitment and supplies or accepts a
@@ -199,6 +287,55 @@ M1 passes when the five rows have explicit owner dispositions, the baseline has
 evidence and the review cases below agree. Run the common gates. Retain the
 decision and evidence links in the plan. If incomplete, remain Proposed and
 record the exact open prerequisite. No production state needs recovery.
+
+### Recorded baseline evidence (2026-12-22)
+
+Fixture and logs are retained outside the product diff under the repository
+scratch sidecar `github---leynos---lading.scratch/experiments/cargo-witness/`.
+The fixture is not a Git repository; its revision is the file hashes below. The
+two unpublished library members are `lading-witness-alpha` 0.1.0 and
+`lading-witness-beta` 0.2.0, the latter depending on the former by path and
+exact version. The fixture manifests and `Cargo.lock` hash:
+
+```plaintext
+82f3bebd82dd0383344f3eed0a46a439dcdc3db2b3f67da4418933b277beed07  Cargo.toml
+88550bf8e1ea2608e3db9fd089166d5ab3931b2cd4b00bc96d070c15d0f4bd9a  Cargo.lock
+b7dd711a543a984cf7857e3077f1c489e92e904d38ef9fc2f1e55d04b26c1a7d  a/Cargo.toml
+4b29370537b72b0ffbbf549763625cb454764c8665e0edf0937d28390d425cf1  a/src/lib.rs
+dc17ba240425e2864841c69600d5f1ecbc7a672b66351066c88089bf8d7730f1  b/Cargo.toml
+d1d3067a08f7007123078b4b1bc11b91f885acacf37b1db997d2aa6c5887a9b5  b/src/lib.rs
+44fa9df83be1c916aca7c90fec0c86a073995d98d8d744075218ebc89f4c0422  mismatch/b/Cargo.toml
+```
+
+The selected toolchain was `1.90.0` (`cargo 1.90.0`, commit `840b83a10`,
+2025-07-30; `rustc 1.90.0`, commit `1159e78c4`, 2025-09-14). With no published
+copy of either crate available:
+
+- `rustup run 1.90.0 cargo package --locked --workspace -vv` exited 0 and
+  verified both siblings; Cargo logged
+  `Unpacking lading-witness-alpha v0.1.0 (registry .../tmp-registry)`.
+- Changing beta's sibling requirement to `=0.1.1` in a fresh copy exited 101
+  with `failed to select a version for the requirement ... = "=0.1.1"`.
+- A stale-`Cargo.lock` control with unchanged requirements exited 101 with the
+  lockfile-needs-updating error, so the mismatch result is the requirement, not
+  the lockfile.
+- The same base and mismatch witness repeated across Cargo 1.90.0, 1.91.0,
+  1.92.0, 1.93.0, 1.93.1, 1.94.0, 1.95.0, 1.97.1, 1.98.1, 1.99.1, 1.100.0, and
+  1.100.1 gave base exit 0 and mismatch exit 101 on every version.
+- Cargo 1.85.0, 1.88.0, and 1.89.0 failed the base case with
+  `no matching package named lading-witness-alpha found`, searching the
+  crates.io index, so the floor is 1.90.0. The Cargo 1.90.0 changelog records
+  "Stabilize multi-package publishing" (`#15636`, `#15711`).
+
+Dependency-edge probes on Cargo 1.90.0 with `members = ["aaa", "zzz"]` and a
+dependency whose name sorts after its dependent showed Cargo ordering the
+dependent predecessor first (`Uploading lading-witness-zeta`, then
+`lading-witness-abeta`) for a normal, renamed, optional, build,
+target-specific, and versioned development dependency. A path-only development
+dependency had no publication edge, which matches the `cargo package` reference
+that only dev-dependencies may omit the version; a path-only normal dependency
+failed `cargo package` with
+`path dependencies are not allowed unless they have a version key`.
 
 ### M2. Record and close the decision
 
@@ -246,6 +383,40 @@ Repeat the first case with rehearsal intent, an unknown schema, one archive
 over the limit and a renamed dependency omitted from metadata, independently.
 Each must block publication. Substitute a yanked version or mismatched index
 checksum after upload. Each blocks completion even with a passing smoke test.
+
+### Manual acceptance-case outcomes (2026-12-22)
+
+Reviewed against the accepted ADR-017 (2026-12-22) and the reconciled design
+§§2–12. Each row names the controlling design section.
+
+- **Distinct sibling versions — passes.** Design §8 (per-crate versions; caller
+  tag mapping) and §4.1 (`crates` order, `publish_after`) admit a release set
+  whose siblings carry different versions; only the admitted archives are named
+  by the manifest digest.
+- **A successful survey refuses — passes.** Design §6 (`refuse` plan) and §8
+  (exit 0 with a structured `refuse` action) make one late conflict or an
+  unavailable index block every sibling upload.
+- **Substitution — passes.** Design §2.2 invariant 1 and §7.1 (independent
+  receipt, private validated snapshot, per-archive digest) block publication on
+  a changed producer attempt or a changed archive under the same name.
+- **Evidence lost after upload — passes.** Design §2.2 invariant 7 and §8
+  (durable reports; finalization requires a successful verify job and a
+  complete report) stop finalization and require independent reconciliation.
+- **Rehearsal intent — blocks publication.** Design §5 (publication requires
+  `intent: release`, a non-null tag, and `verification: verified` for every
+  crate).
+- **Unknown schema — blocks publication.** Design §4.2 (readers reject an
+  unknown schema version before further effects).
+- **One archive over the limit — blocks publication.** Design §4.2 table 3
+  (resource limits reject before registry access or authentication).
+- **Renamed dependency omitted from metadata — blocks publication.** Design
+  §7.1 (dependency names and aliases must match Cargo's payload; unexplained
+  differences fail before upload).
+- **Yanked version after upload — blocks completion.** Design §6 table 4
+  (`yanked` refuses; yank evidence blocks publication even when bytes match).
+- **Mismatched index checksum after upload — blocks completion.** Design §6
+  (`identical` requires matching archive digest and index checksum) and §8
+  (verification requires matching public bytes and index readiness).
 
 ## Common gates and recovery
 
@@ -303,14 +474,29 @@ the roadmap and ADR at each milestone and never repeat closed work.
 
 - [x] 2026-12-22 17:45 UTC. Confirmed open scope, branch and base.
 - [x] 2026-12-22 17:48 UTC. Reviewed dependencies and publication boundaries.
-- [ ] Obtain explicit plan approval.
-- [ ] M1. Record owner decisions and baseline evidence.
-- [ ] M2. Accept and reconcile documents, verify and close 6.1.1.
+- [x] 2026-12-22 20:30 UTC. Obtained explicit plan approval and rechecked the
+  branch, base and Rust toolchains.
+- [x] 2026-12-22. M1: recorded the five owner dispositions, ran the Cargo
+  witness and dependency-edge probes, and passed the manual acceptance cases.
+- [x] 2026-12-22. M2: accepted ADR-017, reconciled design §§2–12, corrected the
+  stale #379 reference in roadmap 6.1.3, marked 6.1.1 complete, and ran the
+  common gates.
 
 ## Surprises & discoveries
 
 The roadmap's active issue reference is stale. The relay prerequisite is
 already satisfied. Neither observation establishes release readiness.
+
+Cargo 1.90.0 is the exact floor for multi-package sibling verification: it
+stabilized multi-package publishing, and Cargo 1.85.0, 1.88.0, and 1.89.0 fail
+the base witness with `no matching package named lading-witness-alpha found`
+while 1.90.0 through 1.100.1 verify both siblings. `cargo package` strips a
+path-only development dependency (no publication edge) but rejects a path-only
+normal dependency before packaging.
+
+`docs/contents.md` still describes ADR-017 as a "proposed boundary". That index
+entry is outside this plan's three-file prose tolerance (ADR-017, design,
+roadmap) and was left unchanged; it is a one-line follow-up when scope permits.
 
 ## Decision log
 
@@ -318,10 +504,18 @@ already satisfied. Neither observation establishes release readiness.
   Cargo and workflow reviewers separated baseline evidence from later payload
   comparison and receipt policy from deployment pins. This avoids requiring a
   live release to decide the contract for building one.
+- 2026-12-22. The owner approved the plan and directed completion; recorded the
+  five rows as accepted as proposed and accepted ADR-017 with those values.
+- 2026-12-22. Recorded Cargo 1.90.0 as the exact minimum with a tested range
+  through 1.100.1, from the witness across twelve toolchains.
+- 2026-12-22. Left `docs/contents.md` unchanged to stay inside the three-file
+  tolerance; its stale "proposed" descriptor is recorded above.
 
 ## Outcomes & retrospective
 
-Only the plan is drafted. No Cargo baseline is asserted, no ADR accepted and no
-implementation or release performed. Update this record at each milestone.
+The 6.1.1 decision is accepted and reconciled across ADR-017, the design, and
+the roadmap; roadmap 6.1.1 is marked complete. No runtime behaviour, API, test,
+or dependency changed, and no publication occurred.
 
-Revision note (2026-12-22). Initial plan for owner review.
+Revision note (2026-12-22). Recorded M1 owner dispositions and Cargo witness,
+accepted ADR-017, reconciled the design and roadmap, and closed 6.1.1.

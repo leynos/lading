@@ -2,12 +2,15 @@
 
 ## Status
 
-Proposed. This record recommends a new candidate publication interface. It does
-not supersede ADR-016 or change the existing `lading publish` command.
+Accepted, 2026-12-22. Retained release candidates are published as exact
+archives through a versioned candidate contract: crates.io publication is
+validated before any write, and independent verification is required for
+finalization. This record does not supersede ADR-016 or change the existing
+`lading publish` command.
 
 ## Date
 
-2026-12-02.
+2026-12-22.
 
 ## Context and problem statement
 
@@ -50,7 +53,7 @@ credential.[^2]
 
 _Table 1: Publication boundary alternatives._
 
-## Proposed direction
+## Decision outcome
 
 Introduce a versioned candidate manifest and exact retained archives. Implement
 `lading candidate prepare`, `survey`, `publish`, and `verify` as the interface
@@ -70,6 +73,46 @@ choice. Current crates.io matches the caller workflow identity and does not
 categorically forbid reusable publishing workflows; the design must not depend
 on such a restriction.[^3]
 
+### Ratified 6.1.1 decisions
+
+- **Candidate and reports.** Candidate schema v1 targets crates.io, records a
+  version per crate for single-crate and ordinary or virtual multi-crate
+  workspaces, and leaves tag mapping and lockstep policy to the caller. Readers
+  reject unknown schema versions, unknown fields, duplicate keys, empty or
+  duplicate release sets, and unsafe, extra, missing, or non-regular files.
+  `schema_version` increments for field or mandatory semantic changes
+  independently of tool releases. The design §4.2 and §8 resource limits,
+  command deadlines including cleanup, durable reports outside the candidate,
+  and exit statuses (0 for a completed contract, including survey refusal; 1
+  for policy or operational failure; 2 for invalid input) are ratified as
+  written.
+- **Cargo floor and graph.** Cargo 1.90.0 is the exact minimum supported
+  toolchain; 1.90.0 through 1.100.1 are the tested supported versions, and a
+  newer toolchain needs renewed conformance evidence. Multi-package publishing
+  was stabilized in Cargo 1.90.0, and the recorded witness verified two
+  unpublished sibling crates on it. Renamed, optional, build, and
+  target-specific dependencies are publication edges regardless of the runner
+  platform or feature selection; a versioned development dependency is an edge
+  while a path-only development dependency is stripped; a path dependency
+  without a version fails before packaging. A complete, acyclic sibling order
+  satisfying those edges is required, including for explicit lists.
+- **Metadata conformance.** The 6.3.1 gate compares metadata derived from the
+  exact packaged root manifest and packaged README with Cargo submissions
+  captured at a fixture registry for each supported Cargo version. Differences
+  are permitted only when enumerated as normalization; unsupported metadata
+  fails before authentication, and validation repeats before writes.
+- **Source and authority.** Version 1 reconstructs an ordinary Git root
+  self-containedly and refuses linked worktrees, nested workspaces, and any
+  layout without self-contained reconstruction before packaging. Lading owns
+  portable validation, ordering, registry observation, upload, and recovery;
+  `shared-actions` owns pinned installation, transport, receipt validation,
+  OpenID Connect (OIDC) exchange, and output translation. The producer receipt
+  binds repository, commit, workflow, run, producer attempt, immutable artefact
+  ID, and candidate digest independently. Callers own triggers, checks, tag
+  rules, protected environments, permissions, serialization, smoke tests, and
+  finalization, and keep candidate code, Cargo, build hooks, and credential
+  providers out of the entire OIDC-capable publishing job.
+
 ## Goals and non-goals
 
 The goal is an admitted, resumable crates.io release whose transmitted and
@@ -83,8 +126,8 @@ publication.
 
 ## Migration plan
 
-1. Ratify the candidate and report contracts, then deliver credential-free
-   preparation and registry verification.
+1. Ratify the candidate and report contracts (done 2026-12-22), then deliver
+   credential-free preparation and registry verification.
 2. Prove Cargo metadata conformance and single-crate exact-byte publication
    before extending the publisher to resumable dependency trains.
 3. Publish an installable Lading beta with compatibility guidance, then add
@@ -108,14 +151,16 @@ remain outside the guarantee. The design's
 [verification section](../release-candidates-design.md#11-verification) states
 the limits of each proposed proof.
 
-## Outstanding decisions
+## Remaining downstream gates
 
-Acceptance requires agreement on the schema and CLI contracts, resource limits,
-Cargo compatibility range, faithful Git-layout support, and producer-receipt
-policy. The
+The
 [ratification gates](../release-candidates-design.md#12-decisions-and-ratification-gates)
-define the decisions that roadmap task 6.1.1 must settle. This proposal does
-not mark that task complete or claim implementation evidence.
+for candidate schema and CLI contracts, resource limits, the Cargo
+compatibility range, Git-layout support, and producer-receipt policy were
+settled by the 6.1.1 decision recorded above. This record authorizes no
+implementation or publication: the phase 6 tasks remain the work that must
+deliver and verify the contract, including the Cargo metadata conformance gate,
+the exact-archive transport, and the shared-action and adopter migrations.
 
 [^1]: [ADR-016: Verify archives against caller-supplied digests before
     upload](adr-0016-verify-archives-against-expected-digests.md).
