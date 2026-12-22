@@ -4,94 +4,97 @@ Status: DRAFT
 
 ## Purpose / big picture
 
-A test that launches the uploader must be able to catch a mistake in the
-command adapter. Using that same adapter to launch the test subject could hide
-the mistake. Preserve the independent child processes selected by decision D6
-and resolve the contradictory success criterion in [the roadmap](../roadmap.md).
+Adopt Cuprum for every external command Lading launches. First finish the
+production paths under test. Then move the tests themselves, including setup
+and teardown. Success means **zero direct calls to subprocess functions or
+methods** in repository-owned executable code, with Lading's workflows intact.
 
-**Owner decision required.** Reply “Approve 5.3.2 as D6 retention and replace
-the migration and type-removal criterion with independent fixture evidence.”
-That authorizes the audit and documentation work below. No implementation,
-checkbox change or owner-run host command is needed to review this draft. If
-migration or removal of fixture-local Python types is still required, leave the
-item open and request a replacement design that explicitly revisits D6.
+The owner rejected D6. There is no fixture exemption. Cuprum's own suite covers
+its correctness. Exercise Lading's behaviour here and feed concrete findings
+about Cuprum's utility, ergonomics, performance and capabilities back upstream
+as they arise.
+
+**Approval required.** The owner can reply “Approve the two-phase 5.3.2
+ExecPlan” to begin phase 1. No operator command is required. Until approval,
+change only this plan and leave [the roadmap](../roadmap.md) unchecked.
 
 ## Constraints
 
-Keep operating-system observations outside the production `CommandRunner` port.
-Fixture-local `subprocess` results and exceptions may remain under the proposed
-criterion. They must never become part of a Lading domain interface. Preserve
-existing checked setup failures and inspectable non-zero CLI exits. Do not add
-a wrapper, catalogue, dependency, compatibility shim or shared helper.
+Keep production policy behind `CommandRunner`. Use native Cuprum operations and
+test-only catalogues for test commands. Keep real child processes where the
+scenario needs them. Never hide a direct call in another helper, shell string
+or subprocess-shaped compatibility layer. Remove subprocess result and
+exception types from migrated helpers and update consumers atomically.
 
-Exclude production changes, other fixture migrations, process lifecycle tests,
-the Cargo shim's `os.execvp`, dependency internals, pin or lock changes and
-release operations. Preserve the existing versioned adapter contract. No change
-to the user interface or [users' guide](../users-guide.md) is expected.
+Exclude dependency internals, the Cargo shim's `os.execvp` process replacement,
+release publication, version changes and unrelated refactoring. Preserve the
+pin, lockfiles, distribution reproducibility and versioned adapter contracts.
+No user-visible change is intended. Stop for owner review if one is needed,
+including migration guidance in the [users' guide](../users-guide.md).
 
 ## Tolerances (exception triggers)
 
-Allow zero code files and lines, zero configuration files and lines, and at
-most three documentation files with 80 net added lines in total, excluding
-ExecPlans from both counts. This covers the roadmap and, only if missing, a
-short design cross-reference and a developer convention. Stop before exceeding
-these limits or changing policy beyond the approved disposition. Record the
-evidence, options and trade-offs here and await the owner's direction.
+Exclude ExecPlans from all size limits. Phase 1 defaults to no production edits
+given the merged adoption. Allow one residual path and its callers and tests
+per change. In phase 2 limit each change to one fixture family and its
+consumers. Keep code files within 400 lines. Allow zero configuration or
+dependency changes. Limit documentation to the roadmap, design, developers'
+guide and one decision record for the policy change. If a larger change, new
+public interface or dependency is necessary, record the reason, options and
+impact here and stop for owner approval.
 
 ## Risks
 
-A passing suite can conceal a skipped test or an unused helper. Require
-collected consumers and executed case identifiers for every row below. A
-missing executable, changed role, unexplained result type crossing the port,
-missing negative control or contradictory decision blocks closure. Report the
-gap separately. Never silently broaden this documentation change.
+Changing the launcher can silently reintroduce parent credentials, truncate
+diagnostics, bind a real tool instead of a stub or strand a child. Check the
+child's observations and cleanup. An unsupported operation triggers the
+capability review below. Missing tools, skipped cases and unresolved calls
+block the affected milestone.
 
 ## Progress
 
 - [x] 2026-12-22 17:43 UTC. Confirmed the branch base and selected 5.3.2.
-- [x] 2026-12-22 17:45 UTC. Compared the adoption record with the task and
-  incorporated architecture and test review.
-- [ ] Obtain explicit owner approval.
-- [ ] EP-M1. Record independent observations for all six paths.
-- [ ] EP-M2. Reconcile live guidance and validate the accepted disposition.
+- [x] 2026-12-22 20:24 UTC. Replaced the retention proposal following owner
+  rejection and expert review of the two-phase rollout.
+- [ ] Obtain explicit approval of the revised plan.
+- [ ] Phase 1. Finish production execution under test.
+- [ ] Phase 2. Migrate test commands and resolve every remaining direct call.
 
 ## Surprises & discoveries
 
-The phase introduction describes a beta2 production migration still to come.
-[Merged PR #453](https://github.com/leynos/lading/pull/453) records beta3
-adoption, removal of Plumbum and retention of direct fixtures. The historical
-beta1 wheel smoke and beta2 policy probes establish different facts. Neither
-qualifies a beta3 wheel, another platform or a final 0.2.0 release.
+The phase introduction predates
+[PR #453](https://github.com/leynos/lading/pull/453). That change adopted beta3
+and removed Plumbum. The historical beta1 wheel smoke and beta2 policy probes
+do not qualify a beta3 wheel, another platform or a final 0.2.0 release.
 
 ## Decision log
 
-- 2026-12-22. Propose superseding the literal migration and blanket ban on
-  subprocess types. Retaining a real child while hiding its result behind a new
-  type would add an interface without improving independence.
-- 2026-12-22. Expert review separated the adapter check from the child
-  observations and required consumer-level evidence for indirect helpers. The
-  owner alone can accept the revised criterion.
+- 2026-12-22. The first draft proposed retaining direct fixture launches
+  under D6. The owner rejected that interpretation. Independent observations of
+  Lading remain possible when Cuprum launches the child.
+- 2026-12-22. Architecture and test reviewers recommended separate phase
+  inventories and lifecycle checks. A capability gap blocks adoption until
+  resolved. It cannot authorize a fallback.
 
 ## Outcomes & retrospective
 
-Planning only. Approval, execution evidence and roadmap closure remain pending.
-Record any discrepancy here before claiming completion.
+Planning only. Record migrated paths, remaining calls, useful Cuprum features
+and upstream findings here as implementation proceeds.
 
 ## Context and orientation
 
-At `63703cef1bedc4bc7b511419e6044025222f2626`, 5.2.1 is checked. The production
-runner already uses Cuprum behind its port. The two Plumbum helpers moved in
-5.3.1. Leave both tasks closed. The separate 5.3.3 `Popen` and SIGTERM staging
-exception remains open. The six paths below define the requested review, not a
-count of all subprocess imports. The adoption involved a much wider change. No
-comparable history of budget increases for this narrow documentation task has
-been established.
+At `63703cef1bedc4bc7b511419e6044025222f2626`, 5.2.1 and 5.3.1 are checked.
+Credit the production adapter, release uploader and two converted Plumbum
+helpers. The six paths below seed the capture work. The separate 5.3.3 SIGTERM
+scenario also counts towards zero. Keep its tracking distinct. The earlier
+adoption was broader than a single fixture change. No comparable budget
+revision history was established, so size changes by caller family.
 
 ## Conformance basis
 
 Read [issue #450](https://github.com/leynos/lading/issues/450) with
 [its adoption plan](issue-450-adopt-cuprum-v0-2-0-beta3.md) and
-[design §7.6](../lading-design.md) for D6 and the runner contract. The
+[design §7.6](../lading-design.md) for historical context. The
 [beta assessment](../cuprum-v0-2-0-beta1-adoption-assessment.md) §§2, 4 and 7
 supply historical checks. Keep §6.7 extensions separate. Use the
 [developers' guide](../developers-guide.md) for local conventions,
@@ -102,7 +105,7 @@ recorded `0.2.0b3` selection across dependency paths.
 Use `execplans` to maintain this record, `codegraph-mcp` to trace consumers,
 `hexagonal-architecture` to distinguish port from fixture, and `python-router`
 to select executable evidence. Use `firecrawl-mcp` only for unresolved external
-facts. The decision turns on local policy.
+facts.
 
 ## Verification plan
 
@@ -134,8 +137,8 @@ uv run --locked pytest -vv -rs tests/workflow_contracts/test_lint_target.py
 
 Use `test_cmd_mox_runner_executes_via_ipc` to check the CmdMox server response
 through inter-process communication with deterministic expectations. Require
-matching arguments and decoded output without a live external service. Keep
-this distinct from the real child processes below.
+matching arguments and decoded output without a live external service. Also
+exercise the real child processes below.
 
 - `tests/bdd/steps/test_common_steps.py` runs `_run_cli` through
   `sys.executable -m lading.cli --workspace-root` with the fixture workspace
@@ -154,7 +157,7 @@ this distinct from the real child processes below.
   select the staged crate and exclude the untracked one. Require an error
   outside a Git repository.
 - `tests/workflow_contracts/test_lint_target.py` clears inherited Make and
-  `DOCSTRING_*` settings. Inspect `_make_docstrings` with `check=False` and the
+  `DOCSTRING_*` settings. Inspect `_make_docstrings` for non-zero exits and the
   generated package through real Interrogate. Require success for full coverage
   and a failing target with captured diagnostics for missing docs.
 - `tests/helpers/gh_stub.py` is exercised through the uploader and
@@ -178,31 +181,103 @@ outputs cannot qualify those behaviours independently.
 
 ## Plan of work
 
-### EP-M1. Establish the baseline after approval
+### Inventory and acceptance method for both phases
 
-From the repository root record `git rev-parse HEAD` and `git status --short`.
-Use CodeGraph to match each launch to its caller, executable, arguments,
-working directory, environment, streams and failure handling. Compare with D6.
-Run the focused commands above and the gates below. Keep the results in this
-plan. Stop if any launch now performs production work.
+Record `git rev-parse HEAD` and `git status --short`. Refresh CodeGraph with
+`codegraph_reindex_workspace`. Use `codegraph_find_by_imports` for `subprocess`
+and `codegraph_search_by_pattern` with pattern `subprocess` and scope `any`.
+Check index coverage, paginate or narrow any capped results and follow aliases,
+imported functions, process handles and their methods through callers. Include
+generated executable bodies, inline Python in build and workflow commands,
+scripts and test support outside `tests/`. Inspect unindexed inputs through
+CodeGraph before claiming completeness. If coverage cannot be established,
+report the blind spots and keep the phase open.
 
-### EP-M2. Reconcile the decision
+Classify by purpose. Record each owning path, caller, operation, executable,
+environment, working directory, output and failure policy, and disposition.
+Distinguish executable calls from documentation, inert references and
+dependency internals. Repeat after each migration. A filename such as
+`subprocess_runner.py` proves nothing about the backend.
 
-Only after EP-M1 succeeds, replace the stale 5.3.2 action and success text with
-the approved retention criterion. Explain the exception in the immediate phase
-summary where it still promises removal. Preserve unrelated statuses,
-historical measurements, completed plans and accepted architectural decision
-records. Record the rationale in the design's command execution section if
-absent and link it from the developers' guide where fixture practice needs
-clarification. A substantive reversal needs a separately approved decision
-record and a design reference. No new reuse policy is needed.
+Run the relevant existing cases before and after each change. For uncovered
+Lading behaviour, add a focused regression first and demonstrate that it
+detects the wrong outcome before fixing it. Avoid duplicating passing tests.
+
+### Phase 1. Production code under test
+
+Trace all production launchers including scripts and release entry points.
+Follow `lading/runtime/subprocess_runner.py` into `_run_through_cuprum`. Reuse
+the existing scoped catalogue and native command construction behind the port.
+Preserve the standalone uploader's existing Cuprum boundary. Migrate only
+surviving direct execution. If none remains, record the result and proceed
+without rewriting completed work.
+
+Run the CmdMox, BDD and uploader commands above and the full gates below. Check
+executable binding, environment and working directory through real consumers.
+Require separate captured streams, existing truncation indicators, timely
+foreground relay, bounded deadlines and cleanup. Exercise unknown program
+rejection before spawn, a missing bound executable and a child returning
+non-zero. Preserve their distinct preparation, spawn and exit outcomes and
+domain diagnostics. Require zero production calls before phase 2.
+
+### Phase 2. Tests utilizing external commands
+
+1. **Capture and checked setup.** Start with the six paths above. Reuse
+   the 5.3.1 test catalogue pattern. Bind the interpreter, Git, Make, Bash,
+   fake Cargo and stub `gh` only where needed. Use scoped native Cuprum
+   commands with structured arguments, explicit working directories and the
+   intended complete child environment. An overlay that restores deleted
+   variables fails the contract. Fail immediately on checked setup errors.
+   Inspect native results for deliberate failures. Keep output complete where
+   assertions consume JSON or diagnostics. Run all focused commands above.
+2. **Remaining test consumers.** Migrate each additional family found by
+   inventory, including generated scripts and teardown. Check clean and publish
+   CLI outcomes, Git provenance, Markdown fixtures, guide examples, Pylint
+   diagnostics and stub isolation with the first three commands below. Compare
+   successful and rejected cases with their pre-change outcomes.
+3. **Live processes.** Coordinate the separate 5.3.3 work here. Inspect
+   `_staged_process`, `_start_holder` and `_probe_in_use`. Verify that the
+   pinned API can start a child, observe readiness, target the correct process
+   with SIGTERM and collect it within the existing deadline. Preserve lock
+   contention while held and availability after release. Require staging
+   cleanup, bounded failure cleanup and no surviving child. Run the final
+   command below. A synchronous wait that prevents signalling is insufficient.
+
+```bash
+uv run --locked pytest -vv -rs tests/e2e tests/integration
+uv run --locked pytest -vv -rs tests/unit
+uv run --locked pytest -vv -rs tests/test_pylint_tier_contract.py
+uv run --locked pytest -vv -rs tests/e2e/test_staging_cleanup_on_termination.py tests/unit/test_staging_lock.py
+```
+
+### Capability review
+
+For every residual call, name the operation that prevents adoption. Check the
+pinned guide and reproduce the smallest failing case on the pin. Distinguish
+local misuse, documentation friction, performance regression and missing
+capability. For timing concerns compare the same command, input and host before
+and after with warm and cold setup recorded separately. No general benchmark or
+upstream correctness suite is required.
+
+Check existing [Cuprum issues](https://github.com/leynos/cuprum/issues)
+including the findings from #453. Link a matching issue or raise a focused
+upstream issue for each confirmed new finding with version, platform, sanitized
+reproduction, expected and actual behaviour and impact. Record the URL here. If
+filing requires owner access, give the owner the prepared issue and ask for its
+URL. Keep blocked work open until a supported solution passes the affected
+Lading scenario. Escalate any required pin change separately. Never accept a
+silent fallback.
 
 ## Milestones and plateaus
 
-EP-M1 produces an evidence record and no executable change. EP-M2 produces one
-reviewable documentation change. Mark 5.3.2 complete as retained only once the
-accepted evidence is complete. Validate the final checkbox diff too. Never
-describe that outcome as a completed conversion.
+Gate phase 1 and each numbered phase 2 group separately. Preserve green commits
+as rollback points. Record the rejection of D6 in a new decision record linked
+from the design, preserve historical records and document test-only catalogue
+ownership and reuse in the developers' guide. Update stale roadmap language
+after approval. Check 5.3.2 only after its capture criteria pass, including
+removal of subprocess result and exception types. Track 5.3.3 independently.
+Require a final inventory with zero direct calls across both phases and all
+gates green before declaring rollout complete.
 
 ## Concrete steps
 
@@ -239,8 +314,8 @@ skipped, interrupted, stale or uncollected witness is incomplete.
 Repeat the audit against a changed base before relying on old evidence. If
 already resolved, stop and report the superseding change. On failure preserve
 logs and leave the item open. Discard only owned hunks after review. Revert a
-published documentation commit with `git revert` using its recorded hash, rerun
-the gates and push normally. Never rewrite history.
+published change with `git revert` using its recorded hash, rerun the gates and
+push normally. Never rewrite history.
 
 ## Artefacts and notes
 
@@ -248,7 +323,7 @@ Keep the revision, selected node identifiers, fixture roles, observed exits,
 sanitized stream assertions, skips, command statuses and log locations in the
 execution record. Never copy credentials or an entire environment. If an
 upstream limitation emerges, record a minimal reproduction, affected version,
-impact and existing tracking link or request separate issue authority.
+impact and existing tracking link or new issue URL.
 
 ## Interfaces and dependencies
 
@@ -259,6 +334,6 @@ run establishes only local behaviour.
 
 ## Revision note
 
-The first draft replaces the proposed mechanical migration with an owner
-decision and an evidence requirement because the adoption retained these
-fixtures. Both milestones await approval.
+The owner rejected D6. This revision replaces the documentation-only proposal
+with production adoption followed by tests utilizing external commands.
+Residual calls now trigger capability review. Implementation awaits approval.
