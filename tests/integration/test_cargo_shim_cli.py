@@ -2,8 +2,9 @@
 
 import json
 import os
-import subprocess
 from pathlib import Path
+
+from tests.helpers import test_commands
 
 SCRIPT_PATH = (
     Path(__file__).resolve().parents[2] / "scripts" / "publish-check" / "bin" / "cargo"
@@ -28,15 +29,12 @@ def test_cli_inserts_flag_before_separator(tmp_path: Path) -> None:
     _make_fake_cargo(tmp_path)
     env = os.environ.copy()
     env["PATH"] = os.pathsep.join([str(tmp_path), env.get("PATH", "")])
-    process = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - test executes a fixed shell-free argv list
+    process = test_commands.run(
         [str(SCRIPT_PATH), "test", "--", "--test-threads", "1"],
-        check=False,
-        capture_output=True,
-        text=True,
         env=env,
     )
 
-    assert process.returncode == 0, process.stderr
+    assert process.exit_code == 0, process.stderr
     stdout = process.stdout.strip()
     assert stdout, "cargo shim produced no output"
     args = json.loads(stdout)
@@ -48,15 +46,12 @@ def test_cli_forwards_additional_arguments(tmp_path: Path) -> None:
     _make_fake_cargo(tmp_path)
     env = os.environ.copy()
     env["PATH"] = os.pathsep.join([str(tmp_path), env.get("PATH", "")])
-    process = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - test executes a fixed shell-free argv list
+    process = test_commands.run(
         [str(SCRIPT_PATH), "+nightly", "bench", "--", "foo"],
-        check=False,
-        capture_output=True,
-        text=True,
         env=env,
     )
 
-    assert process.returncode == 0, process.stderr
+    assert process.exit_code == 0, process.stderr
     args = json.loads(process.stdout.strip())
     assert args == ["+nightly", "bench", "--all-features", "--", "foo"], args
 
@@ -66,15 +61,12 @@ def test_cli_preserves_global_option_values(tmp_path: Path) -> None:
     _make_fake_cargo(tmp_path)
     env = os.environ.copy()
     env["PATH"] = os.pathsep.join([str(tmp_path), env.get("PATH", "")])
-    process = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - test executes a fixed shell-free argv list
+    process = test_commands.run(
         [str(SCRIPT_PATH), "--target-dir", "ci-target", "test"],
-        check=False,
-        capture_output=True,
-        text=True,
         env=env,
     )
 
-    assert process.returncode == 0, process.stderr
+    assert process.exit_code == 0, process.stderr
     stdout = process.stdout.strip()
     assert stdout, "cargo shim produced no output"
     args = json.loads(stdout)

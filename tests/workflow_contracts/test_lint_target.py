@@ -13,13 +13,18 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 import textwrap
 import tomllib
+import typing as typ
 from pathlib import Path
 
 import pytest
+
+from tests.helpers import test_commands
+
+if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = REPO_ROOT / "Makefile"
@@ -94,12 +99,14 @@ def _tracked_python_files() -> list[str]:
     list[str]
         The tracked paths.
     """
-    output = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
-        ["git", "-C", str(REPO_ROOT), "ls-files", "-z", "*.py"],  # ruff: ignore[start-process-with-partial-path] - git
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
+    output = test_commands.run_checked([
+        "git",
+        "-C",
+        str(REPO_ROOT),
+        "ls-files",
+        "-z",
+        "*.py",
+    ]).stdout
     return [name for name in output.split("\0") if name]
 
 
@@ -118,7 +125,7 @@ def _assignment(name: str, *words: Path | str) -> str:
     return f"{name}={value.replace('$', '$$')}"
 
 
-def _make_docstrings(*assignments: str) -> subprocess.CompletedProcess[str]:
+def _make_docstrings(*assignments: str) -> CapturedResult:
     """Run ``make lint-docstrings`` with the given variable assignments.
 
     A parent Make's flags and a caller's ``UV`` or ``DOCSTRING_*`` overrides
@@ -127,7 +134,7 @@ def _make_docstrings(*assignments: str) -> subprocess.CompletedProcess[str]:
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
+    CapturedResult
         The finished ``make`` process with its captured output.
     """
     assert MAKE_BINARY is not None, "make executable not found on PATH"
@@ -136,21 +143,18 @@ def _make_docstrings(*assignments: str) -> subprocess.CompletedProcess[str]:
         for name, value in os.environ.items()
         if name not in _MAKE_STATE and not name.startswith("DOCSTRING_")
     }
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv using the PATH-resolved make binary
+    return test_commands.run(
         [MAKE_BINARY, "-C", str(REPO_ROOT), "lint-docstrings", *assignments],
-        check=False,
-        capture_output=True,
-        text=True,
         env=environment,
     )
 
 
-def _run_stub(tmp_path: Path, script: str) -> subprocess.CompletedProcess[str]:
+def _run_stub(tmp_path: Path, script: str) -> CapturedResult:
     """Run ``make lint-docstrings`` with the tool replaced by a stub script.
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
+    CapturedResult
         The finished ``make`` process with its captured output.
     """
     stub = tmp_path / "stub.sh"
@@ -165,7 +169,7 @@ def _run_stub(tmp_path: Path, script: str) -> subprocess.CompletedProcess[str]:
 
 def _run_real_tool(
     tmp_path: Path, definitions: int, undocumented: int
-) -> subprocess.CompletedProcess[str]:
+) -> CapturedResult:
     """Run ``make lint-docstrings`` with the real tool over a generated package.
 
     The package holds ``definitions`` documented functions and then
@@ -174,7 +178,7 @@ def _run_real_tool(
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
+    CapturedResult
         The finished ``make`` process with its captured output.
     """
     package = tmp_path / "generated"
@@ -260,13 +264,13 @@ def test_interrogate_config_does_not_weaken_the_gate() -> None:
 def test_a_documented_package_passes_the_real_gate(tmp_path: Path) -> None:
     """A package whose every definition has a docstring passes the real tool."""
     result = _run_real_tool(tmp_path, definitions=5, undocumented=0)
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.exit_code == 0, result.stdout + result.stderr
 
 
 def test_an_undocumented_function_fails_the_real_gate(tmp_path: Path) -> None:
     """One undocumented function fails the real tool and reports a MISSED row."""
     result = _run_real_tool(tmp_path, definitions=5, undocumented=1)
-    assert result.returncode != 0, result.stdout + result.stderr
+    assert result.exit_code != 0, result.stdout + result.stderr
     assert "MISSED" in result.stdout, result.stdout
 
 
@@ -278,14 +282,14 @@ def test_a_gap_hidden_by_rounding_still_fails_the_target(tmp_path: Path) -> None
     """
     result = _run_real_tool(tmp_path, definitions=4000, undocumented=1)
     assert "RESULT: PASSED" in result.stdout, "the rounded percentage must pass"
-    assert result.returncode != 0, "the MISSED guard must still fail the target"
+    assert result.exit_code != 0, "the MISSED guard must still fail the target"
     assert "undocumented definitions remain" in result.stderr, result.stderr
 
 
 def test_the_target_passes_when_the_tool_reports_no_gap(tmp_path: Path) -> None:
     """A clean report and a zero status pass."""
     result = _run_stub(tmp_path, "echo '| f.py | COVERED |'\nexit 0\n")
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.exit_code == 0, result.stdout + result.stderr
     assert "| f.py | COVERED |" in result.stdout, "the report must be printed"
 
 
@@ -302,7 +306,7 @@ def test_the_target_passes_the_configured_flags_and_targets(tmp_path: Path) -> N
 def test_the_target_fails_when_the_tool_fails(tmp_path: Path) -> None:
     """A failing tool fails the target."""
     result = _run_stub(tmp_path, "echo 'FAILED'\nexit 1\n")
-    assert result.returncode != 0, "a failing tool must fail the target"
+    assert result.exit_code != 0, "a failing tool must fail the target"
     assert "FAILED" in result.stdout, "the failing report must still be printed"
 
 
@@ -322,6 +326,6 @@ def test_the_target_fails_on_a_missed_row_the_percentage_hid(
         tmp_path,
         f"echo '| f.main (L3) {cell}'\necho 'RESULT: PASSED'\nexit 0\n",
     )
-    assert result.returncode != 0, "a MISSED row must fail the target"
+    assert result.exit_code != 0, "a MISSED row must fail the target"
     assert "undocumented definitions remain" in result.stderr, result.stderr
     assert "f.main (L3)" in result.stdout, "the report must still be printed"

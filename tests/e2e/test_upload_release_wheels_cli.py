@@ -52,7 +52,7 @@ def test_an_empty_directory_exits_non_zero(tmp_path: Path, stub: GhStub) -> None
         environment={"GITHUB_REF_NAME": "v1.2.3"},
     )
 
-    assert result.returncode == 1, f"expected failure, got {result.returncode}"
+    assert result.exit_code == 1, f"expected failure, got {result.exit_code}"
     assert "No distributions found" in result.stderr, result.stderr
     assert stub.calls() == (), "gh must not run when there is no distribution"
 
@@ -69,7 +69,7 @@ def test_every_wheel_reaches_gh_with_the_tag_from_the_environment(
     result = run_repository_upload(
         stub, "--directory", str(dist), environment={"GITHUB_REF_NAME": "v9.9.9"}
     )
-    assert result.returncode == 0, result.stderr
+    assert result.exit_code == 0, result.stderr
     calls = stub.calls()
     assert calls[0].argv == (
         "release",
@@ -104,7 +104,7 @@ def test_a_rerun_skips_every_distribution_already_attached(
         environment={"GITHUB_REF_NAME": "v9.9.9"},
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.exit_code == 0, result.stderr
     assert "Skipping already-attached distribution" in result.stdout, (
         "the retry should report each asset already attached"
     )
@@ -157,7 +157,7 @@ def test_a_failing_gh_fails_the_step(tmp_path: Path) -> None:
         environment={"GITHUB_REF_NAME": "v1.2.3"},
     )
 
-    assert result.returncode == 1, f"expected failure, got {result.returncode}"
+    assert result.exit_code == 1, f"expected failure, got {result.exit_code}"
     reported = _error_line(result.stderr)
     assert "gh release upload failed" in reported, reported
     assert diagnostic in reported, reported
@@ -182,7 +182,7 @@ def test_a_repository_mode_run_reaches_no_real_release(
         environment={"GITHUB_REF_NAME": STUB_TAG},
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.exit_code == 0, result.stderr
     calls = stub.calls()
     assert calls, "the uploader never reached gh"
     assert calls[0].sentinel is None, "no sentinel was set for this run"
@@ -200,7 +200,7 @@ def test_a_missing_directory_is_reported_as_such(tmp_path: Path, stub: GhStub) -
         environment={"GITHUB_REF_NAME": "v1.2.3"},
     )
 
-    assert result.returncode == 1, f"expected failure, got {result.returncode}"
+    assert result.exit_code == 1, f"expected failure, got {result.exit_code}"
     assert "does not exist" in result.stderr, result.stderr
 
 
@@ -227,7 +227,7 @@ def test_the_tag_is_required(
     environment = isolated_environment(stub)
     result = run_uploader(mode, environment, *arguments)
 
-    assert result.returncode != 0, "a missing tag must not upload anything"
+    assert result.exit_code != 0, "a missing tag must not upload anything"
     diagnostic = normalize_diagnostic(result.stderr)
     assert "requires an argument" in diagnostic, result.stderr
     assert "--tag" in diagnostic, result.stderr
@@ -279,7 +279,7 @@ def test_a_successful_step_reports_its_outcome(tmp_path: Path, stub: GhStub) -> 
         },
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.exit_code == 0, result.stderr
     summary = _outcome_line(result.stderr)
     assert summary["outcome"] == "success", summary
     assert summary["distributions"] == 2, summary
@@ -318,7 +318,7 @@ def test_each_failure_reports_its_own_outcome(
         environment={"GITHUB_REF_NAME": "v1.2.3"},
     )
 
-    assert result.returncode == 1, result.stderr
+    assert result.exit_code == 1, result.stderr
     summary = _outcome_line(result.stderr)
     assert summary["outcome"] == expected, summary
     assert summary["distributions"] == 0, summary

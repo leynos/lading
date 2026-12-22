@@ -38,17 +38,18 @@ class GitCommandError(RuntimeError):
         self.stderr = stderr
 
 
-def _run_git(repo_path: Path, *args: str) -> tuple[int, str, str]:
-    """Run ``git`` in *repo_path* and return ``(exit_code, stdout, stderr)``."""
-    return test_commands.run(["git", *args], cwd=repo_path)
-
-
 def _run_git_checked(repo_path: Path, *args: str) -> tuple[str, str]:
     """Run ``git`` and raise :class:`GitCommandError` on a non-zero exit."""
     exit_code, stdout, stderr = _run_git(repo_path, *args)
     if exit_code != 0:
         raise GitCommandError(tuple(args), exit_code, stdout, stderr)
     return stdout, stderr
+
+
+def _run_git(repo_path: Path, *args: str) -> tuple[int, str, str]:
+    """Run ``git`` in *repo_path* and return ``(exit_code, stdout, stderr)``."""
+    result = test_commands.run(["git", *args], cwd=repo_path)
+    return result.exit_code, result.stdout, result.stderr
 
 
 def git_init(repo_path: Path) -> None:

@@ -1,6 +1,6 @@
 # 5.3.2 Migrate capture-oriented direct-subprocess test invocations
 
-Status: DRAFT
+Status: IN PROGRESS — approved 2026-12-22; implementation underway.
 
 ## Purpose / big picture
 
@@ -14,9 +14,10 @@ its correctness. Exercise Lading's behaviour here and feed concrete findings
 about Cuprum's utility, ergonomics, performance and capabilities back upstream
 as they arise.
 
-**Approval required.** The owner can reply “Approve the two-phase 5.3.2
-ExecPlan” to begin phase 1. No operator command is required. Until approval,
-change only this plan and leave [the roadmap](../roadmap.md) unchecked.
+**Approved 2026-12-22.** The owner approved the two-phase plan and directed
+implementation to begin. Phase 1 and phase 2 proceed within the tolerances
+below; [the roadmap](../roadmap.md) is updated only when the acceptance
+criteria are met.
 
 ## Constraints
 
@@ -56,7 +57,18 @@ block the affected milestone.
 - [x] 2026-12-22 17:43 UTC. Confirmed the branch base and selected 5.3.2.
 - [x] 2026-12-22 20:24 UTC. Replaced the retention proposal following owner
   rejection and expert review of the two-phase rollout.
-- [ ] Obtain explicit approval of the revised plan.
+- [x] 2026-12-22 21:35 UTC. Owner approved the revised plan and directed
+  implementation to begin.
+- [x] 2026-12-22 22:28 UTC. Phase 1 inventory confirmed zero production
+  direct calls; the production adapter in `lading/runtime/subprocess_runner.py`
+  remains the only spawn site. No production edits were needed.
+- [x] 2026-12-22 22:28 UTC. Phase 2 group 1 migrated the six seeding paths
+  (`tests/bdd/steps/test_common_steps.py`, `tests/helpers/gh_stub.py` with its
+  wheel upload consumers, `tests/integration/test_cargo_shim_cli.py`,
+  `tests/integration/test_lockfile_discovery.py`,
+  `tests/workflow_contracts/test_lint_target.py`) onto the test-only cuprum
+  catalogue. `tests/helpers/test_commands.py` now returns Cuprum's native
+  `CapturedResult`; checked fixture setup uses `run_checked`.
 - [ ] Phase 1. Finish production execution under test.
 - [ ] Phase 2. Migrate test commands and resolve every remaining direct call.
 
@@ -75,11 +87,35 @@ do not qualify a beta3 wheel, another platform or a final 0.2.0 release.
 - 2026-12-22. Architecture and test reviewers recommended separate phase
   inventories and lifecycle checks. A capability gap blocks adoption until
   resolved. It cannot authorize a fallback.
+- 2026-12-22. Owner approved the revised two-phase plan. Implementation
+  begins with the production inventory; no production spawn site remains
+  outside the cuprum adapter.
+- 2026-12-22. `tests/helpers/test_commands.py` now returns Cuprum's
+  `CapturedResult` instead of a tuple, and provides `run_checked` for fixture
+  setup that must stop on a non-zero exit. The helper is the single test-only
+  catalogue boundary; each migrated consumer updates its annotations and
+  assertions atomically and drops subprocess result types.
+- 2026-12-22. Group 1 focused evidence: 39 passed for
+  `test_cv005_wiring.py`, `test_gh_stub_helper.py`, and the two uploader e2e
+  modules; 20 passed for the Cargo shim, lockfile discovery, and lint-target
+  contracts; 149 passed for `tests/bdd`; 18 passed for
+  `test_cmd_mox_integration.py`.
 
 ## Outcomes & retrospective
 
 Planning only. Record migrated paths, remaining calls, useful Cuprum features
 and upstream findings here as implementation proceeds.
+
+Migrated so far: `tests/bdd/steps/test_common_steps.py`,
+`tests/helpers/gh_stub.py`, `tests/e2e/helpers/wheel_upload.py`,
+`tests/e2e/test_upload_release_wheels_cli.py`,
+`tests/e2e/test_upload_release_wheels_span.py`,
+`tests/bdd/steps/test_release_wheel_upload_steps.py`,
+`tests/unit/test_gh_stub_helper.py`, `tests/integration/test_cargo_shim_cli.py`,
+`tests/integration/test_lockfile_discovery.py`, and
+`tests/workflow_contracts/test_lint_target.py`. Remaining direct calls live in
+the e2e, unit, integration, workflow-contract and live-process families listed
+by the inventory, plus the historical benchmark and evidence probe.
 
 ## Context and orientation
 
