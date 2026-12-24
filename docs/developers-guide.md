@@ -304,9 +304,8 @@ table shipped in the package; it is a no-op when the binary is already present
 and correct. Source compilation never happens, so a missing release artefact
 fails provisioning. `NOSE_BIN` overrides the binary location; a relative value
 resolves against the repository root. The command's behaviour, tests and
-benchmarks live in df12-python-lints, and CI runs it through the shared-actions
-`df12-duplication` action. Bumping the package means editing `DF12_GATES_SHA`
-here and the action SHAs in `.github/workflows/ci.yml`.
+benchmarks live in df12-python-lints, and CI runs it through `make lint`.
+Bumping the package means editing `DF12_GATES_SHA`.
 
 The detector version lives only in `[tool.nose].version` in `pyproject.toml`.
 
@@ -338,10 +337,8 @@ containing spaces, quotes, dollar signs, or command-substitution-looking text
 is stored exactly as written rather than being re-expanded as Make or shell
 program text. Recursive globs must start at a named repository directory: never
 record an unanchored pattern such as `**/*.py`, because it could silence every
-reported source file. The installed `df12-duplication` command does not yet
-refuse such keys (the vendored gate did); that gap is tracked in
-[df12-python-lints#80](https://github.com/leynos/df12-python-lints/issues/80),
-so review a new entry's keys by hand until it is closed.
+reported source file. The `df12-duplication` command refuses any key that
+starts with a wildcard.
 
 An entry silences a family only when **every** location it reports is covered
 by one of the entry's keys, so adding a copy in an unlisted file blocks the

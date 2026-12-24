@@ -73,7 +73,14 @@ def _run_make(
 ) -> subprocess.CompletedProcess[str]:
     """Run ``make`` for the repository Makefile with ``argv`` appended."""
     return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv list using the PATH-resolved make binary
-        [_make_executable(), "-f", str(MAKEFILE_PATH), *argv],
+        [
+            _make_executable(),
+            # A nested make prints its directory, which may contain a tool's name.
+            "--no-print-directory",
+            "-f",
+            str(MAKEFILE_PATH),
+            *argv,
+        ],
         cwd=REPOSITORY_ROOT,
         env=dict(os.environ) | (env or {}),
         capture_output=True,
