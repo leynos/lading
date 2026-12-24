@@ -208,7 +208,7 @@ AMBRLEAKS = $(UV_ENV) $(UV) tool run --python $(DF12_PYTHON) \
 # The dead-code gate is the installed df12-skylos command; its `skylos` extra
 # carries the one Skylos pin. Skylos parses source with its own runtime AST, so
 # the tool environment runs the project baseline interpreter or newer.
-DF12_GATES_SHA = 56ad71721c3f1f2164ec84b69150582488f1a927
+DF12_GATES_SHA = 53468d808fb322146f084bc282a83d934c62ebc5
 DF12_GATES = git+https://github.com/leynos/df12-python-lints.git@$(DF12_GATES_SHA)
 SKYLOS = $(UV_ENV) $(UV) tool run --python $(PYTHON_BASELINE) --from \
 	'df12-python-lints[skylos] @ $(DF12_GATES)' df12-skylos
