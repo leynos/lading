@@ -8,6 +8,12 @@ All notable changes to `lading` are recorded here. The format follows
 
 ### Added
 
+- `lading publish --record-digests PATH` stages the workspace as a publish does,
+  packages every publishable crate and writes the file `--expect-digests`
+  reads, so recording and checking build the same bytes. The documented two-job
+  workflow uses it, and keeps the file outside the publishing checkout
+  ([#472](https://github.com/leynos/lading/issues/472); [ADR-020](docs/adrs/adr-0020-record-digests-through-publish-staging.md)).
+
 - `lading bump` lists the previous-version references its documentation pass
   leaves behind, as `path:line` under
   `Remaining references to <version> (review by hand):`, in live and dry runs.

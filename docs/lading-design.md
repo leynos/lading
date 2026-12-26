@@ -1243,6 +1243,14 @@ _Figure 2: Publish pre-flight sequence from checks through crate publication._
    injectable port. See
    [ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md).
 
+4. **Record the expected digests (optional):** With `--record-digests PATH`, a
+   dry run follows the same pre-flight, staging and manifest rewrites, then
+   packages every publishable crate in one `cargo package` run and writes the
+   `sha256sum`-format file step 3 reads, without calling `cargo publish`.
+   Recording and checking share the staging code, so an unchanged commit gives
+   matching digests. See
+   [ADR-020](adrs/adr-0020-record-digests-through-publish-staging.md).
+
 ### Publish outcome ledger and finalizer
 
 Per-crate progress lines alone cannot answer what became of every planned crate

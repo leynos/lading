@@ -2021,6 +2021,10 @@ defaults are:
   value, Cargo's home, and the registry token values to hide) resolved once by
   `lading.cli` so the publish command stays free of ambient state. It is
   required with `expect_digests`, which refuses to run without it.
+- `record_digests=None` — a file to write the staged archives' digests to
+  (`--record-digests`), instead of publishing. It turns on the same lockfile,
+  registry and discovery restrictions as `expect_digests`, needs
+  `cargo_environment`, and excludes `live` and `expect_digests` (issue #472).
 - `published_digest_fetcher=None` — replaces the crates.io download used to
   compare an already-published version. Tests pass a fake so nothing reaches
   the network.
@@ -2538,6 +2542,19 @@ discovery. A checked live run passes the initial graph to both digest
 validation and the credential gate. It discovers a fresh graph after pre-flight
 and rechecks the plan against the existing expectations.
 
+`publish_digest_record.package_and_record` implements `--record-digests` (issue
+[#472](https://github.com/leynos/lading/issues/472); [ADR-020](adrs/adr-0020-record-digests-through-publish-staging.md)).
+The coordinator calls it instead of `publish_pipeline._dispatch_publication`,
+after the same pre-flight, staging and manifest rewrites. Any step that changes
+what `cargo package` reads must therefore run before that branch, so recording
+and checking cannot drift apart. It reuses the pipeline's `_cargo_flags` and
+timed Cargo adapter, packages all publishable crates in one invocation, hashes
+them from the private output and writes the file through
+`publish_digest_files.write_digests`, the only writer of that format beside
+`publish_digests.format_digest_text`. `PublishOptions.digest_path` is the
+single test for "this run records or checks digests"; use it for anything both
+kinds of run need, such as `--locked` and token redaction.
+
 `publish_execution` selects runners for Cargo invocations and workspace
 discovery. The coordinator reads expectations before discovery for the initial
 check, then passes the concrete plan to
@@ -2696,6 +2713,7 @@ Cyclopts does not expose it as a CLI option.
 | `keep_staging`                     | `--keep-staging`                           | `False` | `LADING_KEEP_STAGING`       |
 | `summary_json`                     | `--summary-json`                           | `None`  | `LADING_SUMMARY_JSON`       |
 | `expect_digests`                   | `--expect-digests`                         | `None`  | —                           |
+| `record_digests`                   | `--record-digests`                         | `None`  | —                           |
 
 `cli_publish_options.publish_options(flags, command_runner, checked, environ)`
 translates the bundle into `PublishOptions`: the tri-state `forbid_dirty` is
