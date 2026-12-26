@@ -1,9 +1,9 @@
 # Release candidates and trusted publishing design
 
-Status: Accepted 2026-12-22 for the candidate contract; amended 2026-12-26 for
-the tiered Cargo floor; no candidate command or shared action in this document
-exists in the inspected Lading baseline.\
-Date: 2026-12-22; amended 2026-12-26.\
+Status: Accepted 2026-12-26 for the candidate contract, with the tiered Cargo
+floor; no candidate command or shared action in this document exists in the
+inspected Lading baseline.\
+Date: 2026-12-02; accepted 2026-12-26.\
 Audience: Lading implementers, release maintainers, and `shared-actions`
 maintainers.\
 Scope: retained Rust crate candidates and their publication to crates.io.\
@@ -71,7 +71,7 @@ _Table 1: Normative terms._
 Version 1 targets crates.io and records a version for each crate. It supports
 single-crate and multi-crate workspaces, including virtual workspace roots.
 Lockstep versions are a caller policy, not a universal Rust workspace rule. The
-caller supplies its tag-to-release-set policy explicitly. Ratified 2026-12-22 by
+caller supplies its tag-to-release-set policy explicitly. Ratified 2026-12-26 by
 [ADR-017](adrs/adr-0017-publish-retained-release-candidates.md) for roadmap
 task 6.1.1.
 
@@ -674,7 +674,7 @@ than inferred from simulated tests.
 ## 12. Decisions and ratification gates
 
 [ADR-017](adrs/adr-0017-publish-retained-release-candidates.md) accepted on
-2026-12-22 retained archives as the publication input, a portable Lading core,
+2026-12-26 retained archives as the publication input, a portable Lading core,
 and caller-owned GitHub authority. It leaves ADR-016's existing command intact.
 
 The main rejected alternatives are rebuilding with `cargo publish`, moving all
@@ -685,7 +685,7 @@ post-upload comparison detects a bad irreversible effect after it occurred.
 Direct retained upload instead assumes responsibility for Cargo metadata
 compatibility, which the conformance gate must justify.
 
-The 6.1.1 ratification (2026-12-22; Cargo floor amended 2026-12-26) settled:
+The 6.1.1 ratification (2026-12-26, with the tiered Cargo floor) settled:
 
 - The candidate/report schemas, exit semantics, resource limits, and minimum
   supported Cargo toolchain: Cargo 1.84.0 minimum for a single-crate release

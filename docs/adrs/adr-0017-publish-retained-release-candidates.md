@@ -2,18 +2,18 @@
 
 ## Status
 
-Accepted, 2026-12-22. Retained release candidates are published as exact
+Accepted, 2026-12-26. Retained release candidates are published as exact
 archives through a versioned candidate contract: crates.io publication is
 validated before any write, and independent verification is required for
 finalization. This record does not supersede ADR-016 or change the existing
 `lading publish` command.
 
-Amended 2026-12-26: the Cargo floor is tiered — 1.84.0 for single-crate release
-sets and 1.90.0 for multi-crate release sets; see [Amendments](#amendments).
+The Cargo floor is tiered: 1.84.0 for single-crate release sets and 1.90.0 for
+multi-crate release sets; see [Amendments](#amendments).
 
 ## Date
 
-2026-12-22; amended 2026-12-26.
+2026-12-02; accepted 2026-12-26.
 
 ## Context and problem statement
 
@@ -76,7 +76,7 @@ choice. Current crates.io matches the caller workflow identity and does not
 categorically forbid reusable publishing workflows; the design must not depend
 on such a restriction.[^3]
 
-### Ratified 6.1.1 decisions
+### 6.1.1 decisions (recorded 2026-12-22; accepted 2026-12-26)
 
 - **Candidate and reports.** Candidate schema v1 targets crates.io, records a
   version per crate for single-crate and ordinary or virtual multi-crate
@@ -130,7 +130,7 @@ publication.
 
 ## Migration plan
 
-1. Ratify the candidate and report contracts (done 2026-12-22), then deliver
+1. Ratify the candidate and report contracts (done 2026-12-26), then deliver
    credential-free preparation and registry verification.
 2. Prove Cargo metadata conformance and single-crate exact-byte publication
    before extending the publisher to resumable dependency trains.
@@ -190,7 +190,7 @@ publication". It replaces the "Cargo floor and graph" bullet above:
   1.84.0–1.89.0 with `no matching package named ... found`. The dependency
   graph and sibling-order rules are unchanged.
 
-The 25-toolchain witness (1.84.0–1.100.1) and its hashes are recorded in design
+The 27-toolchain witness (1.84.0–1.100.1) and its hashes are recorded in design
 §5 and the 6.1.1 ExecPlan.
 
 [^1]: [ADR-016: Verify archives against caller-supplied digests before

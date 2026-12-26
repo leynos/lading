@@ -178,7 +178,7 @@ ADR-017 Proposed until the owner accepts the complete decision.
    protected settings and live evidence to 6.5–6.6 owners. Obtain owner
    agreement to this timing or leave §12 open.
 
-### Owner dispositions (2026-12-22)
+### Owner dispositions (proposed 2026-12-22; accepted 2026-12-26)
 
 The repository owner issued the implementation directive in Lody session
 `f91e2333-11b2-420e-a06c-2c08b2ee1c45` on 2026-12-22 at 20:28 UTC:
@@ -191,14 +191,13 @@ The repository owner issued the implementation directive in Lody session
 > merged.
 
 That directive approved the plan and directed both implementation milestones to
-completion and merge; it did not by itself accept an architectural decision. On
-2026-12-26 the owner explicitly accepted ADR-017 with the five recorded 6.1.1
-decisions **as amended** by the tiered Cargo floor: "Accept with changes"
-(00:49 UTC) followed by "Cargo baseline tiered floor — 1.84 for single crate
-publication, 1.90 for workspace publication" (00:55 UTC). See "Owner acceptance
-and amendment" below. The five rows record the values accepted as proposed on
-2026-12-22, with row 2 amended on 2026-12-26. ADR-017 stayed Proposed until the
-dispositions were recorded here.
+completion and merge; it did not by itself accept an architectural decision.
+The five rows below record the values proposed on 2026-12-22. On 2026-12-26 the
+owner explicitly accepted ADR-017 with those five 6.1.1 decisions **as
+amended** by the tiered Cargo floor: "Accept with changes" (00:49 UTC) followed
+by "Cargo baseline tiered floor — 1.84 for single crate publication, 1.90 for
+workspace publication" (00:55 UTC). See "Owner acceptance and amendment" below.
+ADR-017 stayed Proposed until that explicit acceptance.
 
 1. **Formats and limits (§§2, 4, 8).**
    - Proposed value: ratify candidate schema v1 for crates.io single-crate and
@@ -216,7 +215,7 @@ dispositions were recorded here.
    - Source: design §§2, 4, and 8; Cargo registry Web API.
    - Blocker: none.
    - Affected tasks: 6.1.2, 6.1.5, 6.2.3, 6.2.4, 6.3.4, 6.4.3.
-   - Owner disposition: accepted as proposed.
+   - Owner disposition: accepted as proposed on 2026-12-26.
 2. **Cargo and graph (§5).**
    - Proposed value: require exact minimum Cargo 1.90.0 (Rust 1.90.0); record
      the tested supported range 1.90.0 through 1.100.1 and require renewed
@@ -242,8 +241,8 @@ dispositions were recorded here.
      normalization for the metadata gate. The dependency-edge and sibling-order
      rules below are unchanged.
    - Affected tasks: 6.1.4, 6.1.5, 6.3.1, 6.3.2.
-   - Owner disposition: accepted as proposed on 2026-12-22; amended to a tiered
-     Cargo floor on 2026-12-26 (see "Owner acceptance and amendment").
+   - Owner disposition: proposed 2026-12-22; accepted with the tiered Cargo
+     floor amendment on 2026-12-26 (see "Owner acceptance and amendment").
 3. **Metadata (§§7, 11).**
    - Proposed value: in 6.3.1 compare metadata derived from the exact packaged
      root manifest and packaged README against independent Cargo submissions
@@ -258,7 +257,7 @@ dispositions were recorded here.
      reference.
    - Blocker: none.
    - Affected tasks: 6.2.4, 6.3.1, 6.3.2, 6.3.4.
-   - Owner disposition: accepted as proposed.
+   - Owner disposition: accepted as proposed on 2026-12-26.
 4. **Source and authority (§§3, 5, 9).**
    - Proposed value: version 1 supports an ordinary Git root, meaning a
      standalone repository whose workspace root is the repository root,
@@ -275,7 +274,7 @@ dispositions were recorded here.
    - Source: design §§3, 5, and 9; ADR-017.
    - Blocker: none.
    - Affected tasks: 6.1.3, 6.2, 6.3, 6.4, 6.5, 6.6.
-   - Owner disposition: accepted as proposed.
+   - Owner disposition: accepted as proposed on 2026-12-26.
 5. **Caller policy (§§9–12).**
    - Proposed value: callers own triggers, checks, tag rules, protected
      environments, permissions, serialization, smoke tests, and finalization.
@@ -291,7 +290,7 @@ dispositions were recorded here.
    - Blocker: none; owner agreement to the 6.5–6.6 assignment is recorded
      here.
    - Affected tasks: 6.5, 6.6.
-   - Owner disposition: accepted as proposed.
+   - Owner disposition: accepted as proposed on 2026-12-26.
 
 ### Owner acceptance and amendment (2026-12-26)
 
@@ -308,8 +307,8 @@ The owner therefore accepted ADR-017 with the five recorded 6.1.1 decisions
 replaced by a tiered floor — Cargo 1.84.0 minimum for a single-crate release
 set and Cargo 1.90.0 minimum for a multi-crate (workspace) release set, with
 1.84.0 through 1.100.1 tested for single-crate and 1.90.0 through 1.100.1 for
-multi-crate. Rows 1, 3, 4 and 5 remain accepted as proposed on 2026-12-22. The
-amendment is recorded in ADR-017 under
+multi-crate. Rows 1, 3, 4 and 5 were proposed on 2026-12-22 and accepted as
+proposed on 2026-12-26. The amendment is recorded in ADR-017 under
 [Amendments](../adrs/adr-0017-publish-retained-release-candidates.md#amendments)
 and reconciled in design §§5, 7.1 and 12. This owner acceptance also records
 the exception that M2 had already been implemented before the acceptance was
@@ -429,7 +428,7 @@ c7ece9d342970a2742894a089a5a6ec61d6b667c1e4357ec512997bba76f95e7  dep/Cargo.toml
 1daac310d240529836dcbe477da8542ab18290f81c67aa50e8d1676133f56d20  dep/src/lib.rs
 ```
 
-Every stable Rust release from 1.84.0 through 1.100.1 (25 toolchains) was
+Every stable Rust release from 1.84.0 through 1.100.1 (27 toolchains) was
 tested. The columns are: (a) single-crate
 `cargo package --locked --config 'registry.default="crates-io"'`; (b) the same
 with a hostile ambient `CARGO_REGISTRY_DEFAULT=no-such-registry`; (c) `publist`
@@ -440,12 +439,18 @@ fixture `cargo package --locked --workspace`.
 | Cargo               | (a) cfg | (b) hostile env | (c) publish-exclude | (d) --registry | (e) siblings |
 | ------------------- | ------- | --------------- | ------------------- | -------------- | ------------ |
 | 1.84.0              | 0       | 0               | 101                 | 101            | 101          |
+| 1.84.1              | 0       | 0               | 101                 | 101            | 101          |
 | 1.85.0              | 0       | 0               | 101                 | 101            | 101          |
+| 1.85.1              | 0       | 0               | 101                 | 101            | 101          |
 | 1.86.0              | 0       | 0               | 101                 | 101            | 101          |
 | 1.87.0              | 0       | 0               | 101                 | 101            | 101          |
 | 1.88.0              | 0       | 0               | 101                 | 101            | 101          |
 | 1.89.0              | 0       | 0               | **0**               | 101            | 101          |
-| 1.90.0–1.100.1 (18) | 0       | 0               | 101                 | 0              | 0            |
+| 1.90.0–1.100.1 (19) | 0       | 0               | 101                 | 0              | 0            |
+
+The 1.84.1 and 1.85.1 runs used the same fixtures and commands; their logs are
+retained under
+`github---leynos---lading.scratch/experiments/cargo-witness-single/patch-1.84.1-1.85.1/`.
 
 Notable evidence:
 
@@ -464,10 +469,10 @@ Notable evidence:
 - Cargo 1.83.0 packaged the standalone library without `Cargo.lock`; 1.84.0 and
   every later tested version always included `Cargo.lock` (Cargo 1.84 changelog
   `#14815`).
-- Cargo 1.84.0's normalized `Cargo.toml` for a crate with both a `[lib]` table
-  and `[features]` puts `[lib]` before `[features]`; 1.85.0 onwards puts
-  `[features]` before `[lib]`. The metadata gate must treat that section order
-  as an enumerated normalization.
+- Cargo 1.84.0 and 1.84.1 normalize a `Cargo.toml` with both a `[lib]` table
+  and `[features]` with `[lib]` before `[features]`; 1.85.0 onwards puts
+  `[features]` before `[lib]` (1.85.1 confirmed). The metadata gate must treat
+  that section order as an enumerated normalization.
 - `cargo publish --registry` (dry run) is stable on 1.84.0 onwards, and the
   single-member virtual workspace packaged on 1.84.0, 1.90.0 and 1.100.1.
 
@@ -555,8 +560,9 @@ section in that baseline design; the section numbers did not change.
 
 ### Manual acceptance-case outcomes at M2 (2026-12-22)
 
-Reviewed against the accepted ADR-017 (2026-12-22) and the reconciled design
-§§2–12. Each row names the controlling design section.
+Reviewed against the ADR-017 text as prepared on 2026-12-22 (accepted
+2026-12-26, with the Cargo floor amended) and the reconciled design §§2–12.
+Each row names the controlling design section.
 
 - **Distinct sibling versions — passes.** Design §8 (per-crate versions; caller
   tag mapping) and §4.1 (`crates` order, `publish_after`) admit a release set
@@ -647,9 +653,9 @@ the roadmap and ADR at each milestone and never repeat closed work.
   branch, base and Rust toolchains.
 - [x] 2026-12-22. M1: recorded the five owner dispositions, ran the Cargo
   witness and dependency-edge probes, and passed the manual acceptance cases.
-- [x] 2026-12-22. M2: accepted ADR-017, reconciled design §§2–12, corrected the
-  stale #379 reference in roadmap 6.1.3, marked 6.1.1 complete, and ran the
-  common gates.
+- [x] 2026-12-22. M2: recorded the five 6.1.1 decisions in ADR-017, reconciled
+  design §§2–12, corrected the stale #379 reference in roadmap 6.1.3, marked
+  6.1.1 complete, and ran the common gates.
 - [x] 2026-12-23. Review repairs: tested the seven missing stable releases in
   the range (19 toolchains total), corrected the path-dependency and decoy
   wording in design and ADR-017, added M1 case outcomes, recorded the owner
@@ -658,6 +664,10 @@ the roadmap and ADR at each milestone and never repeat closed work.
   with the tiered Cargo floor (1.84.0 single-crate, 1.90.0 multi-crate); probed
   all 25 stable releases 1.84.0–1.100.1 and recorded the witness; amended
   ADR-017, design §§5, 7.1 and 12, and this plan; reran the common gates.
+- [x] 2026-12-26. Assessment repairs: tested the two remaining stable releases
+  in the range (1.84.1 and 1.85.1; 27 toolchains total) and recorded them,
+  corrected the 1.90.0–1.100.1 count to 19, and reconciled ADR-017 and the
+  design to acceptance on 2026-12-26.
 
 ## Surprises & discoveries
 
@@ -690,7 +700,8 @@ roadmap) and was left unchanged; it is a one-line follow-up when scope permits.
   comparison and receipt policy from deployment pins. This avoids requiring a
   live release to decide the contract for building one.
 - 2026-12-22. The owner approved the plan and directed completion; recorded the
-  five rows as accepted as proposed and accepted ADR-017 with those values.
+  five rows as proposed in ADR-017 with those values. The owner's explicit
+  acceptance, with the tiered Cargo floor, followed on 2026-12-26.
 - 2026-12-22. Recorded Cargo 1.90.0 as the exact minimum with a tested range
   through 1.100.1, from the witness across twelve toolchains.
 - 2026-12-23. After the ExecPlan assessment, tested the seven previously
@@ -706,9 +717,9 @@ roadmap) and was left unchanged; it is a one-line follow-up when scope permits.
 - 2026-12-26. The owner accepted ADR-017 with a tiered Cargo floor: 1.84.0 for
   single-crate release sets and 1.90.0 for multi-crate release sets. Amended
   ADR-017 (amendment banner and `## Amendments`), design §§5, 7.1 and 12, and
-  this plan; tested all 25 stable releases 1.84.0–1.100.1 and recorded the
-  single-crate witness, including the 1.89.0 `package.publish` gap and the
-  1.84.0 manifest ordering.
+  this plan; tested all 27 stable releases 1.84.0–1.100.1 (including 1.84.1 and
+  1.85.1) and recorded the single-crate witness, including the 1.89.0
+  `package.publish` gap and the 1.84.0/1.84.1 manifest ordering.
 
 ## Outcomes & retrospective
 
@@ -719,14 +730,18 @@ the tiered Cargo floor on 2026-12-26: single-crate publication from Cargo
 test, or dependency changed, and no publication occurred.
 
 Revision note (2026-12-22). Recorded M1 owner dispositions and Cargo witness,
-accepted ADR-017, reconciled the design and roadmap, and closed 6.1.1. Revision
-note (2026-12-22, status). Set the header status to COMPLETE after M1 and M2
-passed the common gates on the committed tree; review and merge remain delivery
-activity. Revision note (2026-12-23). Recorded the owner directive, the M1
-acceptance-case outcomes, and the completed 19-toolchain matrix; corrected the
-path-dependency and decoy wording; set the status to bare `COMPLETE` with its
-qualifier below the header, per the first ExecPlan completeness assessment.
-Revision note (2026-12-26). Recorded the owner's explicit acceptance of ADR-017
-with a tiered Cargo floor (1.84.0 single-crate, 1.90.0 multi-crate), amended
-ADR-017 with an `## Amendments` section, reconciled design §§5, 7.1 and 12 and
-this plan, and recorded the 25-toolchain single-crate witness.
+prepared ADR-017 on the 6.1.1 terms, reconciled the design and roadmap, and
+closed 6.1.1. Revision note (2026-12-22, status). Set the header status to
+COMPLETE after M1 and M2 passed the common gates on the committed tree; review
+and merge remain delivery activity. Revision note (2026-12-23). Recorded the
+owner directive, the M1 acceptance-case outcomes, and the completed
+19-toolchain matrix; corrected the path-dependency and decoy wording; set the
+status to bare `COMPLETE` with its qualifier below the header, per the first
+ExecPlan completeness assessment. Revision note (2026-12-26). Recorded the
+owner's explicit acceptance of ADR-017 with a tiered Cargo floor (1.84.0
+single-crate, 1.90.0 multi-crate), amended ADR-017 with an `## Amendments`
+section, reconciled design §§5, 7.1 and 12 and this plan, and recorded the
+25-toolchain single-crate witness. Revision note (2026-12-26, assessment
+repairs). Added the 1.84.1 and 1.85.1 witness rows (27 toolchains), corrected
+the 1.90.0–1.100.1 count to 19, and distinguished the 2026-12-22 proposal dates
+from the 2026-12-26 owner acceptance.
