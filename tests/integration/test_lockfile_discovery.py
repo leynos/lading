@@ -6,14 +6,13 @@ the internals, so the git and filesystem integrations are covered rather
 than mocked layouts.
 """
 
-import shutil
-import subprocess
 import typing as typ
 
 import pytest
 
 from lading.commands import lockfile
 from lading.runtime import subprocess_runner
+from tests.helpers import test_commands
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -21,17 +20,11 @@ if typ.TYPE_CHECKING:
 pytestmark = pytest.mark.timeout(60)
 
 
-_GIT_EXECUTABLE = shutil.which("git") or "/usr/bin/git"
-
-
 def _git(repo: Path, *args: str) -> None:
     """Run a git command in ``repo`` and fail loudly on error."""
-    # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, test fixture setup
-    subprocess.run(
-        (_GIT_EXECUTABLE, *args),
+    test_commands.run_checked(
+        ["git", *args],
         cwd=repo,
-        check=True,
-        capture_output=True,
         env={
             "GIT_AUTHOR_NAME": "test",
             "GIT_AUTHOR_EMAIL": "test@example.com",

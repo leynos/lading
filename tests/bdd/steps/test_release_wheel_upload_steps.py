@@ -12,10 +12,10 @@ one. The beta has since been selected, and no scenario here is marked.
 """
 
 import importlib.metadata
-import subprocess
 from pathlib import Path
 
 import pytest
+from cuprum import CapturedResult
 from pytest_bdd import given, scenario, then, when
 
 from tests.helpers.cuprum_pin import declared_pin
@@ -181,14 +181,12 @@ def given_the_parent_holds_a_token(monkeypatch: pytest.MonkeyPatch) -> None:
     'the uploader runs standalone for tag "v0.0.0-stub"',
     target_fixture="completed",
 )
-def when_the_uploader_runs(
-    tmp_path: Path, gh_stub: GhStub
-) -> subprocess.CompletedProcess[str]:
+def when_the_uploader_runs(tmp_path: Path, gh_stub: GhStub) -> CapturedResult:
     """Run the uploader through ``uv run --script``, as the workflow does.
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
+    CapturedResult
         The completed run.
     """
     environment = isolated_environment(gh_stub, extra={"GITHUB_REF_NAME": STUB_TAG})
@@ -198,15 +196,15 @@ def when_the_uploader_runs(
 
 
 @then("the uploader exits 0")
-def then_the_uploader_succeeds(completed: subprocess.CompletedProcess[str]) -> None:
+def then_the_uploader_succeeds(completed: CapturedResult) -> None:
     """Assert the run succeeded."""
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
 
 
 @then("the uploader exits 1")
-def then_the_uploader_fails(completed: subprocess.CompletedProcess[str]) -> None:
+def then_the_uploader_fails(completed: CapturedResult) -> None:
     """Assert the run failed."""
-    assert completed.returncode == 1, completed.stderr
+    assert completed.exit_code == 1, completed.stderr
 
 
 @then("gh inspected assets before uploading the missing wheel without clobbering")
@@ -245,7 +243,7 @@ def then_the_environment_holds_the_pin(gh_stub: GhStub) -> None:
 
 @then('the uploader\'s error line contains "HTTP 422: asset exists"')
 def then_the_error_line_reports_the_diagnostic(
-    completed: subprocess.CompletedProcess[str],
+    completed: CapturedResult,
 ) -> None:
     """Assert gh's diagnostic reaches the uploader's own error line.
 

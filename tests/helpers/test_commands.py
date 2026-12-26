@@ -21,6 +21,7 @@ from functools import cache
 from pathlib import Path
 
 from cuprum import (
+    CapturedResult,
     ExecutionContext,
     Program,
     ProgramCatalogue,
@@ -63,8 +64,8 @@ def run(
     cwd: str | Path | None = None,
     env: cabc.Mapping[str, str] | None = None,
     timeout: float | None = DEFAULT_TIMEOUT_SECONDS,
-) -> tuple[int, str, str]:
-    """Run ``command`` through cuprum and return its exit status and streams.
+) -> CapturedResult:
+    """Run ``command`` through cuprum and return its captured native result.
 
     Parameters
     ----------
@@ -74,28 +75,30 @@ def run(
     cwd : str | Path | None
         Working directory for the child.
     env : cabc.Mapping[str, str] | None
-        Exact child environment; :data:`None` inherits the parent's, with
-        ``PATH`` preserved so the child can still find its own tools.
+        Exact child environment when supplied; :data:`None` inherits the
+        parent's current environment snapshot.
     timeout : float | None
         Deadline for the whole invocation, or :data:`None` for none.
 
     Returns
     -------
-    tuple[int, str, str]
-        Exit code, captured stdout, and captured stderr.
+    CapturedResult
+        Native Cuprum result carrying exit status and separate text streams.
 
     Examples
     --------
-    >>> exit_code, out, _ = run(["git", "--version"])
-    >>> exit_code
+    >>> outcome = run(["git", "--version"])
+    >>> outcome.exit_code
     0
+    >>> outcome.ok
+    True
     """
     program = _resolved(command[0])
     catalogue = _catalogue(program)
     args = tuple(command[1:])
     child_env = dict(os.environ) if env is None else dict(env)
     with scoped(catalogue=catalogue):
-        result = (
+        return (
             sh
             .make(program, catalogue=catalogue)(*args)
             .run_sync(
@@ -107,7 +110,49 @@ def run(
             )
             .require_captured()
         )
-    return result.exit_code, result.stdout, result.stderr
+
+
+def run_checked(
+    command: cabc.Sequence[str],
+    *,
+    cwd: str | Path | None = None,
+    env: cabc.Mapping[str, str] | None = None,
+    timeout: float | None = DEFAULT_TIMEOUT_SECONDS,
+) -> CapturedResult:
+    """Run a setup command and fail the fixture when its exit is non-zero.
+
+    Parameters
+    ----------
+    command : cabc.Sequence[str]
+        Program and arguments, as for :func:`run`.
+    cwd : str | Path | None
+        Working directory for the child.
+    env : cabc.Mapping[str, str] | None
+        Exact child environment when supplied, or :data:`None` to inherit.
+    timeout : float | None
+        Deadline for the whole invocation, or :data:`None` for none.
+
+    Returns
+    -------
+    CapturedResult
+        The successful command's captured native result.
+
+    Raises
+    ------
+    RuntimeError
+        If the command exits with a non-zero status.
+    """
+    result = run(command, cwd=cwd, env=env, timeout=timeout)
+    if not result.ok:
+        rendered = " ".join(str(part) for part in command)
+        detail = (result.stderr or result.stdout).strip()
+        message = (
+            f"fixture command {rendered!r} failed with exit code {result.exit_code}"
+        )
+        if detail:
+            message = f"{message}:\n{detail}"
+        raise RuntimeError(message)
+    return result
 
 
 def python_command(*args: str) -> tuple[str, ...]:
@@ -122,4 +167,9 @@ def python_command(*args: str) -> tuple[str, ...]:
     return (sys.executable, *args)
 
 
-__all__ = ["DEFAULT_TIMEOUT_SECONDS", "python_command", "run"]
+__all__ = [
+    "DEFAULT_TIMEOUT_SECONDS",
+    "python_command",
+    "run",
+    "run_checked",
+]

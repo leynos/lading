@@ -45,9 +45,9 @@ def _make_n(target: str) -> str:
     pytest contracts.
 
     """
-    exit_code, stdout, stderr = test_commands.run(["make", "-n", target], cwd=ROOT)
-    assert exit_code == 0, stderr
-    return stdout
+    result = test_commands.run(["make", "-n", target], cwd=ROOT)
+    assert result.ok, result.stderr
+    return result.stdout
 
 
 def _pinned_commit() -> str:
