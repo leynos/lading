@@ -58,6 +58,15 @@ def _write_workspace_readme(
     return readme_path
 
 
+def _write_adopted_readme(crate_dir: Path) -> None:
+    """Write the README an earlier ``lading bump`` left in an adopting crate.
+
+    ``lading publish`` refuses an adopting crate without one. The content is
+    deliberately out of date, so ``lading bump`` still has a copy to rewrite.
+    """
+    (crate_dir / "README.md").write_text("# Earlier adopted README\n", encoding="utf-8")
+
+
 def _mock_cargo_metadata(
     cmd_mox: CmdMox,
     workspace_directory: Path,
@@ -123,6 +132,7 @@ def given_cargo_metadata_sample(
         encoding="utf-8",
     )
     _write_workspace_readme(workspace_directory)
+    _write_adopted_readme(crate_dir)
     _write_workspace_manifest(workspace_directory, ["crates/alpha"])
     _mock_cargo_metadata(
         cmd_mox,
@@ -328,6 +338,7 @@ def given_cargo_metadata_two_crates(
             ).lstrip(),
             encoding="utf-8",
         )
+        _write_adopted_readme(crate_dir)
         crate_entries.append(
             _build_package_metadata(
                 name,
