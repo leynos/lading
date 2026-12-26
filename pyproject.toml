@@ -717,6 +717,9 @@ reason = "A two-line 'is it a directory' guard only: the temp-parent selector re
 [[tool.duplication_gate.allow]]
 unit = "lading/commands/publish_options.py"
 reason = "Field declarations only: PublishOptions is the public caller contract and PublishExecutionOptions the internal per-Cargo-command flags; their defaulted Path and bool fields look alike but a shared base would couple the public options to the pipeline."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/publish_digest_record.py", "lading/commands/bump_prepare_manifest_rewrites.py", "lading/commands/bump_pipeline.py"]
+reason = "Import preamble only: the digest recorder and the two bump modules each open with a logger and a TYPE_CHECKING block; there is no shared behaviour to extract."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"

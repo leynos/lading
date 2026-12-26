@@ -27,7 +27,11 @@ from lading.commands.publish_target_dir import archive_paths
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
-    from lading.commands.publish_options import _DispatchRequest
+    from lading.commands.publish_options import (
+        PublishExecutionOptions,
+        _DispatchRequest,
+    )
+    from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
 LOGGER = logging.getLogger(__name__)
@@ -71,58 +75,76 @@ def package_and_record(request: _DispatchRequest) -> tuple[str, ...]:
 
 
 def _package_together(request: _DispatchRequest) -> None:
-    """Run one ``cargo package`` over every publishable crate."""
-    plan, options = request.plan, request.options
-    crates = plan.publishable
+    """Package every publishable crate and record the phase on the ledger."""
+    crates = request.plan.publishable
     # With no ``-p`` Cargo would package the whole workspace, unpublishable
     # crates included.
     if not crates:
         LOGGER.warning("No publishable crates; the digest file will be empty")
         return
-    staging_root = request.preparation.staging_root
-    command = (
-        "cargo",
-        "package",
-        *publish_pipeline._cargo_flags(options, staging_root),
-        *(token for crate in crates for token in ("-p", crate.name)),
-    )
-    sccache = create_session(
-        options, runner=request.runner, workspace_root=plan.workspace_root
-    )
-    if sccache is not None:
-        sccache.begin()
     state = publish_pipeline._PublicationPipelineState(
-        plan,
+        request.plan,
         request.preparation,
-        options,
-        sccache=sccache,
+        request.options,
+        sccache=create_session(
+            request.options,
+            runner=request.runner,
+            workspace_root=request.plan.workspace_root,
+        ),
         ledger=request.ledger,
     )
     labels = ", ".join(crate_label(crate) for crate in crates)
     for crate in crates:
         publish_pipeline._begin_phase(state, crate, "package")
     LOGGER.info("Running cargo package for %s", labels)
-    try:
-        result = publish_pipeline._run_recorded_cargo(
-            publish_execution._CargoInvocation(command, staging_root, "workspace"),
+    result = _run_package(state, request.runner)
+    _require_success(result, labels, request.options)
+    for crate in crates:
+        publish_pipeline._record_phase(
             state,
-            runner=request.runner,
-        )
-    finally:
-        if sccache is not None:
-            sccache.finish()
-    if result.exit_code != 0:
-        message = format_cargo_failure_detail(
+            crate,
             "package",
-            labels,
-            CargoSubprocessResult(result.exit_code, *result.streams),
-            redact=options.redact,
+            publish_pipeline._PhaseCompletion(PhaseResult.SUCCEEDED),
         )
-        LOGGER.error(message)
-        raise PublishPreflightError(message)
-    if request.ledger is not None:
-        for crate in crates:
-            request.ledger.complete_phase(crate, "package", PhaseResult.SUCCEEDED)
+
+
+def _run_package(
+    state: publish_pipeline._PublicationPipelineState, runner: CommandRunner
+) -> publish_execution._TimedCargoResult:
+    """Run the one ``cargo package`` inside the run's sccache session."""
+    staging_root = state.preparation.staging_root
+    command = (
+        "cargo",
+        "package",
+        *publish_pipeline._cargo_flags(state.options, staging_root),
+        *(token for crate in state.plan.publishable for token in ("-p", crate.name)),
+    )
+    invocation = publish_execution._CargoInvocation(command, staging_root, "workspace")
+    if state.sccache is not None:
+        state.sccache.begin()
+    try:
+        return publish_pipeline._run_recorded_cargo(invocation, state, runner=runner)
+    finally:
+        if state.sccache is not None:
+            state.sccache.finish()
+
+
+def _require_success(
+    result: publish_execution._TimedCargoResult,
+    labels: str,
+    options: PublishExecutionOptions,
+) -> None:
+    """Report a failed ``cargo package`` as a publish failure."""
+    if result.exit_code == 0:
+        return
+    message = format_cargo_failure_detail(
+        "package",
+        labels,
+        CargoSubprocessResult(result.exit_code, *result.streams),
+        redact=options.redact,
+    )
+    LOGGER.error(message)
+    raise PublishPreflightError(message)
 
 
 def _archive_digest(crate: WorkspaceCrate, output: Path) -> str:
