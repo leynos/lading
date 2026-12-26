@@ -30,20 +30,18 @@ separate adoption from verification. Preserve
 Use `execplans` for updates and only `codegraph-mcp` for exploration. Use
 `hexagonal-architecture` for ownership and `python-router`, `kani` and `verus`
 for verification selection. All five requested technical skills were available.
-Use `firecrawl-mcp` for upstream gaps. Cargo's
-[package reference](https://doc.rust-lang.org/cargo/commands/cargo-package.html)
-and
-[registry API](https://doc.rust-lang.org/cargo/reference/registry-web-api.html)
-describe the interfaces. Neither establishes a tested minimum version.
+Use `firecrawl-mcp` for upstream gaps. Cargo's package reference[^1] and
+registry API[^2] describe the interfaces. Neither establishes a tested minimum
+version.
 
 ## Context and orientation
 
 The [Lading design](../lading-design.md) and [users' guide](../users-guide.md)
 describe today's publisher. Its `publish --expect-digests` bridge still lets
 Cargo repackage. Preserve its configuration, opt-in provenance and summary v1.
-[Issue 379](https://github.com/leynos/lading/issues/379) closed on 2026-12-05.
-The design §5 and roadmap 6.1.3 still describe active work. Reuse suitable Git
-observations later. They cannot establish candidate admission by themselves.
+Issue 379[^3] closed on 2026-12-05. The design §5 and roadmap 6.1.3 still
+describe active work. Reuse suitable Git observations later. They cannot
+establish candidate admission by themselves.
 
 Roadmap 5.2.1 and 5.2.2 are checked. The latter satisfies the command
 prerequisite for 6.1.3. Leave both closed. Pure policy and HTTP work need no
@@ -636,7 +634,10 @@ Allow zero code and zero configuration files or lines. Allow three prose files
 and 240 lines of churn, covering ADR-017, design and roadmap, including 40
 lines for cross-reference repairs. No generated changes. Stop on any overrun,
 new dependency, disputed decision, changed interface or contradictory evidence.
-Set status to BLOCKED, log the discrepancy and request a ruling.
+Set status to BLOCKED, log the discrepancy and request a ruling. Owner ruling
+(2026-12-26): the fourth prose file `docs/contents.md` (one stale ADR-017 index
+line, raised by the formal review) is authorized; the 240-line tolerance is
+unchanged and still counts ADR-017, design and roadmap only.
 
 ## Risks
 
@@ -668,6 +669,10 @@ the roadmap and ADR at each milestone and never repeat closed work.
   in the range (1.84.1 and 1.85.1; 27 toolchains total) and recorded them,
   corrected the 1.90.0–1.100.1 count to 19, and reconciled ADR-017 and the
   design to acceptance on 2026-12-26.
+- [x] 2026-12-26. Formal-review repairs: converted the ExecPlan's three
+  external links to GitHub-flavoured footnotes, and, under the owner's ruling
+  in Tolerances, corrected the stale ADR-017 "proposed boundary" entry in
+  `docs/contents.md`.
 
 ## Surprises & discoveries
 
@@ -689,9 +694,12 @@ registry default; and 1.84.0 orders the normalized manifest's `[lib]` before
 path-only development dependency (no publication edge) but rejects a path-only
 normal, build, or target-specific dependency before packaging.
 
-`docs/contents.md` still describes ADR-017 as a "proposed boundary". That index
-entry is outside this plan's three-file prose tolerance (ADR-017, design,
-roadmap) and was left unchanged; it is a one-line follow-up when scope permits.
+`docs/contents.md` described ADR-017 as a "proposed boundary". That index entry
+was outside this plan's three-file prose tolerance (ADR-017, design, roadmap)
+and was left unchanged at first; the formal review raised it, and the owner
+ruled on 2026-12-26 to fix the one line now (see Tolerances). The owner asked
+that further out-of-scope prose changes be raised as GitHub issues rather than
+folded into this PR.
 
 ## Decision log
 
@@ -720,6 +728,10 @@ roadmap) and was left unchanged; it is a one-line follow-up when scope permits.
   this plan; tested all 27 stable releases 1.84.0–1.100.1 (including 1.84.1 and
   1.85.1) and recorded the single-crate witness, including the 1.89.0
   `package.publish` gap and the 1.84.0/1.84.1 manifest ordering.
+- 2026-12-26. Ruling on the formal review's out-of-tolerance finding: the owner
+  authorized the one-line `docs/contents.md` ADR-017 status fix and asked that
+  any further out-of-scope prose change be raised as a GitHub issue. The
+  ExecPlan's three external links became footnotes per the same review.
 
 ## Outcomes & retrospective
 
@@ -744,4 +756,14 @@ section, reconciled design §§5, 7.1 and 12 and this plan, and recorded the
 25-toolchain single-crate witness. Revision note (2026-12-26, assessment
 repairs). Added the 1.84.1 and 1.85.1 witness rows (27 toolchains), corrected
 the 1.90.0–1.100.1 count to 19, and distinguished the 2026-12-22 proposal dates
-from the 2026-12-26 owner acceptance.
+from the 2026-12-26 owner acceptance. Revision note (2026-12-26, formal
+review). Converted the ExecPlan's external links to footnotes and updated the
+`docs/contents.md` ADR-017 entry under the owner's ruling.
+
+[^1]: Cargo
+      [package reference](https://doc.rust-lang.org/cargo/commands/cargo-package.html).
+
+[^2]: Cargo
+      [registry API](https://doc.rust-lang.org/cargo/reference/registry-web-api.html).
+
+[^3]: Lading [issue #379](https://github.com/leynos/lading/issues/379).
