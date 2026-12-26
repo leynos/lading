@@ -714,6 +714,9 @@ reason = "Import preamble only: the include-graph traversal and the freshness re
 members = ["lading/commands/bump_cargo_temp.py", "lading/commands/clean.py"]
 reason = "A two-line 'is it a directory' guard only: the temp-parent selector returns False for a non-directory candidate, and the staging-copy inspector returns False for a non-directory staging entry. The surrounding predicates and their subjects differ (a temporary search root versus a staging directory named with the staging prefix), so a shared guard would couple Cargo session setup to workspace cleanup for two lines."
 
+[[tool.duplication_gate.allow]]
+unit = "lading/commands/publish_options.py"
+reason = "Field declarations only: PublishOptions is the public caller contract and PublishExecutionOptions the internal per-Cargo-command flags; their defaulted Path and bool fields look alike but a shared base would couple the public options to the pipeline."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"

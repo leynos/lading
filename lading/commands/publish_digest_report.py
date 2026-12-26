@@ -35,8 +35,9 @@ def render_summary(
     plan_message: str,
     staged: StagedWorkspace,
     verifier: ArchiveVerifier | None,
+    recorded: tuple[str, ...] = (),
 ) -> str:
-    """Join the plan, staging fate, and archive checks into the run summary.
+    """Join the plan, staging fate, and archive results into the run summary.
 
     Called after the staging block ends, not inside it: the removal happens as
     the block exits and can fail, so asking about it from within would report
@@ -45,9 +46,12 @@ def render_summary(
     Returns
     -------
     str
-        The plan, then the staging summary, then any archive-check lines.
+        The plan, then the staging summary, then any archive-check or
+        recorded-digest lines.
     """
     lines = format_preparation_summary(staged.preparation, retained=staged.retained)
     if verifier is not None:
         lines = (*lines, "", *archive_summary(verifier))
+    if recorded:
+        lines = (*lines, "", *recorded)
     return f"{plan_message}\n\n" + "\n".join(lines)

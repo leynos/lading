@@ -102,13 +102,17 @@ class RegistryDefault:
     registry: str | None
 
 
-def refuse_alternate_default_at(defaults: cabc.Iterable[RegistryDefault]) -> None:
+def refuse_alternate_default_at(
+    defaults: cabc.Iterable[RegistryDefault], *, option: str = "--expect-digests"
+) -> None:
     """Refuse the first resolved default that names another registry.
 
     Parameters
     ----------
     defaults : Iterable[RegistryDefault]
         Resolved registry names and their location labels.
+    option : str
+        The command-line option the refusal names.
 
     Raises
     ------
@@ -118,9 +122,9 @@ def refuse_alternate_default_at(defaults: cabc.Iterable[RegistryDefault]) -> Non
     for default in defaults:
         if default.registry not in {None, "", "crates-io"}:
             message = (
-                "--expect-digests supports crates.io only, but the default "
+                f"{option} supports crates.io only, but the default "
                 f"registry for {default.location} is {default.registry!r}. Remove the "
                 "`[registry] default` setting or CARGO_REGISTRY_DEFAULT, or drop "
-                "`--expect-digests`"
+                f"`{option}`"
             )
             raise ExpectedDigestsError(message)

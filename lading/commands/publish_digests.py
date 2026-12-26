@@ -191,6 +191,29 @@ def parse_digest_text(text: str, *, source: str) -> dict[str, str]:
     return digests
 
 
+def format_digest_text(digests: cabc.Mapping[str, str]) -> str:
+    r"""Render ``digests`` in the format :func:`parse_digest_text` reads.
+
+    Parameters
+    ----------
+    digests : Mapping[str, str]
+        SHA-256 hex digests keyed by archive file name, in the order to write.
+
+    Returns
+    -------
+    str
+        One ``sha256sum`` text-mode line per entry, each ending in a newline.
+
+    Examples
+    --------
+    >>> format_digest_text({"alpha-0.1.0.crate": "0" * 64}).endswith(
+    ...     "  alpha-0.1.0.crate\n"
+    ... )
+    True
+    """
+    return "".join(f"{digest}  {name}\n" for name, digest in digests.items())
+
+
 def validate_against_plan(expected: ExpectedDigests, plan: PublishPlan) -> None:
     """Require the digests to cover exactly the crates the plan will publish.
 
@@ -241,11 +264,20 @@ def validate_against_plan(expected: ExpectedDigests, plan: PublishPlan) -> None:
 _CRATES_IO = "crates-io"
 
 
-def require_crates_io_crates(plan: PublishPlan) -> None:
+def require_crates_io_crates(
+    plan: PublishPlan, *, option: str = "--expect-digests"
+) -> None:
     """Refuse a plan holding a crate whose manifest cannot publish to crates.io.
 
     A crate whose ``publish`` key lists registries without ``crates-io`` is
-    meant for another registry, which ``--expect-digests`` cannot check.
+    meant for another registry, whose archives lading cannot record or check.
+
+    Parameters
+    ----------
+    plan : PublishPlan
+        The publication plan.
+    option : str
+        The command-line option the refusal names.
 
     Raises
     ------
@@ -259,7 +291,7 @@ def require_crates_io_crates(plan: PublishPlan) -> None:
     ]
     if elsewhere:
         message = (
-            "--expect-digests supports crates.io only, but these crates are "
+            f"{option} supports crates.io only, but these crates are "
             f"limited to other registries: {', '.join(elsewhere)}"
         )
         raise ExpectedDigestsError(message)

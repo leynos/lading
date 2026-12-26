@@ -1,15 +1,21 @@
-"""Read digest expectations and hash the local crate archive.
+"""Read and write digest files and hash the local crate archive.
 
 The publication coordinator loads the expected digest file through
 this adapter and delegates parsing to publish_digests. The archive
-verifier uses its streaming SHA-256 reader for the Cargo output.
+verifier and the digest recorder use its streaming SHA-256 reader for the Cargo
+output, and the recorder writes its file through it.
 """
 
 import collections.abc as cabc
 import hashlib
+import tempfile
 from pathlib import Path
 
-from lading.commands.publish_digests import ExpectedDigests, parse_digest_text
+from lading.commands.publish_digests import (
+    ExpectedDigests,
+    format_digest_text,
+    parse_digest_text,
+)
 from lading.commands.publish_errors import ExpectedDigestsError
 
 _READ_CHUNK_BYTES = 1024 * 1024
@@ -50,6 +56,45 @@ def sha256_file(path: Path) -> str:
         while chunk := stream.read(_READ_CHUNK_BYTES):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def write_digests(
+    path: Path,
+    digests: cabc.Mapping[str, str],
+    *,
+    redact: cabc.Callable[[str], str] = str,
+) -> None:
+    """Write ``digests`` to ``path``, replacing it in one step.
+
+    A reader never sees a partly written file: the text goes to a temporary
+    file beside ``path`` which then replaces it. Missing parent directories
+    are created.
+
+    Parameters
+    ----------
+    path : Path
+        The ``--record-digests`` file.
+    digests : Mapping[str, str]
+        Lowercase digests keyed by archive file name, in the order to write.
+    redact : Callable[[str], str]
+        Prepare the displayed path and filesystem error for diagnostics.
+
+    Raises
+    ------
+    ExpectedDigestsError
+        If the file cannot be written.
+    """
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+            staged = Path(directory) / path.name
+            staged.write_text(format_digest_text(digests), encoding="utf-8", newline="")
+            staged.replace(path)
+    except OSError as exc:
+        message = (
+            f"Cannot write recorded digests to {redact(str(path))}: {redact(str(exc))}"
+        )
+        raise ExpectedDigestsError(message) from exc
 
 
 def load_expected_digests(

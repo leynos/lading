@@ -50,3 +50,14 @@ def test_summary_json_flag_is_appended_after_keep_staging() -> None:
     assert flags.summary_json is None, (
         "the new flag must not capture an existing positional argument"
     )
+
+
+def test_record_digests_is_appended_last() -> None:
+    """Positional callers that reach ``require_tag`` keep their field."""
+    positional = (False, False, None, None, False, None, False, None, None, True)
+    flags = PublishFlags(*positional)
+
+    assert flags.require_tag is True, "the tenth positional field stays require_tag"
+    assert flags.record_digests is None, (
+        "the new flag must not capture an existing positional argument"
+    )

@@ -43,7 +43,8 @@ def hidden_for(
     AbstractContextManager[SecretScope | None]
         The protected scope for checked publication, or a no-op.
     """
-    if not any(token.partition("=")[0] == "--expect-digests" for token in tokens):
+    digest_options = {"--expect-digests", "--record-digests"}
+    if not any(token.partition("=")[0] in digest_options for token in tokens):
         return nullcontext()
     return _hide_cli_diagnostics(environ)
 

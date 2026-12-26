@@ -45,7 +45,11 @@ def registry_defaults_at(
 
 
 def refuse_staged_defaults(
-    plan: PublishPlan, staging_root: pathlib.Path, environment: CargoEnvironment
+    plan: PublishPlan,
+    staging_root: pathlib.Path,
+    environment: CargoEnvironment,
+    *,
+    option: str = "--expect-digests",
 ) -> None:
     """Refuse an alternate default registry that only the staged paths see.
 
@@ -63,12 +67,15 @@ def refuse_staged_defaults(
         for crate in plan.publishable
     ]
     publish_digest_config.refuse_alternate_default_at(
-        registry_defaults_at(starts, environment)
+        registry_defaults_at(starts, environment), option=option
     )
 
 
 def require_checkout_registries(
-    plan: PublishPlan, environment: CargoEnvironment
+    plan: PublishPlan,
+    environment: CargoEnvironment,
+    *,
+    option: str = "--expect-digests",
 ) -> None:
     """Reject a registry override before pre-flight mutates the checkout."""
     starts = [("the workspace", plan.workspace_root)]
@@ -76,5 +83,5 @@ def require_checkout_registries(
         (f"crate {crate.name}", crate.root_path) for crate in plan.publishable
     )
     publish_digest_config.refuse_alternate_default_at(
-        registry_defaults_at(starts, environment)
+        registry_defaults_at(starts, environment), option=option
     )

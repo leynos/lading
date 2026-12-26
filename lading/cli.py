@@ -335,6 +335,9 @@ def publish(
         before upload. It compares the archive produced by ``cargo publish``
         after that command finishes, so an upload mismatch is detected only
         after upload. Cargo runs with ``--locked`` (issue #419).
+        ``--record-digests PATH`` writes that file instead of publishing: it
+        stages the workspace in the same way and packages every publishable
+        crate (issue #472).
     scope : SecretScope | None
         The entry point's parent scope for redacting diagnostics and output.
 
@@ -353,7 +356,7 @@ def publish(
     resolved = normalize_workspace_root(workspace_root)
     protection = (
         nullcontext()
-        if flags.expect_digests is None
+        if flags.expect_digests is None and flags.record_digests is None
         else protected_environment(os.environ, parent=scope)
     )
     with protection as checked:

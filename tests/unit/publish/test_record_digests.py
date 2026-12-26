@@ -1,0 +1,158 @@
+"""Pipeline tests for ``lading publish --record-digests``."""
+
+import re
+import tempfile
+import typing as typ
+from pathlib import Path
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from lading.commands import publish_digest_files, publish_digests
+from lading.commands.publish_digest_config import CargoEnvironment
+from lading.commands.publish_errors import (
+    ArchiveUnavailableError,
+    ExpectedDigestsError,
+    PublishPreflightError,
+)
+from tests.helpers.publish_digests import CRATE_NAMES, PLAIN_ARCHIVE, digest
+
+if typ.TYPE_CHECKING:
+    from tests.helpers.publish_digests import PublishRig
+
+
+_RECORDED = Path("recorded.txt")
+
+
+def _record(rig: PublishRig, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Record the rig's digests to ``recorded.txt`` in the workspace."""
+    return rig.run(monkeypatch, record_digests=_RECORDED)
+
+
+def test_recording_packages_every_crate_once_and_publishes_nothing(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One locked ``cargo package`` covers the plan and no publish runs."""
+    summary = _record(digest_rig, monkeypatch)
+
+    (command,) = digest_rig.cargo.subcommands("package")
+    assert "--locked" in command, command
+    assert command[command.index("--registry") + 1] == "crates-io", command
+    assert "--target-dir" in command, "archives must come from a private directory"
+    named = [command[at + 1] for at, arg in enumerate(command) if arg == "-p"]
+    assert named == list(CRATE_NAMES), command
+    assert not digest_rig.cargo.subcommands("publish"), "nothing may be published"
+    assert not digest_rig.registry.requests, "recording must not query crates.io"
+    recorded = (digest_rig.root / "recorded.txt").read_text(encoding="utf-8")
+    assert recorded == "".join(
+        f"{digest(PLAIN_ARCHIVE)}  {name}-0.1.0.crate\n" for name in CRATE_NAMES
+    ), recorded
+    assert "Archive digests recorded to" in summary, summary
+
+
+def test_recorded_file_satisfies_a_checked_publish(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file written is the file ``--expect-digests`` accepts."""
+    _record(digest_rig, monkeypatch)
+
+    summary = digest_rig.run(
+        monkeypatch, live=True, expect_digests=Path("recorded.txt")
+    )
+
+    assert digest_rig.cargo.crates_run("publish") == list(CRATE_NAMES), summary
+
+
+@pytest.mark.parametrize(
+    ("overrides", "conflict"),
+    [
+        ({"live": True}, "--live"),
+        ({"expect_digests": Path("digests.txt")}, "--expect-digests"),
+    ],
+    ids=["live", "expect_digests"],
+)
+def test_recording_refuses_conflicting_options(
+    digest_rig: PublishRig,
+    monkeypatch: pytest.MonkeyPatch,
+    overrides: dict[str, typ.Any],
+    conflict: str,
+) -> None:
+    """Recording never publishes or checks in the same run."""
+    with pytest.raises(ExpectedDigestsError, match=f"combined with {conflict}"):
+        digest_rig.run(monkeypatch, record_digests=_RECORDED, **overrides)
+
+    assert not digest_rig.cargo.calls, "refused before anything runs"
+
+
+def test_recording_needs_a_resolved_cargo_environment(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without it an alternate default registry could be missed."""
+    with pytest.raises(ExpectedDigestsError, match="--record-digests needs"):
+        digest_rig.run(monkeypatch, record_digests=_RECORDED, cargo_environment=None)
+
+
+def test_recording_refuses_an_alternate_default_registry(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A checked publish would refuse it, so recording does too."""
+    environment = CargoEnvironment("internal", None)
+
+    with pytest.raises(ExpectedDigestsError, match="--record-digests supports"):
+        digest_rig.run(monkeypatch, record_digests=_RECORDED, environment=environment)
+
+    assert not digest_rig.cargo.calls, "refused before anything is packaged"
+
+
+def test_failed_packaging_writes_no_file(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A partial record would look like a complete one."""
+    digest_rig.cargo.failing["package", "workspace"] = (101, "error: boom")
+
+    with pytest.raises(PublishPreflightError, match="boom"):
+        _record(digest_rig, monkeypatch)
+
+    assert not (digest_rig.root / "recorded.txt").exists(), "nothing may be written"
+
+
+def test_missing_archive_writes_no_file(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every planned crate must have produced an archive."""
+    del digest_rig.cargo.packaged["beta"]
+
+    with pytest.raises(ArchiveUnavailableError, match=re.escape("beta-0.1.0.crate")):
+        _record(digest_rig, monkeypatch)
+
+    assert not (digest_rig.root / "recorded.txt").exists(), "nothing may be written"
+
+
+def test_unwritable_digest_file_is_reported(tmp_path: Path) -> None:
+    """A path that cannot be replaced raises the digest error, naming it."""
+    target = tmp_path / "taken"
+    target.mkdir()
+
+    with pytest.raises(ExpectedDigestsError, match="Cannot write recorded digests"):
+        publish_digest_files.write_digests(target, {})
+
+
+@given(
+    st.dictionaries(
+        st.from_regex(
+            r"[a-z][a-z0-9_-]{0,20}-[0-9]\.[0-9]\.[0-9]\.crate", fullmatch=True
+        ),
+        st.from_regex(r"[0-9a-f]{64}", fullmatch=True),
+        max_size=5,
+    )
+)
+def test_written_digests_read_back_unchanged(digests: dict[str, str]) -> None:
+    """Whatever is recorded, ``--expect-digests`` reads exactly that."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "nested" / "digests.txt"
+        publish_digest_files.write_digests(path, digests)
+
+        loaded = publish_digest_files.load_expected_digests(path)
+
+    assert loaded.digests == digests, publish_digests.format_digest_text(digests)
