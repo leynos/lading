@@ -662,8 +662,8 @@ the roadmap and ADR at each milestone and never repeat closed work.
   directive, and set the status to bare `COMPLETE`.
 - [x] 2026-12-26. Owner acceptance and amendment: the owner accepted ADR-017
   with the tiered Cargo floor (1.84.0 single-crate, 1.90.0 multi-crate); probed
-  all 25 stable releases 1.84.0–1.100.1 and recorded the witness; amended
-  ADR-017, design §§5, 7.1 and 12, and this plan; reran the common gates.
+  25 stable releases 1.84.0–1.100.1 and recorded the witness; amended ADR-017,
+  design §§5, 7.1 and 12, and this plan; reran the common gates.
 - [x] 2026-12-26. Assessment repairs: tested the two remaining stable releases
   in the range (1.84.1 and 1.85.1; 27 toolchains total) and recorded them,
   corrected the 1.90.0–1.100.1 count to 19, and reconciled ADR-017 and the
