@@ -1,8 +1,9 @@
 # Release candidates and trusted publishing design
 
-Status: Accepted 2026-12-22 for the candidate contract; no candidate command or
-shared action in this document exists in the inspected Lading baseline.\
-Date: 2026-12-22.\
+Status: Accepted 2026-12-22 for the candidate contract; amended 2026-12-26 for
+the tiered Cargo floor; no candidate command or shared action in this document
+exists in the inspected Lading baseline.\
+Date: 2026-12-22; amended 2026-12-26.\
 Audience: Lading implementers, release maintainers, and `shared-actions`
 maintainers.\
 Scope: retained Rust crate candidates and their publication to crates.io.\
@@ -278,9 +279,19 @@ silently become a verified release candidate. Cargo documents multi-package
 packaging and packaged-dependency verification, but the chosen minimum
 toolchain still needs the conformance evidence in §11.[^8]
 
-Cargo 1.90.0 (Rust 1.90.0), which stabilized multi-package publishing, is the
-exact minimum supported toolchain; 1.90.0 through 1.100.1 are the tested
-supported versions, and a newer toolchain needs renewed conformance evidence.
+The minimum supported Cargo toolchain is tiered by release set: 1.84.0 for a
+single-crate release set and 1.90.0 for a multi-crate release set, which
+stabilized multi-package publishing. Every stable release from 1.84.0 through
+1.100.1 was tested for single-crate and from 1.90.0 through 1.100.1 for
+multi-crate; a newer toolchain needs renewed conformance evidence. Cargo 1.84.0
+always includes the lockfile; 1.83.0 omitted it for a library-only crate.
+Because `cargo package --registry` is unstable before 1.90.0, single-crate
+preparation confines the registry with
+`--config 'registry.default="crates-io"'`; Cargo 1.89.0 does not enforce an
+excluding `package.publish` list under that default, so preparation rejects it
+independently, and 1.84.0's normalized manifest table order is an enumerated
+normalization for the metadata gate.
+
 The candidate graph includes the publication prerequisites Cargo requires for
 the selected manifests and toolchain. Renamed, optional, build, and
 target-specific dependency edges must not disappear merely because the runner
@@ -392,7 +403,10 @@ publication payload for each supported Cargo version, compared against
 submissions captured at a fixture registry (6.3.1). Differences are permitted
 only when enumerated as normalization; selection of a decoy manifest as the
 root manifest, unexplained differences, and unsupported metadata fail before
-the first upload. Length framing and the exact archive receipt are 6.3.2.
+the first upload. The normalized manifest's table order may differ between
+Cargo versions (for example `[lib]` before `[features]` on 1.84.0 and the
+reverse from 1.85.0); that ordering is an enumerated normalization, not a
+semantic difference. Length framing and the exact archive receipt are 6.3.2.
 
 The transport implements Cargo's documented `PUT /api/v1/crates/new` framing: a
 32-bit little-endian metadata length, metadata JSON, a 32-bit little-endian
@@ -671,11 +685,13 @@ post-upload comparison detects a bad irreversible effect after it occurred.
 Direct retained upload instead assumes responsibility for Cargo metadata
 compatibility, which the conformance gate must justify.
 
-The 6.1.1 ratification (2026-12-22) settled:
+The 6.1.1 ratification (2026-12-22; Cargo floor amended 2026-12-26) settled:
 
 - The candidate/report schemas, exit semantics, resource limits, and minimum
-  supported Cargo toolchain, including multi-package verification: Cargo 1.90.0
-  minimum, tested through 1.100.1.
+  supported Cargo toolchain: Cargo 1.84.0 minimum for a single-crate release
+  set and Cargo 1.90.0 minimum for a multi-crate release set, tested through
+  1.100.1 (see
+  [ADR-017 amendments](adrs/adr-0017-publish-retained-release-candidates.md#amendments)).
 - The complete dependency-edge rules and upload-metadata compatibility
   envelope, with failure before publication for unsupported cases.
 - The first supported Git layouts (ordinary self-contained roots) and the

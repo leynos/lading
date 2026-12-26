@@ -8,9 +8,12 @@ validated before any write, and independent verification is required for
 finalization. This record does not supersede ADR-016 or change the existing
 `lading publish` command.
 
+Amended 2026-12-26: the Cargo floor is tiered — 1.84.0 for single-crate release
+sets and 1.90.0 for multi-crate release sets; see [Amendments](#amendments).
+
 ## Date
 
-2026-12-22.
+2026-12-22; amended 2026-12-26.
 
 ## Context and problem statement
 
@@ -162,6 +165,33 @@ settled by the 6.1.1 decision recorded above. This record authorizes no
 implementation or publication: the phase 6 tasks remain the work that must
 deliver and verify the contract, including the Cargo metadata conformance gate,
 the exact-archive transport, and the shared-action and adopter migrations.
+
+## Amendments
+
+### 2026-12-26: Tiered Cargo floor for single-crate and multi-crate release sets
+
+On 2026-12-26 at 00:49 UTC the owner answered "Accept with changes" to
+acceptance of ADR-017, and at 00:55 UTC named the change: "Cargo baseline
+tiered floor — 1.84 for single crate publication, 1.90 for workspace
+publication". It replaces the "Cargo floor and graph" bullet above:
+
+- **Single-crate release sets** use Cargo 1.84.0 through 1.100.1. Cargo 1.84.0
+  always publishes the lockfile; 1.83.0 omitted it for a library-only crate.
+  Because `cargo package --registry` is unstable before 1.90.0 (Cargo issue
+  #13947), preparation confines the registry with
+  `--config 'registry.default="crates-io"'`, which overrides ambient and
+  configuration-file defaults on 1.84.0–1.100.1. Cargo 1.89.0 does not enforce
+  an excluding `package.publish` list under that default (1.84.0–1.88.0 and
+  1.90.0 fail closed), so Lading rejects it independently. Cargo 1.84.0 orders
+  the normalized manifest's `[lib]` before `[features]`; 1.85.0 onwards reverse
+  it, an enumerated normalization for the metadata gate.
+- **Multi-crate release sets** use Cargo 1.90.0 through 1.100.1. Multi-package
+  publishing was stabilized in Cargo 1.90.0, and the sibling witness fails on
+  1.84.0–1.89.0 with `no matching package named ... found`. The dependency
+  graph and sibling-order rules are unchanged.
+
+The 25-toolchain witness (1.84.0–1.100.1) and its hashes are recorded in design
+§5 and the 6.1.1 ExecPlan.
 
 [^1]: [ADR-016: Verify archives against caller-supplied digests before
     upload](adr-0016-verify-archives-against-expected-digests.md).
