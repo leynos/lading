@@ -2,10 +2,13 @@
 
 import json
 import os
-import subprocess
+import typing as typ
 from pathlib import Path
 
 import pytest
+
+if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
 
 from tests.workflow_contracts.step_harness import (
     REPOSITORY_ROOT,
@@ -64,7 +67,7 @@ def _write_notes(directory: Path, tag: str) -> Path:
 
 def _run_create_step(
     directory: Path, *, tag: str, **overrides: str
-) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+) -> tuple[CapturedResult, list[list[str]]]:
     """Run the release step with a scripted gh and return its recorded calls."""
     record = _install_scripted_gh(directory)
     completed = _run_step(
@@ -89,7 +92,7 @@ def test_release_creation_is_skipped_when_the_tag_exists(tmp_path: Path) -> None
     """An existing release without notes is reused without a mutation."""
     completed, calls = _run_create_step(tmp_path, tag="v1.0.0")
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     assert calls == [["release", "view", "v1.0.0"]], (
         "an existing release should only be inspected"
     )
@@ -119,7 +122,7 @@ def test_new_release_uses_the_expected_notes(
         else ["--draft", "--notes-file", f"{NOTES_DIRECTORY}/{notes_tag}.md"]
     )
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     assert len(calls) == 2, "a missing release should be inspected, then created"
     assert calls[0] == ["release", "view", tag], "the release should be inspected first"
     assert calls[1][:3] == ["release", "create", tag], (
@@ -133,7 +136,7 @@ def test_existing_release_notes_are_refreshed(tmp_path: Path) -> None:
     _write_notes(tmp_path, "v0.4.0")
     completed, calls = _run_create_step(tmp_path, tag="v0.4.0")
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     assert len(calls) == 2, "an existing release should be inspected, then refreshed"
     assert calls[0] == ["release", "view", "v0.4.0"], (
         "the release should be inspected first"
@@ -156,7 +159,7 @@ def test_release_creation_fails_on_other_inspection_errors(tmp_path: Path) -> No
         GH_VIEW_ERROR="HTTP 503",
     )
 
-    assert completed.returncode == 1, "an unexpected gh error should fail the step"
+    assert completed.exit_code == 1, "an unexpected gh error should fail the step"
     assert "HTTP 503" in completed.stderr, "the original gh error should be preserved"
     assert calls == [["release", "view", "v1.0.0"]], "no create should follow"
 
@@ -171,7 +174,7 @@ def test_failed_note_refresh_fails_the_step(tmp_path: Path) -> None:
         GH_EDIT_ERROR="HTTP 403",
     )
 
-    assert completed.returncode == 1, "a refused note refresh must fail the step"
+    assert completed.exit_code == 1, "a refused note refresh must fail the step"
     assert "HTTP 403" in completed.stderr, "the original edit error should be preserved"
     assert calls[-1][:3] == ["release", "edit", "v0.4.0"], (
         "the edit should be attempted"

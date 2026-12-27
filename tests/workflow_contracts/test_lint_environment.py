@@ -1,8 +1,8 @@
 """Contract tests for the Python environments used by lint commands."""
 
-import shutil
-import subprocess
 from pathlib import Path
+
+from tests.helpers import test_commands
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = REPOSITORY_ROOT / "Makefile"
@@ -72,14 +72,9 @@ def _expanded_python_sources() -> list[str]:
         ``PYTHON_SOURCES_UNSORTED`` assignment -- either way the discovery
         contract can no longer be checked against a live expansion.
     """
-    make = shutil.which("make")
-    assert make is not None, "make executable not found on PATH"
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv list using the PATH-resolved make binary
-        [make, "-p", "-n", "help"],
+    completed = test_commands.run_checked(
+        ["make", "-p", "-n", "help"],
         cwd=REPOSITORY_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
     )
     marker = "PYTHON_SOURCES_UNSORTED :="
     for line in completed.stdout.splitlines():
@@ -97,14 +92,9 @@ def _expanded_sources(target: str) -> str:
     str
         The expanded command text for ``target``.
     """
-    make = shutil.which("make")
-    assert make is not None, "make executable not found on PATH"
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv list using the PATH-resolved make binary
-        [make, "-n", target],
+    completed = test_commands.run_checked(
+        ["make", "-n", target],
         cwd=REPOSITORY_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
     )
     return completed.stdout.replace("\\\n", " ")
 

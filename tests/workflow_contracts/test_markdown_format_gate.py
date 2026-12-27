@@ -14,13 +14,13 @@ reporting drift.
 
 import os
 import shutil
-import subprocess
 import sys
 import typing as typ
 from pathlib import Path
 
 import pytest
 
+from tests.helpers import test_commands
 from tests.workflow_contracts.strict_workflow_loader import _load as _load_yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -120,7 +120,7 @@ def _rendered_check_fmt() -> str:
     environment = {
         name: value for name, value in os.environ.items() if name not in _MAKE_STATE
     }
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    completed = test_commands.run(
         [
             MAKE_BINARY,
             "-C",
@@ -128,13 +128,10 @@ def _rendered_check_fmt() -> str:
             "-n",
             "check-fmt",
         ],
-        check=False,
-        capture_output=True,
-        text=True,
         env=environment,
         timeout=120,
     )
-    assert completed.returncode == 0, (
+    assert completed.exit_code == 0, (
         f"make -n check-fmt failed:\n{completed.stdout}{completed.stderr}"
     )
     return completed.stdout
@@ -248,22 +245,18 @@ def test_the_check_formats_tracked_and_untracked_markdown(tmp_path: Path) -> Non
     long_line = "word " * 40
     (tmp_path / "committed.md").write_text(f"# C\n\n{long_line}\n", encoding="utf-8")
     (tmp_path / "pending.md").write_text(f"# P\n\n{long_line}\n", encoding="utf-8")
-    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+    test_commands.run_checked(
         [git, "init", "-q"],
         cwd=tmp_path,
-        check=True,
-        capture_output=True,
         timeout=60,
     )
-    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+    test_commands.run_checked(
         [git, "add", "committed.md"],
         cwd=tmp_path,
-        check=True,
-        capture_output=True,
         timeout=60,
     )
 
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+    completed = test_commands.run(
         [
             sys.executable,
             str(WRAPPER_PATH),
@@ -275,13 +268,10 @@ def test_the_check_formats_tracked_and_untracked_markdown(tmp_path: Path) -> Non
             "--wrap",
         ],
         cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        text=True,
         timeout=120,
     )
 
-    assert completed.returncode != 0, "both files drift, so the check must fail"
+    assert completed.exit_code != 0, "both files drift, so the check must fail"
     reported = completed.stdout + completed.stderr
     # Distinct, non-nesting names: neither assertion can pass on the other's
     # file, so dropping one population fails its own check and no other.

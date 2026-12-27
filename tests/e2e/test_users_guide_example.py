@@ -6,11 +6,11 @@ tested from the shipped text. This module loads the marked
 temporary Cargo workspace, comparing the published output with the real one.
 """
 
-import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.helpers import test_commands
 from tests.helpers.cli_entrypoints import ENTRY_POINT_KINDS, entry_point_argv
 from tests.helpers.tested_examples import load_tested_examples
 
@@ -61,21 +61,18 @@ def test_users_guide_bump_diff_example(tmp_path: Path, entry_point: list[str]) -
     workspace = tmp_path / "workspace"
     _write_workspace(workspace)
 
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    result = test_commands.run(
         [
             *entry_point,
             "--workspace-root",
             str(workspace),
             *command_parts[1:],
         ],
-        capture_output=True,
-        text=True,
-        check=False,
         cwd=REPOSITORY_ROOT,
         timeout=_TIMEOUT_SECONDS,
     )
 
-    assert result.returncode == 0, f"the example command failed: {result.stderr}"
+    assert result.exit_code == 0, f"the example command failed: {result.stderr}"
     assert result.stdout.strip() == "\n".join(body[1:]).strip(), (
         "the published example output must match the command's real output"
     )

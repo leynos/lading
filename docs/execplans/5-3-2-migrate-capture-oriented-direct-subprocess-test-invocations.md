@@ -16,8 +16,7 @@ as they arise.
 
 **Approved 2026-12-22.** The owner approved the two-phase plan and directed
 implementation to begin. Phase 1 and phase 2 proceed within the tolerances
-below; [the roadmap](../roadmap.md) is updated only when the acceptance
-criteria are met.
+below; the roadmap[^1] is updated only when the acceptance criteria are met.
 
 ## Constraints
 
@@ -31,7 +30,7 @@ Exclude dependency internals, the Cargo shim's `os.execvp` process replacement,
 release publication, version changes and unrelated refactoring. Preserve the
 pin, lockfiles, distribution reproducibility and versioned adapter contracts.
 No user-visible change is intended. Stop for owner review if one is needed,
-including migration guidance in the [users' guide](../users-guide.md).
+including migration guidance in the users' guide[^2].
 
 ## Tolerances (exception triggers)
 
@@ -69,17 +68,25 @@ block the affected milestone.
   `tests/workflow_contracts/test_lint_target.py`) onto the test-only cuprum
   catalogue. `tests/helpers/test_commands.py` now returns Cuprum's native
   `CapturedResult`; checked fixture setup uses `run_checked`.
-- [ ] Phase 1. Finish production execution under test.
+- [x] 2026-12-27. The remaining capture consumers passed the seven gates in
+  `/tmp/lading-532.6SarNn30` on top of `5d9b3810` (3,464 passes, 31 skips, 149
+  snapshots). The verbose test log records the selected cases.
+- [x] Phase 1. Finish production execution under test.
 - [ ] Phase 2. Migrate test commands and resolve every remaining direct call.
 
 ## Surprises & discoveries
 
-The phase introduction predates
-[PR #453](https://github.com/leynos/lading/pull/453). That change adopted beta3
-and removed Plumbum. The historical beta1 wheel smoke and beta2 policy probes
-do not qualify a beta3 wheel, another platform or a final 0.2.0 release.
+The phase introduction predates PR #453[^3]. That change adopted beta3 and
+removed Plumbum. The historical beta1 wheel smoke and beta2 policy probes do
+not qualify a beta3 wheel, another platform or a final 0.2.0 release.
 
 ## Decision log
+
+- 2026-12-27. The owner approved retiring the benchmark and archiving the
+  Cyclopts probe with updates to both reproduction guides. The benchmark needs
+  the deleted backend for its comparison and the fixed Cyclopts base predates
+  Cuprum. Preserve the originals at `6cc0fda3` and `9b1a2dbb` respectively.
+  Keep the benchmark directory for the docstring gate.
 
 - 2026-12-22. The first draft proposed retaining direct fixture launches
   under D6. The owner rejected that interpretation. Independent observations of
@@ -103,8 +110,11 @@ do not qualify a beta3 wheel, another platform or a final 0.2.0 release.
 
 ## Outcomes & retrospective
 
-Planning only. Record migrated paths, remaining calls, useful Cuprum features
-and upstream findings here as implementation proceeds.
+The second capture group uses the same catalogue for CLI entry points, Git
+provenance and worktree setup, documentation examples, Markdown discovery,
+Pylint, Make, workflow Bash steps and lock checks. The child keeps its supplied
+environment and working directory. Checked setup stops on failure and callers
+inspect native exit codes for deliberate failures.
 
 Migrated so far: `tests/bdd/steps/test_common_steps.py`,
 `tests/helpers/gh_stub.py`, `tests/e2e/helpers/wheel_upload.py`,
@@ -113,9 +123,8 @@ Migrated so far: `tests/bdd/steps/test_common_steps.py`,
 `tests/bdd/steps/test_release_wheel_upload_steps.py`,
 `tests/unit/test_gh_stub_helper.py`, `tests/integration/test_cargo_shim_cli.py`,
 `tests/integration/test_lockfile_discovery.py`, and
-`tests/workflow_contracts/test_lint_target.py`. Remaining direct calls live in
-the e2e, unit, integration, workflow-contract and live-process families listed
-by the inventory, plus the historical benchmark and evidence probe.
+`tests/workflow_contracts/test_lint_target.py`. Only the staging lock and
+termination fixtures still launch directly.
 
 ## Context and orientation
 
@@ -128,15 +137,12 @@ revision history was established, so size changes by caller family.
 
 ## Conformance basis
 
-Read [issue #450](https://github.com/leynos/lading/issues/450) with
-[its adoption plan](issue-450-adopt-cuprum-v0-2-0-beta3.md) and
-[design §7.6](../lading-design.md) for historical context. The
-[beta assessment](../cuprum-v0-2-0-beta1-adoption-assessment.md) §§2, 4 and 7
-supply historical checks. Keep §6.7 extensions separate. Use the
-[developers' guide](../developers-guide.md) for local conventions,
-[CmdMox guide](../cmd-mox-usage-guide.md) for isolation and
-[Cuprum guide](../cuprum-users-guide.md) for the adopted adapter. Preserve the
-recorded `0.2.0b3` selection across dependency paths.
+Read issue #450[^4] with its adoption plan[^5] and design §7.6[^6] for
+historical context. The beta assessment[^7] §§2, 4 and 7 supply historical
+checks. Keep §6.7 extensions separate. Use the developers' guide[^8] for local
+conventions, CmdMox guide[^9] for isolation and Cuprum guide[^10] for the
+adopted adapter. Preserve the recorded `0.2.0b3` selection across dependency
+paths.
 
 Use `execplans` to maintain this record, `codegraph-mcp` to trace consumers,
 `hexagonal-architecture` to distinguish port from fixture, and `python-router`
@@ -295,14 +301,13 @@ capability. For timing concerns compare the same command, input and host before
 and after with warm and cold setup recorded separately. No general benchmark or
 upstream correctness suite is required.
 
-Check existing [Cuprum issues](https://github.com/leynos/cuprum/issues)
-including the findings from #453. Link a matching issue or raise a focused
-upstream issue for each confirmed new finding with version, platform, sanitized
-reproduction, expected and actual behaviour and impact. Record the URL here. If
-filing requires owner access, give the owner the prepared issue and ask for its
-URL. Keep blocked work open until a supported solution passes the affected
-Lading scenario. Escalate any required pin change separately. Never accept a
-silent fallback.
+Check existing Cuprum issues[^11] including the findings from #453. Link a
+matching issue or raise a focused upstream issue for each confirmed new finding
+with version, platform, sanitized reproduction, expected and actual behaviour
+and impact. Record the URL here. If filing requires owner access, give the
+owner the prepared issue and ask for its URL. Keep blocked work open until a
+supported solution passes the affected Lading scenario. Escalate any required
+pin change separately. Never accept a silent fallback.
 
 ## Milestones and plateaus
 
@@ -372,4 +377,27 @@ run establishes only local behaviour.
 
 The owner rejected D6. This revision replaces the documentation-only proposal
 with production adoption followed by tests utilizing external commands.
-Residual calls now trigger capability review. Implementation awaits approval.
+Residual calls now trigger capability review. Approval was confirmed again on
+2026-12-27.
+
+[^1]: [the roadmap](../roadmap.md)
+
+[^2]: [users' guide](../users-guide.md)
+
+[^3]: [PR #453](https://github.com/leynos/lading/pull/453)
+
+[^4]: [issue #450](https://github.com/leynos/lading/issues/450)
+
+[^5]: [its adoption plan](issue-450-adopt-cuprum-v0-2-0-beta3.md)
+
+[^6]: [design §7.6](../lading-design.md)
+
+[^7]: [beta assessment](../cuprum-v0-2-0-beta1-adoption-assessment.md)
+
+[^8]: [developers' guide](../developers-guide.md)
+
+[^9]: [CmdMox guide](../cmd-mox-usage-guide.md)
+
+[^10]: [Cuprum guide](../cuprum-users-guide.md)
+
+[^11]: [Cuprum issues](https://github.com/leynos/cuprum/issues)

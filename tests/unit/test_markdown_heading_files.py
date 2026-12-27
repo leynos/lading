@@ -12,11 +12,11 @@ it. The detector's own rules are covered by
 
 import json
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.helpers import test_commands
 from tests.helpers.markdown_headings_files import (
     discovered_markdown,
     ignores,
@@ -27,21 +27,15 @@ from tests.helpers.markdown_numeric_headings import scan_markdown
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
-GIT_BINARY = shutil.which("git")
-
 
 def _git(repository: Path, *arguments: str) -> None:
     """Run one Git command in ``repository``, failing the test on error."""
-    assert GIT_BINARY is not None, "git executable not found on PATH"
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
-        [GIT_BINARY, *arguments],
+    completed = test_commands.run(
+        ["git", *arguments],
         cwd=repository,
-        check=False,
-        capture_output=True,
-        text=True,
         timeout=30,
     )
-    assert completed.returncode == 0, (
+    assert completed.exit_code == 0, (
         f"git {' '.join(arguments)} failed:\n{completed.stdout}{completed.stderr}"
     )
 
@@ -58,16 +52,13 @@ def _is_worktree_root(root: Path) -> bool:
     bool
         Whether ``root`` is the top level of its work tree.
     """
-    if GIT_BINARY is None:
+    if shutil.which("git") is None:
         return False
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
-        [GIT_BINARY, "-C", str(root), "rev-parse", "--show-toplevel"],
-        check=False,
-        capture_output=True,
-        text=True,
+    completed = test_commands.run(
+        ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
         timeout=30,
     )
-    if completed.returncode != 0:
+    if not completed.ok:
         return False
     return Path(completed.stdout.strip()).resolve() == root.resolve()
 
@@ -163,7 +154,7 @@ def test_a_tracked_file_deleted_from_the_tree_is_not_read(tmp_path: Path) -> Non
     still kept and fails at the read, which is the behaviour this must not
     swallow.
     """
-    assert GIT_BINARY is not None, "git executable not found on PATH"
+    assert shutil.which("git") is not None, "git executable not found on PATH"
     _git(tmp_path, "init")
     kept = tmp_path / "kept.md"
     gone = tmp_path / "gone.md"
@@ -185,7 +176,7 @@ def test_an_injected_defect_in_a_temporary_repository_is_reported(
     This is the negative control for the repository-wide check: the same code
     path, over a repository whose only difference is the offending line.
     """
-    assert GIT_BINARY is not None, "git executable not found on PATH"
+    assert shutil.which("git") is not None, "git executable not found on PATH"
     _git(tmp_path, "init")
     (tmp_path / "doc.md").write_text(
         "# Document\n\nProse about the cache (issue\n# 252)). Tail.\n",
