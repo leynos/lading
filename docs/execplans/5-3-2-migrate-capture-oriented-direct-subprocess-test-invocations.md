@@ -1,6 +1,6 @@
 # 5.3.2 Migrate capture-oriented direct-subprocess test invocations
 
-Status: IN PROGRESS — approved 2026-12-22; implementation underway.
+Status: Approved 2026-12-22. Implementation complete, pending integration.
 
 ## Purpose / big picture
 
@@ -72,7 +72,14 @@ block the affected milestone.
   `/tmp/lading-532.6SarNn30` on top of `5d9b3810` (3,464 passes, 31 skips, 149
   snapshots). The verbose test log records the selected cases.
 - [x] Phase 1. Finish production execution under test.
-- [ ] Phase 2. Migrate test commands and resolve every remaining direct call.
+- [x] Group 2. Published `9ab57f5b` after the seven gates in
+  `/tmp/lading-532.z5L4vCQf` and review repairs. Merged main at `31804c0c` in
+  `043ae818`, preserving Make's directory suppression flag. The integration
+  gates passed in `/tmp/lading-532.YZ0TAMxe`.
+- [x] Group 3. The 12 staging cases passed before migration. Two new readiness
+  tests failed without the helper. All 14 passed with the owned handle,
+  including the missing-marker check that verifies the child PID is gone.
+- [x] Phase 2. Migrate test commands and resolve every remaining direct call.
 
 ## Surprises & discoveries
 
@@ -116,15 +123,28 @@ Pylint, Make, workflow Bash steps and lock checks. The child keeps its supplied
 environment and working directory. Checked setup stops on failure and callers
 inspect native exit codes for deliberate failures.
 
-Migrated so far: `tests/bdd/steps/test_common_steps.py`,
+The first group covered `tests/bdd/steps/test_common_steps.py`,
 `tests/helpers/gh_stub.py`, `tests/e2e/helpers/wheel_upload.py`,
 `tests/e2e/test_upload_release_wheels_cli.py`,
 `tests/e2e/test_upload_release_wheels_span.py`,
 `tests/bdd/steps/test_release_wheel_upload_steps.py`,
 `tests/unit/test_gh_stub_helper.py`, `tests/integration/test_cargo_shim_cli.py`,
 `tests/integration/test_lockfile_discovery.py`, and
-`tests/workflow_contracts/test_lint_target.py`. Only the staging lock and
-termination fixtures still launch directly.
+`tests/workflow_contracts/test_lint_target.py`.
+
+The staging lock and termination fixtures share a readiness marker and native
+Cuprum handle. SIGTERM is sent after the copy starts or finishes. The process
+must die by signal within ten seconds. An unhandled termination leaves the copy
+behind. The lock probe observes release after teardown.
+
+The focused logs in `/tmp/l532focused` record 149 matching BDD identifiers, 18
+CmdMox passes, 15 uploader passes, three Cargo shim and three lockfile cases,
+14 lint-target cases, 90 end-to-end and integration cases, 2,838 unit cases,
+four Pylint cases and 14 staging cases. No focused witness skipped. After
+integrating main, CodeGraph indexed 626 files. Import and pattern matches were
+checked against the tracked sources, including inline commands. An independent
+syntax scan of 621 Python files found no subprocess imports. No direct calls or
+missing Cuprum capability remained.
 
 ## Context and orientation
 

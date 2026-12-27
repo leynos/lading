@@ -20,8 +20,8 @@ made is reported rather than swallowed, and that a sweep judging a tree never
 plants a lock of its own in it.
 """
 
+import asyncio
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -35,6 +35,7 @@ from lading.commands import (
     staging_lock,
 )
 from lading.commands.publish_staging import STAGING_PREFIX
+from tests.helpers import test_commands
 
 #: Loads the real `staging_lock` module from its own file rather than through
 #: `lading.commands`, whose package import pulls in the whole command stack for
@@ -52,17 +53,14 @@ staging_lock = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(staging_lock)
 """
 
-#: Claims the tree named on the command line, reports that it has done so, and
-#: then holds the claim open until its standard input closes. The readiness
-#: line is what lets the parent proceed without sleeping: a sleep would either
-#: make the test slow or make it lie on a loaded host.
+#: Publish readiness only after the kernel has granted the claim.
 _HOLDER = (
     _PRELUDE
     + """
+import time
 staging_lock.claim(Path(sys.argv[1]))
-sys.stdout.write("held\\n")
-sys.stdout.flush()
-sys.stdin.readline()
+Path(sys.argv[-1]).touch()
+time.sleep(60)
 """
 )
 
@@ -88,12 +86,9 @@ def _probe_in_use(tree: Path) -> bool:
     bool
         What that process reported.
     """
-    probe = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - explicit shell-free argv list
-        [sys.executable, "-c", _PROBE, str(tree), staging_lock.__file__],
-        capture_output=True,
-        text=True,
+    probe = test_commands.run_checked(
+        test_commands.python_command("-c", _PROBE, str(tree), staging_lock.__file__),
         timeout=60,
-        check=True,
     )
     return probe.stdout.strip() == "yes"
 
@@ -112,26 +107,15 @@ def _staging_tree(location: Path, suffix: str) -> Path:
     return tree
 
 
-def _start_holder(tree: Path) -> subprocess.Popen[str]:
-    """Start a process holding ``tree``, returning once the claim is made.
-
-    Returns
-    -------
-    subprocess.Popen
-        The holding process, still running.
-    """
-    # Ownership passes to the caller, which terminates the process once the
-    # sweep under test has run, so `with` cannot manage this handle.
-    holder = subprocess.Popen(  # pylint: disable=consider-using-with  # ruff: ignore[subprocess-without-shell-equals-true] - explicit shell-free argv list
-        [sys.executable, "-c", _HOLDER, str(tree), staging_lock.__file__],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    assert holder.stdout is not None, "the holder was started without a pipe"
-    ready = holder.stdout.readline()
-    assert ready.strip() == "held", f"the holder did not claim the tree: {ready!r}"
-    return holder
+async def _sweep_with_holder(tree: Path, *, abandon: bool) -> str:
+    """Sweep while the claim is live or after a forced exit leaves a stale lock."""
+    async with test_commands.ready_python(
+        _HOLDER, str(tree), staging_lock.__file__, ready=tree.parent / "ready"
+    ) as holder:
+        if abandon:
+            await holder.kill()
+            assert (tree / staging_lock.LOCK_NAME).is_file(), "expected a stale lock"
+        return clean.run(options=clean.CleanOptions(location=tree.parent, remove=True))
 
 
 def test_a_tree_a_live_publish_holds_is_not_removed(tmp_path: Path) -> None:
@@ -142,12 +126,8 @@ def test_a_tree_a_live_publish_holds_is_not_removed(tmp_path: Path) -> None:
     workspace copy a running publish was still reading.
     """
     tree = _staging_tree(tmp_path, "live")
-    holder = _start_holder(tree)
-    try:
-        summary = clean.run(options=clean.CleanOptions(location=tmp_path, remove=True))
-    finally:
-        holder.communicate(input="\n", timeout=30)
-
+    summary = asyncio.run(_sweep_with_holder(tree, abandon=False))
+    assert not _probe_in_use(tree), "claim survived holder teardown"
     assert tree.is_dir(), "a tree held by a running publish was deleted"
     assert "Skipped 1" in summary, "the skipped tree was not counted"
     assert "in use by a running publish" in summary, "the reason was not reported"
@@ -163,15 +143,7 @@ def test_a_tree_whose_holder_died_is_removed(tmp_path: Path) -> None:
     there, naming a process that is not.
     """
     tree = _staging_tree(tmp_path, "abandoned")
-    holder = _start_holder(tree)
-    holder.kill()
-    holder.wait(timeout=30)
-    assert (tree / staging_lock.LOCK_NAME).is_file(), (
-        "the lock file was cleaned up, so this proves nothing about a stale one"
-    )
-
-    summary = clean.run(options=clean.CleanOptions(location=tmp_path, remove=True))
-
+    summary = asyncio.run(_sweep_with_holder(tree, abandon=True))
     assert not tree.exists(), "a tree whose holder had died was left behind"
     assert "Removed 1 staging directory" in summary, "the removal was not reported"
 

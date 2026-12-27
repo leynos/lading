@@ -13,7 +13,9 @@ loudly checks the exit code itself and raises its own domain error, so the
 helper stays a thin, honest wrapper.
 """
 
+import asyncio
 import collections.abc as cabc
+import contextlib
 import os
 import shutil
 import sys
@@ -22,10 +24,12 @@ from pathlib import Path
 
 from cuprum import (
     CapturedResult,
+    CommandResult,
     ExecutionContext,
     Program,
     ProgramCatalogue,
     ProjectSettings,
+    RunningCommand,
     RunOutputOptions,
     scoped,
     sh,
@@ -56,6 +60,68 @@ def _catalogue(*programs: Program) -> ProgramCatalogue:
             ),
         )
     )
+
+
+async def _wait_for_marker(
+    ready: Path, settled: asyncio.Task[CommandResult], timeout: float
+) -> None:
+    """Fail promptly if a probe exits before the handshake."""
+    async with asyncio.timeout(timeout):
+        while not ready.exists():
+            if settled.done():
+                result = settled.result().require_captured()
+                message = (
+                    f"probe exited before readiness ({result.exit_code}): "
+                    f"{result.stderr}"
+                )
+                raise AssertionError(message)
+            await asyncio.sleep(0.01)
+
+
+@contextlib.asynccontextmanager
+async def ready_python(
+    source: str, *args: str, ready: Path, cwd: Path | None = None, timeout: float = 30
+) -> cabc.AsyncGenerator[RunningCommand]:
+    """Own a Python probe until its caller finishes inspecting it.
+
+    Parameters
+    ----------
+    source : str
+        Python code that creates the final argument as a readiness marker.
+    *args : str
+        Arguments preceding the marker.
+    ready : Path
+        Fresh absolute marker path in the test's temporary directory.
+    cwd : Path | None
+        Child working directory, defaulting to the current directory.
+    timeout : float
+        Seconds allowed after spawn before readiness raises ``TimeoutError``.
+
+    Yields
+    ------
+    RunningCommand
+        The owned child after the marker appears.
+
+    Notes
+    -----
+    A stale marker or premature exit raises an assertion failure.
+    """
+    assert not ready.exists(), f"stale readiness marker {ready}"
+    program = _resolved(sys.executable)
+    catalogue = _catalogue(program)
+    with scoped(catalogue=catalogue):
+        command = sh.make(program, catalogue=catalogue)("-c", source, *args, str(ready))
+        context = ExecutionContext(cwd=cwd, cancel_grace=0.5)
+        async with await command.start(context=context) as child:
+            # Race the marker against settlement so a failed import is reported
+            # immediately, even when the probe has produced no output.
+            settled = asyncio.create_task(child.wait())
+            try:
+                await _wait_for_marker(ready, settled, timeout)
+                yield child
+            finally:
+                await child.kill()
+                await settled
 
 
 def run(
@@ -170,6 +236,7 @@ def python_command(*args: str) -> tuple[str, ...]:
 __all__ = [
     "DEFAULT_TIMEOUT_SECONDS",
     "python_command",
+    "ready_python",
     "run",
     "run_checked",
 ]

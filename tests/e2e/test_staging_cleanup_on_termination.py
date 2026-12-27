@@ -13,20 +13,19 @@ workspace finishes in milliseconds here and in minutes in production, and it
 is the production shape the signal has to survive.
 """
 
-import collections.abc as cabc
-import contextlib
+import asyncio
 import os
 import signal
-import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from tests.helpers import test_commands
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
-# Stages a real workspace through lading, reports where it went, and then
+# Stages a real workspace through lading, marks readiness, and then
 # waits to be signalled. `when` decides whether the signal arrives while the
 # copy is still running or after the staged tree is complete.
 _STAGE_AND_WAIT = """
@@ -58,14 +57,14 @@ if {during_copy!r}:
     def slow_copytree(*arguments, **keywords):
         '''Start the copy, then hold it open until the signal arrives.'''
         result = real_copytree(*arguments, **keywords)
-        print(build_directory, flush=True)
+        Path(sys.argv[-1]).touch()
         time.sleep(60)
         return result
 
     shutil.copytree = slow_copytree
 
-with publish_staging.staged_workspace(plan, options=options) as preparation:
-    print(preparation.staging_root, flush=True)
+with publish_staging.staged_workspace(plan, options=options):
+    Path(sys.argv[-1]).touch()
     time.sleep(60)
 """
 
@@ -86,27 +85,10 @@ def _workspace(tmp_path: Path) -> Path:
     return workspace_root
 
 
-@contextlib.contextmanager
-def _staged_process(
+async def _terminate_staged(
     tmp_path: Path, *, install: bool, during_copy: bool = False
-) -> cabc.Generator[tuple[subprocess.Popen[str], Path]]:
-    """Run a process holding a staged tree, and yield it with that tree.
-
-    Parameters
-    ----------
-    tmp_path : Path
-        Directory to build the workspace and its staging area under.
-    install : bool
-        Whether the probe installs the termination handler.
-    during_copy : bool
-        Whether the signal should arrive while the copy is still running,
-        rather than after the staged tree is complete.
-
-    Yields
-    ------
-    tuple[subprocess.Popen[str], Path]
-        The running process and the staged directory it owns.
-    """
+) -> tuple[Path, int]:
+    """Signal the child only once it owns a staged copy and verify its exit."""
     build_directory = tmp_path / "lading-publish-probe"
     source = _STAGE_AND_WAIT.format(
         root=str(REPOSITORY_ROOT),
@@ -121,36 +103,16 @@ def _staged_process(
     # the copy inside it is lading's to remove. That copy is what these tests
     # watch.
     staged_copy = build_directory / "workspace"
-    with subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed shell-free argv list running the probe script
-        [sys.executable, "-c", source],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        cwd=REPOSITORY_ROOT,
+    async with test_commands.ready_python(
+        source, ready=tmp_path / "ready", cwd=REPOSITORY_ROOT
     ) as process:
-        try:
-            if process.stdout is not None:
-                process.stdout.readline()
-            yield process, staged_copy
-        finally:
-            if process.poll() is None:  # pragma: no cover - defensive
-                process.kill()
-
-
-def _terminate(process: subprocess.Popen[str]) -> int:
-    """Send SIGTERM and return the exit status, killing it if it lingers.
-
-    Returns
-    -------
-    int
-        The process's exit status.
-    """
-    process.send_signal(signal.SIGTERM)
-    try:
-        return process.wait(timeout=10)
-    except subprocess.TimeoutExpired:  # pragma: no cover - defensive
-        process.kill()
-        return process.wait(timeout=10)
+        assert staged_copy.is_dir(), "the probe did not stage anything"
+        started = time.monotonic()
+        await process.signal(signal.SIGTERM)
+        result = await process.wait(timeout=10)
+        assert time.monotonic() - started < 10, "the process did not end promptly"
+        assert result.exit_code is not None, "missing exit status"
+    return staged_copy, result.exit_code
 
 
 @pytest.mark.skipif(os.name != "posix", reason="SIGTERM is POSIX-only")
@@ -160,12 +122,8 @@ def test_sigterm_removes_the_staged_tree(tmp_path: Path) -> None:
     This is the case the previous design could not cover: neither an
     ``atexit`` hook nor a ``finally`` block runs when a process is terminated.
     """
-    with _staged_process(tmp_path, install=True) as (process, build_directory):
-        assert build_directory.is_dir(), "the probe did not stage anything"
-
-        _terminate(process)
-
-        assert not build_directory.exists(), f"{build_directory} survived SIGTERM"
+    staged_copy, _ = asyncio.run(_terminate_staged(tmp_path, install=True))
+    assert not staged_copy.exists(), f"unexpected staging state at {staged_copy}"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="SIGTERM is POSIX-only")
@@ -177,17 +135,10 @@ def test_sigterm_during_the_copy_removes_the_partial_tree(tmp_path: Path) -> Non
     tree behind for exactly the interruption issue #269 describes, while every
     test that signalled a completed tree still passed.
     """
-    with _staged_process(tmp_path, install=True, during_copy=True) as (
-        process,
-        staged_copy,
-    ):
-        assert staged_copy.is_dir(), "the probe was not copying yet"
-
-        _terminate(process)
-
-        assert not staged_copy.exists(), (
-            f"{staged_copy} survived a SIGTERM sent during the copy"
-        )
+    staged_copy, _ = asyncio.run(
+        _terminate_staged(tmp_path, install=True, during_copy=True)
+    )
+    assert not staged_copy.exists(), f"unexpected staging state at {staged_copy}"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="SIGTERM is POSIX-only")
@@ -197,12 +148,8 @@ def test_the_tree_survives_without_the_handler(tmp_path: Path) -> None:
     The companion to the test above: it shows the first one is measuring the
     handler rather than something the interpreter would have done anyway.
     """
-    with _staged_process(tmp_path, install=False) as (process, build_directory):
-        assert build_directory.is_dir(), "the probe did not stage anything"
-
-        _terminate(process)
-
-        assert build_directory.exists(), "this case is what the handler exists to fix"
+    staged_copy, _ = asyncio.run(_terminate_staged(tmp_path, install=False))
+    assert staged_copy.exists(), f"unexpected staging state at {staged_copy}"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="SIGTERM is POSIX-only")
@@ -212,9 +159,35 @@ def test_termination_still_ends_the_process(tmp_path: Path) -> None:
     A handler that returns normally would leave the process running, turning a
     termination request into a hang.
     """
-    with _staged_process(tmp_path, install=True) as (process, _):
-        started = time.monotonic()
-        status = _terminate(process)
+    _, status = asyncio.run(_terminate_staged(tmp_path, install=True))
+    assert status == -signal.SIGTERM, f"unexpected exit {status}"
 
-        assert time.monotonic() - started < 10, "the process did not end promptly"
-        assert status == -signal.SIGTERM, f"expected death by SIGTERM, got {status}"
+
+def test_early_exit_fails_readiness(tmp_path: Path) -> None:
+    """An exit before staging must fail even when the child returns zero."""
+    with pytest.raises(AssertionError, match="exited before readiness"):
+        asyncio.run(_expect_no_readiness(tmp_path, "pass", 30))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process existence check")
+def test_readiness_timeout_reaps_the_child(tmp_path: Path) -> None:
+    """A missing handshake must leave no running child."""
+    source = """
+import os, sys, time
+from pathlib import Path
+Path(sys.argv[-1]).with_name("pid").write_text(str(os.getpid()))
+time.sleep(60)
+"""
+    with pytest.raises(TimeoutError):
+        asyncio.run(_expect_no_readiness(tmp_path, source, 2))
+    pid = int((tmp_path / "pid").read_text(encoding="utf-8"))
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+async def _expect_no_readiness(tmp_path: Path, source: str, timeout: float) -> None:
+    """Exercise failed handshakes without creating a staging tree."""
+    async with test_commands.ready_python(
+        source, ready=tmp_path / "ready", timeout=timeout
+    ):
+        pytest.fail("the probe never announced readiness")
