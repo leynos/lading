@@ -29,12 +29,32 @@ if typ.TYPE_CHECKING:
 
     from lading.commands.publish_options import (
         PublishExecutionOptions,
+        PublishOptions,
         _DispatchRequest,
     )
     from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
 LOGGER = logging.getLogger(__name__)
+
+
+def record_path(options: PublishOptions, root: Path) -> Path | None:
+    """Resolve ``--record-digests`` against the workspace root, if given."""
+    return None if options.record_digests is None else root / options.record_digests
+
+
+def dispatch(request: _DispatchRequest) -> tuple[str, ...]:
+    """Record digests when asked, otherwise run the publication pipeline.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The recorded-digest summary lines, empty when publishing.
+    """
+    if request.options.record_digests is not None:
+        return package_and_record(request)
+    publish_pipeline._dispatch_publication(request)
+    return ()
 
 
 def package_and_record(request: _DispatchRequest) -> tuple[str, ...]:

@@ -2544,20 +2544,21 @@ and rechecks the plan against the existing expectations.
 
 `publish_digest_record.package_and_record` implements `--record-digests` (issue
 [#472](https://github.com/leynos/lading/issues/472); [ADR-020](adrs/adr-0020-record-digests-through-publish-staging.md)).
-The coordinator calls it instead of `publish_pipeline._dispatch_publication`,
-after the same pre-flight, staging and manifest rewrites. Any step that changes
-what `cargo package` reads must therefore run before that branch, so recording
-and checking cannot drift apart. It reuses the pipeline's `_cargo_flags` and
-timed Cargo adapter, packages all publishable crates in one invocation, hashes
-them from the private output and writes the file through
-`publish_digest_files.write_digests`, the only writer of that format beside
-`publish_digests.format_digest_text`. `PublishOptions.digest_path` is the
-single test for "this run records or checks digests"; use it for anything both
-kinds of run need, such as `--locked` and token redaction.
+The coordinator calls `publish_digest_record.dispatch`, which runs it in place
+of `publish_pipeline._dispatch_publication`, after the same pre-flight, staging
+and manifest rewrites. Any step that changes what `cargo package` reads must
+therefore run before that branch, so recording and checking cannot drift apart.
+It reuses the pipeline's `_cargo_flags` and timed Cargo adapter, packages all
+publishable crates in one invocation, hashes them from the private output and
+writes the file through `publish_digest_files.write_digests`, the only writer
+of that format beside `publish_digests.format_digest_text`.
+`PublishOptions.digest_path` is the single test for "this run records or checks
+digests"; use it for anything both kinds of run need, such as `--locked` and
+token redaction.
 
 `publish_execution` selects runners for Cargo invocations and workspace
-discovery. The coordinator reads expectations before discovery for the initial
-check, then passes the concrete plan to
+discovery. `publish_digest_run.begin_digest_run` reads expectations before
+discovery for the initial check, then passes the concrete plan to
 `publish_digest_run.check_and_create_verifier`. `publish_digest_registry`
 checks the checkout and staged registry defaults.
 `publish_digest_config.CargoEnvironment` carries the caller-resolved default,

@@ -16,7 +16,6 @@ from pathlib import Path
 
 from lading.commands import (
     publish_credentials,
-    publish_digest_files,
     publish_digest_record,
     publish_digest_report,
     publish_digest_run,
@@ -93,11 +92,7 @@ def _execution_options(
         locked=options.digest_path is not None,
         verifier=verifier,
         archive_output=archive_output,
-        record_digests=(
-            None
-            if options.record_digests is None
-            else run.root / options.record_digests
-        ),
+        record_digests=publish_digest_record.record_path(options, run.root),
         redact=run.redact,
         measurements=measurements,
     )
@@ -287,38 +282,6 @@ def _validated_configuration(run: _PublicationRun) -> config_module.LadingConfig
     return configuration
 
 
-def _check_initial_digests(
-    run: _PublicationRun, planning: PublicationPlanning
-) -> tuple[ArchiveVerifier | None, WorkspaceGraph | None]:
-    """Read expectations first, then validate them against the initial plan.
-
-    A recording run has no expectations, but refuses an unsupported registry
-    just as early.
-
-    Returns
-    -------
-    tuple[ArchiveVerifier | None, WorkspaceGraph | None]
-        The verifier for a checked run and the graph discovered, if any.
-    """
-    options = run.options
-    path, environment = options.digest_path, options.cargo_environment
-    if path is None or environment is None:
-        return None, None
-    if options.record_digests is not None:
-        graph = options.workspace or planning.discover_workspace()
-        publish_digest_run.check_recording_plan(planning.plan_from(graph), environment)
-        return None, graph
-    expected = publish_digest_files.load_expected_digests(
-        run.root / path, redact=run.redact
-    )
-    graph = options.workspace or planning.discover_workspace()
-    plan = planning.plan_from(graph)
-    verifier = publish_digest_run.check_and_create_verifier(
-        plan, expected, environment, options.published_digest_fetcher
-    )
-    return verifier, graph
-
-
 def _refreshed_workspace(
     run: _PublicationRun,
     planning: PublicationPlanning,
@@ -379,12 +342,7 @@ def _preflight_and_refresh_plan(
     )
     _verify_crate_versions(provenance, graph, planning.configuration)
     plan = planning.plan_from(graph)
-    if verifier is not None and options.cargo_environment is not None:
-        publish_digest_run.recheck_plan(
-            plan, verifier.expected, options.cargo_environment
-        )
-    if options.record_digests is not None and options.cargo_environment is not None:
-        publish_digest_run.check_recording_plan(plan, options.cargo_environment)
+    publish_digest_run.recheck_digest_run(options, plan, verifier)
     # Both guards run as late as possible: the pre-flight and planning have
     # run, and staging is about to copy the working tree. A dirty tree would
     # publish uncommitted source, and a moved HEAD would publish a commit the
@@ -408,7 +366,9 @@ def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
         ),
         redact=run.redact,
     )
-    verifier, checked_graph = _check_initial_digests(run, planning)
+    verifier, checked_graph = publish_digest_run.begin_digest_run(
+        options, planning, redact=run.redact
+    )
     if options.live:
         initial_graph = (
             checked_graph or options.workspace or planning.discover_workspace()
@@ -449,20 +409,6 @@ def _prepare_staged_manifests(
     return execution
 
 
-def _dispatch(request: publish_pipeline._DispatchRequest) -> tuple[str, ...]:
-    """Record digests when asked, otherwise run the publication pipeline.
-
-    Returns
-    -------
-    tuple[str, ...]
-        The recorded-digest summary lines, empty when publishing.
-    """
-    if request.options.record_digests is not None:
-        return publish_digest_record.package_and_record(request)
-    publish_pipeline._dispatch_publication(request)
-    return ()
-
-
 def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) -> str:
     """Stage, verify the staged registry selection, and dispatch publication."""
     plan, verifier = prepared.plan, prepared.verifier
@@ -496,7 +442,7 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
             run.runner,
             prepared.ledger,
         )
-        recorded = _dispatch(request)
+        recorded = publish_digest_record.dispatch(request)
         plan_message = format_plan(
             plan, strip_patches=configuration.publish.strip_patches
         )

@@ -11,6 +11,7 @@ import pathlib
 import typing as typ
 
 from lading.commands import (
+    publish_digest_files,
     publish_digest_registry,
     publish_digests,
     publish_registry,
@@ -21,10 +22,14 @@ from lading.utils import metrics
 from lading.utils.secret_scope import use_secrets
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
     from lading.commands.publish_digest_config import CargoEnvironment
     from lading.commands.publish_options import PublishOptions
     from lading.commands.publish_plan import PublishPlan
+    from lading.commands.publish_planning import PublicationPlanning
     from lading.utils.secret_scope import SecretScope
+    from lading.workspace import WorkspaceGraph
 
 
 def check_and_create_verifier(
@@ -61,6 +66,53 @@ def check_recording_plan(plan: PublishPlan, environment: CargoEnvironment) -> No
         plan, environment, option=option
     )
     publish_digests.require_crates_io_crates(plan, option=option)
+
+
+def begin_digest_run(
+    options: PublishOptions,
+    planning: PublicationPlanning,
+    *,
+    redact: cabc.Callable[[str], str] = str,
+) -> tuple[ArchiveVerifier | None, WorkspaceGraph | None]:
+    """Read expectations first, then validate them against the initial plan.
+
+    A recording run has no expectations, but refuses an unsupported registry
+    just as early.
+
+    Returns
+    -------
+    tuple[ArchiveVerifier | None, WorkspaceGraph | None]
+        The verifier for a checked run and the graph discovered, if any.
+    """
+    path, environment = options.digest_path, options.cargo_environment
+    if path is None or environment is None:
+        return None, None
+    if options.record_digests is not None:
+        graph = options.workspace or planning.discover_workspace()
+        check_recording_plan(planning.plan_from(graph), environment)
+        return None, graph
+    expected = publish_digest_files.load_expected_digests(
+        planning.workspace_root / path, redact=redact
+    )
+    graph = options.workspace or planning.discover_workspace()
+    plan = planning.plan_from(graph)
+    verifier = check_and_create_verifier(
+        plan, expected, environment, options.published_digest_fetcher
+    )
+    return verifier, graph
+
+
+def recheck_digest_run(
+    options: PublishOptions, plan: PublishPlan, verifier: ArchiveVerifier | None
+) -> None:
+    """Repeat the plan checks on the graph discovered after the pre-flight."""
+    environment = options.cargo_environment
+    if environment is None:
+        return
+    if verifier is not None:
+        recheck_plan(plan, verifier.expected, environment)
+    if options.record_digests is not None:
+        check_recording_plan(plan, environment)
 
 
 def refuse_staged_defaults(
