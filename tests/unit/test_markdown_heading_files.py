@@ -190,3 +190,13 @@ def test_an_injected_defect_in_a_temporary_repository_is_reported(
     assert violations[0].startswith("doc.md:4: # 252)). Tail."), (
         f"the violation must name the injected line: {violations[0]}"
     )
+
+
+def test_discovery_reports_a_failed_git_query(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A directory outside Git must not masquerade as an empty file set."""
+    monkeypatch.delenv("GIT_DIR", raising=False)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    with pytest.raises(RuntimeError, match=r"ls-files.*failed with exit code"):
+        discovered_markdown(tmp_path)
