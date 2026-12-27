@@ -524,10 +524,12 @@ repositories can share a crates.io release pipeline without running candidate
 build code in the job that holds publication credentials or accepting ambiguous
 release evidence.
 
-The [candidate design](release-candidates-design.md) defines the proposed
-boundary. This phase delivers usable slices from candidate preparation through
-read-only reconciliation, exact archive publication, resumable release trains,
-and adopter workflows. The current `publish --expect-digests` path remains a
+The [candidate design](release-candidates-design.md) defines the boundary,
+ratified for 6.1.1 by
+[ADR-017](adrs/adr-0017-publish-retained-release-candidates.md). This phase
+delivers usable slices from candidate preparation through read-only
+reconciliation, exact archive publication, resumable release trains, and
+adopter workflows. The current `publish --expect-digests` path remains a
 supported bridge. Phase 5 prerequisites apply to tasks that execute commands;
 pure candidate policy and HTTP work do not require the whole modernization
 phase. Each implementation task includes its unit and behavioural coverage.
@@ -546,7 +548,7 @@ publication candidate without acquiring release credentials. Its outcome fixes
 the input contract for every later operation. See
 [design §§2–5](release-candidates-design.md#2-scope-terminology-and-invariants).
 
-- [ ] 6.1.1. Ratify the candidate scope and publication boundary.
+- [x] 6.1.1. Ratify the candidate scope and publication boundary.
   - See [ADR-017](adrs/adr-0017-publish-retained-release-candidates.md) and
     [design §2](release-candidates-design.md#2-scope-terminology-and-invariants)
     and [§12](release-candidates-design.md#12-decisions-and-ratification-gates).
@@ -565,10 +567,10 @@ the input contract for every later operation. See
 - [ ] 6.1.3. Reconstruct source state and record release provenance safely.
   - Requires 6.1.1 and 5.2.2. See
     [design §5](release-candidates-design.md#5-preparation-and-provenance).
-  - Integrate the active
+  - Reuse the landed
     [issue #379](https://github.com/leynos/lading/issues/379) provenance work
-    through the existing command boundary. Keep candidate admission policy
-    separate from the legacy command's opt-in checks.
+    through the existing command boundary, without treating the legacy command's
+    opt-in checks as candidate admission.
   - Success: ordinary checkouts, linked worktrees, and nested workspaces either
     yield a self-contained preparation tree with verified commit identity and
     any required release-tag evidence or fail explicitly before packaging. No

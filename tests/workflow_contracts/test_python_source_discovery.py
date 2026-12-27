@@ -68,7 +68,8 @@ def _makefile_assignment(name: str) -> list[str]:
 def _run_make(argv: list[str], *, env: dict[str, str] | None = None) -> CapturedResult:
     """Run ``make`` for the repository Makefile with ``argv`` appended."""
     return test_commands.run(
-        ["make", "-f", str(MAKEFILE_PATH), *argv],
+        # A nested make may print a directory containing a tool name.
+        ["make", "--no-print-directory", "-f", str(MAKEFILE_PATH), *argv],
         cwd=REPOSITORY_ROOT,
         env=dict(os.environ) | (env or {}),
     )

@@ -138,9 +138,10 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   upload][adr-016] - accepted design for `lading publish --expect-digests`:
   validation before staging, three comparison points, locked builds, and the
   crates.io-only scope.
-- [ADR-017: Publish retained release candidates][adr-017] - proposed boundary
+- [ADR-017: Publish retained release candidates][adr-017] - accepted boundary
   for exact archive publication in Lading, shared GitHub orchestration, and
-  caller-owned release authority.
+  caller-owned release authority; amended 2026-12-26 with the tiered Cargo
+  floor.
 - [ADR-018: Report documentation references the bump pass leaves
   behind][adr-018] - proposed advisory for previous-version references outside
   the rewritten fences, the marker acknowledgement, and the stage disclosure in

@@ -4,6 +4,7 @@
 # workspace-release scenarios (docs/repository-layout.md), not a build input, so
 # no Rust surface is governed.
 language:
+  primary: python
   rust:
     surfaces: []
 enrolled: true

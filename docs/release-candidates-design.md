@@ -1,15 +1,16 @@
 # Release candidates and trusted publishing design
 
-Status: Proposed; no candidate command or shared action in this document exists
-in the inspected Lading baseline.\
-Date: 2026-12-02.\
+Status: Accepted 2026-12-26 for the candidate contract, with the tiered Cargo
+floor; no candidate command or shared action in this document exists in the
+inspected Lading baseline.\
+Date: 2026-12-02; accepted 2026-12-26.\
 Audience: Lading implementers, release maintainers, and `shared-actions`
 maintainers.\
 Scope: retained Rust crate candidates and their publication to crates.io.\
 Authority: accepted
 [ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md) continues
 to govern `lading publish --expect-digests`.
-[Proposed ADR-017](adrs/adr-0017-publish-retained-release-candidates.md)
+[Accepted ADR-017](adrs/adr-0017-publish-retained-release-candidates.md)
 records the new publication boundary.
 [Roadmap phase 6](roadmap.md#6-retained-release-candidates-and-trusted-publishing)
 tracks delivery; this design does not mark that work complete.
@@ -70,7 +71,9 @@ _Table 1: Normative terms._
 Version 1 targets crates.io and records a version for each crate. It supports
 single-crate and multi-crate workspaces, including virtual workspace roots.
 Lockstep versions are a caller policy, not a universal Rust workspace rule. The
-caller supplies its tag-to-release-set policy explicitly.
+caller supplies its tag-to-release-set policy explicitly. Ratified 2026-12-26 by
+[ADR-017](adrs/adr-0017-publish-retained-release-candidates.md) for roadmap
+task 6.1.1.
 
 Alternative registries, automatic crate creation, automatic yanking or
 unyanking, version bumping, binary installers, release-note generation, and
@@ -237,7 +240,7 @@ fixture manifests elsewhere in the archive are ordinary package content.
 Netsuke's current suffix-based manifest selection must not become the generic
 rule.[^7]
 
-| Resource                          | Proposed v1 limit                                                     | Exhaustion behaviour                            |
+| Resource                          | Ratified v1 limit                                                     | Exhaustion behaviour                            |
 | --------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------- |
 | Candidate manifest                | 1 MiB; 1–256 crates                                                   | Reject before registry access.                  |
 | Retained archive                  | 512 MiB compressed; 4 GiB expanded; 100,000 entries                   | Stop inspection and reject the candidate.       |
@@ -245,7 +248,7 @@ rule.[^7]
 | Registry observation              | 180 seconds per crate, bounded by the remaining command deadline      | Record unavailable evidence and stop admission. |
 | Authenticated publication session | 1,200 seconds, including upload, reconciliation, and dependency waits | Stop new uploads and report unfinished work.    |
 
-_Table 3: Proposed resource limits to ratify before implementation._
+_Table 3: Ratified v1 resource limits._
 
 The implementation streams uploads and downloads, bounds response bodies, and
 checks elapsed time while reading and writing. It also bounds temporary disk
@@ -276,11 +279,25 @@ silently become a verified release candidate. Cargo documents multi-package
 packaging and packaged-dependency verification, but the chosen minimum
 toolchain still needs the conformance evidence in §11.[^8]
 
+The minimum supported Cargo toolchain is tiered by release set: 1.84.0 for a
+single-crate release set and 1.90.0 for a multi-crate release set, which
+stabilized multi-package publishing. Every stable release from 1.84.0 through
+1.100.1 was tested for single-crate and from 1.90.0 through 1.100.1 for
+multi-crate; a newer toolchain needs renewed conformance evidence. Cargo 1.84.0
+always includes the lockfile; 1.83.0 omitted it for a library-only crate.
+Because `cargo package --registry` is unstable before 1.90.0, single-crate
+preparation confines the registry with
+`--config 'registry.default="crates-io"'`; Cargo 1.89.0 does not enforce an
+excluding `package.publish` list under that default, so preparation rejects it
+independently, and 1.84.0's normalized manifest table order is an enumerated
+normalization for the metadata gate.
+
 The candidate graph includes the publication prerequisites Cargo requires for
-the selected manifests and toolchain. Target-specific and optional dependency
-edges must not disappear merely because the runner uses another platform or
-feature set. Development dependencies follow Cargo's publication rules rather
-than a blanket assumption that every dependency kind imposes the same order. An
+the selected manifests and toolchain. Renamed, optional, build, and
+target-specific dependency edges must not disappear merely because the runner
+uses another platform or feature set. A versioned development dependency is an
+edge; a path-only development dependency is stripped by Cargo and is not. A
+non-development path dependency without a version fails before packaging. An
 explicit `publish.order` must cover the release set and respect those edges; an
 invalid order fails before any registry write. Current Lading only validates
 the explicit list's coverage, duplicates, and names.[^9]
@@ -292,19 +309,21 @@ to that commit, and applies its protected-branch or required-check policy.
 Branch ancestry alone proves neither successful checks nor reviewer approval.
 Tag/version agreement remains the selected caller policy for the release set.
 
-Issue #379 already tracks optional provenance checks for the existing live
-publisher. Phase 6 should reuse that work's Git observations where suitable,
-without changing its compatibility policy or treating it as complete. Strict
-candidate admission is a separate caller contract.[^10]
+Issue #379 landed optional provenance checks for the existing live publisher
+and closed on 2026-12-05. Phase 6 may reuse that work's Git observations where
+suitable, without changing its compatibility policy. Strict candidate admission
+is a separate caller contract.[^10]
 
-Safe Git reconstruction must preserve Cargo's file-selection context and
+Version 1 reconstructs an ordinary Git root, meaning a standalone repository
+whose workspace root is the repository root, self-containedly for packaging. It
+refuses linked worktrees, nested workspaces, and any layout without
+self-contained reconstruction before packaging, naming the limitation. Safe Git
+reconstruction must preserve Cargo's file-selection context and
 repository-relative paths. Copying a linked worktree's `.git` file or omitting
-a parent repository's metadata is insufficient. The first preparation slice
-must either reconstruct these layouts in a self-contained disposable Git
-repository or reject the unsupported layout before packaging, naming the
-limitation. It must never follow a copied Git pointer back into a mutable
-source checkout. The existing `stage_exclude = []` workaround only documents
-the standalone workspace-root `.git` directory case.[^11]
+a parent repository's metadata is insufficient. It must never follow a copied
+Git pointer back into a mutable source checkout. The existing
+`stage_exclude = []` workaround only documents the standalone workspace-root
+`.git` directory case.[^11]
 
 Cargo's `.cargo_vcs_info.json` provides a consistency observation, not proof
 that archive contents match the source commit. Where metadata exists, the
@@ -376,12 +395,18 @@ explicitly.[^13]
 The pre-authentication survey validates the whole candidate and derives all
 upload metadata before the shared composite requests a registry credential. The
 publishing process repeats that validation before its first authenticated
-write. Both read each normalized packaged manifest and its packaged README,
-never the source checkout. Dependency names, renames, requirements, kinds,
-targets, optional/default-feature flags, feature definitions, registry fields,
-licence data, links, and Rust-version metadata must match Cargo's publication
-payload for the supported toolchain range. Unsupported metadata fails before
-the first upload.
+write. Both read each normalized packaged root manifest and its packaged
+README, never the source checkout. Dependency names, aliases, requirements,
+kinds, targets, optional/default-feature flags, feature definitions, registry
+fields, licence data, links, and Rust-version metadata must match Cargo's
+publication payload for each supported Cargo version, compared against
+submissions captured at a fixture registry (6.3.1). Differences are permitted
+only when enumerated as normalization; selection of a decoy manifest as the
+root manifest, unexplained differences, and unsupported metadata fail before
+the first upload. The normalized manifest's table order may differ between
+Cargo versions (for example `[lib]` before `[features]` on 1.84.0 and the
+reverse from 1.85.0); that ordering is an enumerated normalization, not a
+semantic difference. Length framing and the exact archive receipt are 6.3.2.
 
 The transport implements Cargo's documented `PUT /api/v1/crates/new` framing: a
 32-bit little-endian metadata length, metadata JSON, a 32-bit little-endian
@@ -648,9 +673,9 @@ than inferred from simulated tests.
 
 ## 12. Decisions and ratification gates
 
-[ADR-017](adrs/adr-0017-publish-retained-release-candidates.md) proposes
-retained archives as the publication input, a portable Lading core, and
-caller-owned GitHub authority. It leaves ADR-016's existing command intact.
+[ADR-017](adrs/adr-0017-publish-retained-release-candidates.md) accepted on
+2026-12-26 retained archives as the publication input, a portable Lading core,
+and caller-owned GitHub authority. It leaves ADR-016's existing command intact.
 
 The main rejected alternatives are rebuilding with `cargo publish`, moving all
 registry policy into action scripts, and treating post-upload comparison as
@@ -660,26 +685,29 @@ post-upload comparison detects a bad irreversible effect after it occurred.
 Direct retained upload instead assumes responsibility for Cargo metadata
 compatibility, which the conformance gate must justify.
 
-Before implementing the public contract, maintainers must ratify:
+The 6.1.1 ratification (2026-12-26, with the tiered Cargo floor) settled:
 
 - The candidate/report schemas, exit semantics, resource limits, and minimum
-  supported Cargo toolchain, including multi-package verification.
+  supported Cargo toolchain: Cargo 1.84.0 minimum for a single-crate release
+  set and Cargo 1.90.0 minimum for a multi-crate release set, tested through
+  1.100.1 (see
+  [ADR-017 amendments](adrs/adr-0017-publish-retained-release-candidates.md#amendments)).
 - The complete dependency-edge rules and upload-metadata compatibility
   envelope, with failure before publication for unsupported cases.
-- The first supported Git layouts and the explicit refusal policy for layouts
-  without faithful reconstruction.
+- The first supported Git layouts (ordinary self-contained roots) and the
+  explicit refusal policy for layouts without faithful reconstruction.
 - The producer-receipt contract and the caller's tag/version and required-check
   policies; these cannot be inferred from candidate assertions.
-- The exact released Lading and shared-action pins admitted by consumers, plus
-  the enrolment and controlled release acceptance procedure.
+- The responsibility split: exact released pins, enrolment, and controlled
+  release acceptance belong to the 6.5–6.6 owners, with the owner's agreement
+  to that timing recorded in the 6.1.1 ExecPlan.
 
-These gates become early phase 6 tasks, not claims that the design has already
-passed them. Alternative registries, automatic first-crate bootstrap,
-cross-repository release transactions, signing and attestations, and binary
-release generalization remain deferred. Phase 6's completion criterion is the
-specified crates.io path, demonstrated by retained candidates, resumable
-multi-crate publication, independent evidence, and the planned Wireframe and
-Netsuke crate-lane migrations.
+Alternative registries, automatic first-crate bootstrap, cross-repository
+release transactions, signing and attestations, and binary release
+generalization remain deferred. Phase 6's completion criterion is the specified
+crates.io path, demonstrated by retained candidates, resumable multi-crate
+publication, independent evidence, and the planned Wireframe and Netsuke
+crate-lane migrations.
 
 ## References
 
@@ -722,9 +750,8 @@ and platform documentation was checked on 2026-12-02.
 [^9]: Lading
       [configured publication order](https://github.com/leynos/lading/blob/a6877a59f9d59afe0560cee92437edc29ac08c55/lading/commands/publish_plan.py).
 
-[^10]: Lading [issue #379](https://github.com/leynos/lading/issues/379) and its
-    [implementation tracking comment](https://github.com/leynos/lading/issues/379#issuecomment-7266618938).
-    This design integrates that work without claiming to close the issue.
+[^10]: Lading [issue #379](https://github.com/leynos/lading/issues/379), closed
+    on 2026-12-05 by the optional provenance checks now in the live publisher.
 
 [^11]: Lading
        [users' guide](https://github.com/leynos/lading/blob/a6877a59f9d59afe0560cee92437edc29ac08c55/docs/users-guide.md),

@@ -126,14 +126,9 @@ jobs:
 
       - name: Install the YAML lint tools
         uses: leynos/shared-actions/.github/actions/install-yaml-lint@a108423efa7fb83565089449f2647d34286a48a4
+      # Also runs the dead-code and duplication gates, at the Makefile's pin.
       - name: Run linters, including Skylos dead-code detection
         run: make lint
-
-      - name: Dead-code gate
-        uses: leynos/shared-actions/.github/actions/df12-skylos@a0519a1476ab769ca7b8badfa794f3751213f1ea
-
-      - name: Duplication gate
-        uses: leynos/shared-actions/.github/actions/df12-duplication@a0519a1476ab769ca7b8badfa794f3751213f1ea
 
       - name: Run typechecker
         run: make typecheck

@@ -20,6 +20,9 @@ family and the report is not capped. Statements below about `top = 30` or a
 ranking bound describe the earlier decision; at `top = 0` they no longer apply.
 The 10 families reported at `top = 0` were already allowed.
 
+Update, 2026-12-24: CI runs the gate through `make lint` only. The separate
+action ran it a second time, at another version.
+
 ## Date
 
 2026-09-26
