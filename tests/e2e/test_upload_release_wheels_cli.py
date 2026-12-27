@@ -207,7 +207,7 @@ def test_a_missing_directory_is_reported_as_such(tmp_path: Path, stub: GhStub) -
 @pytest.mark.parametrize("mode", ["repository", "standalone"])
 @pytest.mark.parametrize("arguments", [(), ("--directory", "dist")])
 def test_the_tag_is_required(
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     stub: GhStub,
     mode: typ.Literal["repository", "standalone"],
     arguments: tuple[str, ...],
@@ -224,6 +224,7 @@ def test_the_tag_is_required(
     locally; before that, a CI run inherited the branch name as its tag and
     only failed for some other reason.
     """
+    monkeypatch.setenv("GITHUB_REF_NAME", "inherited-tag")
     environment = isolated_environment(stub)
     result = run_uploader(mode, environment, *arguments)
 
@@ -280,6 +281,11 @@ def test_a_successful_step_reports_its_outcome(tmp_path: Path, stub: GhStub) -> 
     )
 
     assert result.exit_code == 0, result.stderr
+    calls = stub.calls()
+    assert calls, "the uploader never reached gh"
+    assert set(calls[0].actions_variables) == {"GITHUB_REF_NAME", "GITHUB_OUTPUT"}, (
+        "explicit Actions settings must reach the recording child"
+    )
     summary = _outcome_line(result.stderr)
     assert summary["outcome"] == "success", summary
     assert summary["distributions"] == 2, summary
@@ -337,3 +343,32 @@ def _prepare_scenario(tmp_path: Path, scenario: str) -> Path:
         case _:
             pass  # "absent": the directory is deliberately never created
     return directory
+
+
+@pytest.mark.parametrize("mode", ["repository", "standalone"])
+def test_parent_actions_settings_stay_out_of_the_upload(
+    tmp_path: Path,
+    stub: GhStub,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: typ.Literal["repository", "standalone"],
+) -> None:
+    """Only explicit overrides may reach the uploader and its gh child."""
+    dist = tmp_path / "dist"
+    make_wheel(dist, "a-1.0-py3-none-any.whl")
+    output = tmp_path / "output"
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_REF_NAME", "parent-tag")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    result = run_uploader(
+        mode, isolated_environment(stub), "--tag", STUB_TAG, "--directory", str(dist)
+    )
+    assert result.ok, result.stderr
+    assert not output.exists(), "the uploader wrote to the parent's output"
+    assert not summary.exists(), "the uploader wrote to the parent's summary"
+    calls = stub.calls()
+    assert calls, "the uploader never reached gh"
+    for call in calls:
+        assert not call.actions_variables, (
+            f"unexpected variables {call.actions_variables}"
+        )

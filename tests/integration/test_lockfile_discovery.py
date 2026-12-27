@@ -6,6 +6,7 @@ the internals, so the git and filesystem integrations are covered rather
 than mocked layouts.
 """
 
+import shutil
 import typing as typ
 
 import pytest
@@ -22,8 +23,10 @@ pytestmark = pytest.mark.timeout(60)
 
 def _git(repo: Path, *args: str) -> None:
     """Run a git command in ``repo`` and fail loudly on error."""
+    git = shutil.which("git")
+    assert git is not None, "lockfile discovery needs Git on the parent PATH"
     test_commands.run_checked(
-        ["git", *args],
+        [git, *args],
         cwd=repo,
         env={
             "GIT_AUTHOR_NAME": "test",
@@ -99,3 +102,19 @@ def test_discovery_raises_for_non_git_directory(tmp_path: Path) -> None:
 
     with pytest.raises(lockfile.NotAGitRepositoryError):
         lockfile.discover_tracked_lockfiles(workspace, subprocess_runner)
+
+
+def test_git_binding_precedes_child_path_restriction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Git installation outside the child's path still gets the isolated path."""
+    git = tmp_path / "git"
+    git.write_text('#!/bin/sh\nprintf "%s" "$PATH" > observed-path\n', encoding="utf-8")
+    git.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    _git(tmp_path, "--version")
+    observed = tmp_path / "observed-path"
+    assert observed.exists(), "the fixture bypassed the selected Git installation"
+    assert observed.read_text(encoding="utf-8") == "/usr/bin:/bin", (
+        "unexpected child PATH"
+    )

@@ -85,6 +85,10 @@ call = {{
     "argv": argv,
     "saw_gh_token": "GH_TOKEN" in os.environ,
     "saw_github_token": "GITHUB_TOKEN" in os.environ,
+    "actions_variables": [
+        key for key in ("GITHUB_REF_NAME", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY")
+        if key in os.environ
+    ],
     "sentinel": os.environ.get({sentinel!r}),
     "gh_config_dir": os.environ.get("GH_CONFIG_DIR"),
     "virtual_env": os.environ.get("VIRTUAL_ENV"),
@@ -108,6 +112,7 @@ class GhCall:
     argv: tuple[str, ...]
     saw_gh_token: bool
     saw_github_token: bool
+    actions_variables: tuple[str, ...]
     sentinel: str | None
     gh_config_dir: str | None
     virtual_env: str | None
@@ -149,6 +154,7 @@ class GhStub:
                 argv=tuple(entry["argv"]),
                 saw_gh_token=entry["saw_gh_token"],
                 saw_github_token=entry["saw_github_token"],
+                actions_variables=tuple(entry["actions_variables"]),
                 sentinel=entry["sentinel"],
                 gh_config_dir=entry["gh_config_dir"],
                 virtual_env=entry["virtual_env"],

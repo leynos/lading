@@ -88,6 +88,13 @@ block the affected milestone.
   the standalone upload and inspect every recorded call. Shortening the Cargo
   fixture docstring brought its module below 400 lines.
 
+- [x] The next assessment identified one explicit parent binding. Lockfile
+  setup must select Git before narrowing the child's search path. The new test
+  failed when the host Git bypassed the selected fixture. Both uploader modes
+  now exercise a planted parent tag, output path and step summary. The
+  recording child observes variable names only. All 40 focused cases passed in
+  `/tmp/l532-actions-green`.
+
 ## Surprises & discoveries
 
 The phase introduction predates PR #453[^3]. That change adopted beta3 and
