@@ -81,6 +81,13 @@ block the affected milestone.
   including the missing-marker check that verifies the child PID is gone.
 - [x] Phase 2. Migrate test commands and resolve every remaining direct call.
 
+- [x] 2026-12-27. The hosted assessment exposed parent-path binding and a
+  missing credential witness. The new recording-stub regression failed when the
+  parent stub ran. Resolve each executable against the child's working
+  directory and search path without caching. Plant both synthetic tokens before
+  the standalone upload and inspect every recorded call. Shortening the Cargo
+  fixture docstring brought its module below 400 lines.
+
 ## Surprises & discoveries
 
 The phase introduction predates PR #453[^3]. That change adopted beta3 and

@@ -300,3 +300,20 @@ def test_the_uploader_runs_the_script_through_the_chosen_interpreter(
     assert calls[1].argv[3:] == (str(dist / "lading-0.0.0-py3-none-any.whl"),), (
         "the selected interpreter should upload the built wheel after inspection"
     )
+
+
+def test_each_child_path_selects_its_own_stub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Changing the child's search path must override prior and parent bindings."""
+    parent = install_gh_stub(tmp_path / "parent")
+    monkeypatch.setenv("PATH", str(parent.bin_directory), prepend=os.pathsep)
+    for name in ("first", "second"):
+        child = install_gh_stub(tmp_path / name)
+        environment = isolated_environment(child)
+        environment["PATH"] = "bin"
+        test_commands.run_checked(
+            ["gh", "release", "view"], cwd=child.bin_directory.parent, env=environment
+        )
+        assert not parent.calls(), "the parent executable shadowed the child's stub"
+        assert len(child.calls()) == 1, f"the {name} stub did not receive its call"

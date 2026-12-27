@@ -160,19 +160,10 @@ def given_a_rejecting_stub(tmp_path: Path) -> GhStub:
     )
 
 
-@given(
-    'the parent environment holds a GH_TOKEN and the sentinel "LADING_STUB_SENTINEL"'
-)
-def given_the_parent_holds_a_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Put a credential and a sentinel in the parent, for the child to inherit one.
-
-    Both are set here rather than handed to the helper. The token proves
-    removal and the sentinel proves inheritance, so the pair distinguishes a
-    helper that strips everything from one that strips only the credentials.
-    Neither value reaches the environment builder as an argument, so both
-    assertions can fail: a helper that wrote the sentinel itself would make
-    "the child saw it" unfalsifiable.
-    """
+@given('the parent holds both GitHub tokens and the sentinel "LADING_STUB_SENTINEL"')
+def given_the_parent_holds_both_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plant both credentials and a sentinel to distinguish selective removal."""
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic-github-token")
     monkeypatch.setenv("GH_TOKEN", "ghp_this_must_not_reach_the_child")
     monkeypatch.setenv(SENTINEL_VARIABLE, _INHERITED_SENTINEL)
 
@@ -270,18 +261,16 @@ def then_gh_saw_the_sentinel(gh_stub: GhStub) -> None:
 def then_gh_saw_no_credentials(gh_stub: GhStub) -> None:
     """Assert neither credential reached the child, and its config is empty.
 
-    The parent holds ``GH_TOKEN``, so this compares the child's record with a
-    token that really was set: a helper that simply never exported one would
-    pass an absence check without protecting anything.
+    Both tokens were present in the parent when the uploader started.
     """
     calls = gh_stub.calls()
     assert calls, "the uploader never reached gh"
-    call = calls[0]
-    assert not call.saw_gh_token, "GH_TOKEN reached the child, which must never happen"
-    assert not call.saw_github_token, "GITHUB_TOKEN reached the child"
-    assert call.gh_config_dir is not None, "the child kept the machine's gh login"
-    config = Path(call.gh_config_dir)
-    assert not list(config.iterdir()), f"{config} is not an empty directory"
+    for call in calls:
+        assert not call.saw_gh_token, "GH_TOKEN reached the child"
+        assert not call.saw_github_token, "GITHUB_TOKEN reached the child"
+        assert call.gh_config_dir is not None, "the child kept the machine's gh login"
+        config = Path(call.gh_config_dir)
+        assert not list(config.iterdir()), f"{config} is not an empty directory"
 
 
 @then('no recorded gh call is "release create" or "release edit"')

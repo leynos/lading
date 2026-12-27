@@ -22,7 +22,7 @@ Feature: Standalone release wheel upload through the cuprum beta
 
   Scenario: gh inherits the environment but never credentials
     Given a recording gh stub that exits 0
-    And the parent environment holds a GH_TOKEN and the sentinel "LADING_STUB_SENTINEL"
+    And the parent holds both GitHub tokens and the sentinel "LADING_STUB_SENTINEL"
     When the uploader runs standalone for tag "v0.0.0-stub"
     Then gh saw the sentinel "LADING_STUB_SENTINEL"
     And gh saw no GH_TOKEN or GITHUB_TOKEN and an empty GH_CONFIG_DIR

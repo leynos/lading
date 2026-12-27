@@ -158,20 +158,7 @@ class E2EExpectationError(AssertionError):
 
 
 def _isolated_cargo_environment() -> tuple[dict[str, str], Path]:
-    """Return a child environment with fake credentials and its Cargo home.
-
-    A live publish resolves registry credentials before the pre-flight, so a
-    host token must not leak into a scenario and an absent host token must not
-    fail an unrelated scenario. Every registry variable the parent process
-    holds is dropped and ``CARGO_HOME`` points at a temporary directory
-    holding a token file.
-
-    Returns
-    -------
-    tuple[dict[str, str], Path]
-        The child process environment and the temporary Cargo home that the
-        caller must remove.
-    """
+    """Isolate registry credentials and return the Cargo home for caller cleanup."""
     environment = {
         name: value
         for name, value in os.environ.items()

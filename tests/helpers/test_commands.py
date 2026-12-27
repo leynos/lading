@@ -19,7 +19,6 @@ import contextlib
 import os
 import shutil
 import sys
-from functools import cache
 from pathlib import Path
 
 from cuprum import (
@@ -40,10 +39,12 @@ from cuprum.context import EnvMode
 DEFAULT_TIMEOUT_SECONDS = 120.0
 
 
-@cache
-def _resolved(program: str) -> Program:
-    """Return ``program`` as an absolute-path ``Program``, or fail loudly."""
-    found = shutil.which(program)
+def _resolved(program: str, env: dict[str, str], cwd: str | Path | None) -> Program:
+    """Bind the executable using the child's search path and working directory."""
+    directory = Path.cwd() if cwd is None else Path(cwd).absolute()
+    search = os.pathsep.join(str(directory / part) for part in os.get_exec_path(env))
+    candidate = str(directory / program) if Path(program).name != program else program
+    found = shutil.which(candidate, path=search)
     assert found is not None, f"fixture needs {program!r} on PATH"
     return Program(found)
 
@@ -106,7 +107,7 @@ async def ready_python(
     A stale marker or premature exit raises an assertion failure.
     """
     assert not ready.exists(), f"stale readiness marker {ready}"
-    program = _resolved(sys.executable)
+    program = Program(sys.executable)
     catalogue = _catalogue(program)
     with scoped(catalogue=catalogue):
         command = sh.make(program, catalogue=catalogue)(*args, str(ready))
@@ -158,10 +159,10 @@ def run(
     >>> outcome.ok
     True
     """
-    program = _resolved(command[0])
+    child_env = dict(os.environ) if env is None else dict(env)
+    program = _resolved(command[0], child_env, cwd)
     catalogue = _catalogue(program)
     args = tuple(command[1:])
-    child_env = dict(os.environ) if env is None else dict(env)
     with scoped(catalogue=catalogue):
         return (
             sh
