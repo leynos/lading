@@ -104,7 +104,7 @@ async def _terminate_staged(
     # watch.
     staged_copy = build_directory / "workspace"
     async with test_commands.ready_python(
-        source, ready=tmp_path / "ready", cwd=REPOSITORY_ROOT
+        ("-c", source), ready=tmp_path / "ready", cwd=REPOSITORY_ROOT
     ) as process:
         assert staged_copy.is_dir(), "the probe did not stage anything"
         started = time.monotonic()
@@ -188,6 +188,6 @@ time.sleep(60)
 async def _expect_no_readiness(tmp_path: Path, source: str, timeout: float) -> None:
     """Exercise failed handshakes without creating a staging tree."""
     async with test_commands.ready_python(
-        source, ready=tmp_path / "ready", timeout=timeout
+        ("-c", source), ready=tmp_path / "ready", timeout=timeout
     ):
         pytest.fail("the probe never announced readiness")

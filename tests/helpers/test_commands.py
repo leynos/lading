@@ -80,16 +80,15 @@ async def _wait_for_marker(
 
 @contextlib.asynccontextmanager
 async def ready_python(
-    source: str, *args: str, ready: Path, cwd: Path | None = None, timeout: float = 30
+    args: tuple[str, ...], *, ready: Path, cwd: Path | None = None, timeout: float = 30
 ) -> cabc.AsyncGenerator[RunningCommand]:
     """Own a Python probe until its caller finishes inspecting it.
 
     Parameters
     ----------
-    source : str
-        Python code that creates the final argument as a readiness marker.
-    *args : str
-        Arguments preceding the marker.
+    args : tuple[str, ...]
+        Interpreter arguments preceding the readiness marker. The probe must
+        create the file named by its final argument when ready.
     ready : Path
         Fresh absolute marker path in the test's temporary directory.
     cwd : Path | None
@@ -110,7 +109,7 @@ async def ready_python(
     program = _resolved(sys.executable)
     catalogue = _catalogue(program)
     with scoped(catalogue=catalogue):
-        command = sh.make(program, catalogue=catalogue)("-c", source, *args, str(ready))
+        command = sh.make(program, catalogue=catalogue)(*args, str(ready))
         context = ExecutionContext(cwd=cwd, cancel_grace=0.5)
         async with await command.start(context=context) as child:
             # Race the marker against settlement so a failed import is reported

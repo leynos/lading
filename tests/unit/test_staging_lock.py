@@ -110,7 +110,7 @@ def _staging_tree(location: Path, suffix: str) -> Path:
 async def _sweep_with_holder(tree: Path, *, abandon: bool) -> str:
     """Sweep while the claim is live or after a forced exit leaves a stale lock."""
     async with test_commands.ready_python(
-        _HOLDER, str(tree), staging_lock.__file__, ready=tree.parent / "ready"
+        ("-c", _HOLDER, str(tree), staging_lock.__file__), ready=tree.parent / "ready"
     ) as holder:
         if abandon:
             await holder.kill()
