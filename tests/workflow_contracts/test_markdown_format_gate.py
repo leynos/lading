@@ -241,7 +241,7 @@ def test_the_check_formats_tracked_and_untracked_markdown(tmp_path: Path) -> Non
     """
     git = shutil.which("git")
     assert git is not None, "git executable not found on PATH"
-    git = str(git)
+    git = str(Path(git).absolute())
     long_line = "word " * 40
     (tmp_path / "committed.md").write_text(f"# C\n\n{long_line}\n", encoding="utf-8")
     (tmp_path / "pending.md").write_text(f"# P\n\n{long_line}\n", encoding="utf-8")

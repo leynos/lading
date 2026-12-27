@@ -45,7 +45,7 @@ class _Repository:
 def _git_env(home: Path) -> dict[str, str]:
     """Return a Git environment isolated from the operator's configuration."""
     git = shutil.which("git")
-    git_directories = (str(Path(git).parent),) if git is not None else ()
+    git_directories = (str(Path(git).absolute().parent),) if git is not None else ()
     return {
         # The adapter invokes the bare name ``git``, so the directory the
         # fixture discovered must be on PATH as well as the usual fallbacks.

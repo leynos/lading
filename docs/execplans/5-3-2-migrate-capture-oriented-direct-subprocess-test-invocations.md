@@ -95,6 +95,11 @@ block the affected milestone.
   recording child observes variable names only. All 40 focused cases passed in
   `/tmp/l532-actions-green`.
 
+- [x] A relative parent search path reproduced a misplaced Git binding.
+  Capture the absolute parent selection before switching to the repository
+  directory. The lockfile regression covers both path forms. Apply the same
+  rule to explicit Git selections for provenance and Markdown formatting.
+
 ## Surprises & discoveries
 
 The phase introduction predates PR #453[^3]. That change adopted beta3 and
