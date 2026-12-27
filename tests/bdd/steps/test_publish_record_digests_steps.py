@@ -30,6 +30,7 @@ from tests.helpers.cargo_workspace import (
     create_adopting_workspace,
     run_checked,
     run_command,
+    warm_cargo_home,
     write_member,
 )
 
@@ -43,6 +44,9 @@ if typ.TYPE_CHECKING:
 pytestmark = [
     # Each scenario spawns several real Cargo processes.
     pytest.mark.timeout(300),
+    # pytest-bdd resolves a step's fixtures only when the step runs; asking
+    # here warms the Cargo home during setup, outside the timed scenario.
+    pytest.mark.usefixtures("cargo_home"),
     pytest.mark.skipif(
         shutil.which("cargo") is None or shutil.which("git") is None,
         reason="cargo and git are required for this test",
@@ -64,6 +68,7 @@ class _Release:
 
     root: Path
     scratch: Path
+    cargo_home: Path
     stage_exclude: tuple[str, ...] = (".git",)
 
     @property
@@ -141,7 +146,7 @@ class _Release:
         base = publish.PublishOptions(
             build_directory=self.scratch / "build",
             command_runner=self.run_command,
-            cargo_environment=CargoEnvironment(None, self.scratch / "cargo-home"),
+            cargo_environment=CargoEnvironment(None, self.cargo_home),
             published_digest_fetcher=_nothing_published,
         )
         return publish.run(
@@ -155,19 +160,33 @@ class _Release:
         )
 
 
+@pytest.fixture(scope="module")
+def cargo_home(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Provide one private, already initialized Cargo home for the module.
+
+    Returns
+    -------
+    Path
+        The warmed ``CARGO_HOME``.
+    """
+    home = tmp_path_factory.mktemp("cargo-home")
+    warm_cargo_home(home, tmp_path_factory.mktemp("cargo-warm-up"))
+    return home
+
+
 @given(
     "a committed Cargo workspace to record with an adopting and a plain crate",
     target_fixture="release",
 )
-def given_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Release:
-    """Create the workspace and keep Cargo offline in a private home."""
-    cargo_home = tmp_path / "cargo-home"
-    cargo_home.mkdir()
+def given_workspace(
+    tmp_path: Path, cargo_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> _Release:
+    """Create the workspace and keep Cargo offline in the warmed home."""
     monkeypatch.setenv("CARGO_HOME", str(cargo_home))
     monkeypatch.setenv("CARGO_NET_OFFLINE", "true")
     root = tmp_path / "workspace"
     create_adopting_workspace(root)
-    return _Release(root=root, scratch=tmp_path)
+    return _Release(root=root, scratch=tmp_path, cargo_home=cargo_home)
 
 
 @given(parsers.parse('a member "{name}" that depends on the unpublished "{sibling}"'))

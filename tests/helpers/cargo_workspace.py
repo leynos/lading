@@ -65,6 +65,36 @@ def write_member(root: Path, name: str, readme_line: str, readme: str) -> None:
     )
 
 
+def warm_cargo_home(home: Path, scratch: Path) -> None:
+    """Create the state Cargo writes on first use of an empty ``CARGO_HOME``.
+
+    The first command in a new home creates its cache-tracking database and
+    syncs it to disk, which takes seconds on a busy volume. Running one command
+    here, offline and on a crate without dependencies, keeps that out of the
+    tests that share the home.
+
+    Raises
+    ------
+    AssertionError
+        If Cargo cannot initialize the home.
+    """
+    package = scratch / "warm-up"
+    (package / "src").mkdir(parents=True)
+    (package / "src" / "lib.rs").write_text("", encoding="utf-8")
+    (package / "Cargo.toml").write_text(
+        '[package]\nname = "warm-up"\nversion = "0.1.0"\nedition = "2021"\n',
+        encoding="utf-8",
+    )
+    completed = run_command(
+        ("cargo", "generate-lockfile", "--offline"),
+        package,
+        {"CARGO_HOME": str(home)},
+    )
+    if completed.returncode != 0:
+        message = f"warming {home} failed: {completed.stderr}"
+        raise AssertionError(message)
+
+
 def create_adopting_workspace(root: Path) -> None:
     """Create, lock and commit a workspace with one README-adopting member.
 
