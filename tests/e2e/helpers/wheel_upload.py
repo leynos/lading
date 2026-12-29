@@ -17,14 +17,14 @@ from pathlib import Path
 from tests.helpers.gh_stub import GhStub, isolated_environment, run_uploader
 
 if typ.TYPE_CHECKING:
-    import subprocess
+    from cuprum import CapturedResult
 
 
 def run_repository_upload(
     stub: GhStub,
     *arguments: str,
     environment: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
+) -> CapturedResult:
     """Run the script the way the workflow does and capture its result.
 
     Parameters
@@ -38,7 +38,7 @@ def run_repository_upload(
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
+    CapturedResult
         The completed run.
     """
     child = isolated_environment(stub, extra=environment or {})

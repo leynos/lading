@@ -3143,9 +3143,18 @@ Cuprum also executes processes elsewhere in the tree, and those paths are
 independent of this port rather than instances of it:
 `tests/helpers/cuprum_harness.py` executes child interpreters via `run_child`
 to pin dependency behaviour, and `tests/helpers/test_commands.py` runs `git`,
-`make`, and the interpreter under a test-only catalogue for fixture setup.
-Neither routes through `CommandRunner`, and this policy neither governs nor
-migrates them.
+`make`, and the interpreter under a test-only catalogue for fixture setup. Keep
+these fixtures outside `CommandRunner`. Reuse `test_commands.run` for native
+captured results and `run_checked` for setup that must succeed. Supply the
+complete child environment when filtering inherited variables. A supplied
+mapping replaces the parent environment.
+
+For a staging probe that must remain alive during an assertion, use
+`async with test_commands.ready_python(...)`. The child creates the fresh
+marker named by its last argument after taking the lock or staging the copy.
+The helper watches for early exit and times out a missing handshake. Keep
+signals and waits inside the context. Its owner kills any remaining child and
+joins the wait task on exit. Use `run_checked` for a one-shot lock probe.
 
 The normative statement is
 [design §7.6](lading-design.md#76-adapter-compatibility-policy-step-515); [ADR-015](adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md)

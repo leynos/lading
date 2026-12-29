@@ -264,8 +264,10 @@ preserves by returning the raw value and printing it once.
 3. Run the published probe and the suite, one arm at a time. The probe sets its
    own rendering controls (`COLUMNS=40`, `LINES=24`, `TERM=dumb`, `NO_COLOR=1`)
    and removes `FORCE_COLOR` before it constructs an app, so it records the
-   same conditions from any shell. From
-   `docs/evidence/cyclopts-4-version-comparison/`:
+   same conditions from any shell. Keep both environments on the fixed base.
+   Run the archived probe from `docs/evidence/cyclopts-4-version-comparison/`
+   in a separate checkout of `9b1a2dbb`, then return to the base worktree for
+   the suite:
 
    ```shell
    /tmp/venv-cp324/bin/python probe.py > /tmp/results-3.24.0.json

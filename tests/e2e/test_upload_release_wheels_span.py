@@ -63,7 +63,7 @@ def test_a_real_invocation_emits_a_bounded_span_record(
         environment={"GITHUB_REF_NAME": "v1.2.3"},
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.exit_code == 0, result.stderr
     record = _span_line(result.stderr)
     assert record is not None, f"no span record in {result.stderr!r}"
     assert record["operation"] == "gh.invoke", record
@@ -97,7 +97,7 @@ def test_the_span_carries_no_argument_or_path(tmp_path: Path, stub: GhStub) -> N
         environment={"GITHUB_REF_NAME": "v9.9.9"},
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.exit_code == 0, result.stderr
     line = next(
         (
             line
@@ -132,7 +132,7 @@ def test_a_failed_invocation_still_emits_a_span(tmp_path: Path) -> None:
         environment={"GITHUB_REF_NAME": "v1.2.3"},
     )
 
-    assert result.returncode == 1, result.stderr
+    assert result.exit_code == 1, result.stderr
     record = _span_line(result.stderr)
     assert record is not None, f"no span record in {result.stderr!r}"
     assert record["failure_category"] == "non-zero-exit", record

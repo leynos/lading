@@ -13,12 +13,12 @@ without protecting anything, so the parent is given one first.
 import json
 import os
 import stat
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from tests.helpers import test_commands
 from tests.helpers.gh_stub import (
     SENTINEL_VARIABLE,
     STUB_TAG,
@@ -198,14 +198,12 @@ def test_the_stub_records_every_call(stub: GhStub) -> None:
     "called once" could never fail -- a stray second upload was invisible.
     """
     executable = stub.bin_directory / "gh"
-    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    test_commands.run(
         [sys.executable, str(executable), "release", "view"],
-        check=False,
         env=isolated_environment(stub),
     )
-    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    test_commands.run(
         [sys.executable, str(executable), "release", "upload"],
-        check=False,
         env=isolated_environment(stub),
     )
 
@@ -229,24 +227,20 @@ def test_the_stub_can_fail_with_a_chosen_diagnostic(tmp_path: Path) -> None:
         GhStubConfig(exit_code=1, stderr="HTTP 422: asset exists\n"),
     )
 
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    completed = test_commands.run(
         [sys.executable, str(stub.bin_directory / "gh"), "release", "upload"],
-        capture_output=True,
-        text=True,
-        check=False,
         env=isolated_environment(stub),
     )
 
-    assert completed.returncode == 1, completed
+    assert completed.exit_code == 1, completed
     assert completed.stderr == "HTTP 422: asset exists\n", completed.stderr
 
 
 def test_the_record_is_one_json_line_per_call(stub: GhStub) -> None:
     """The record stays parseable line-by-line, which ``calls()`` depends on."""
     executable = stub.bin_directory / "gh"
-    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    test_commands.run(
         [sys.executable, str(executable), "release", "view"],
-        check=False,
         env=isolated_environment(stub),
     )
 
@@ -265,9 +259,8 @@ def test_the_release_mutation_predicate_recognises_both_calls(stub: GhStub) -> N
         ("release", "edit", "v0.0.0-stub"),
         ("release", "upload", "v0.0.0-stub"),
     ):
-        subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+        test_commands.run(
             [sys.executable, str(executable), *arguments],
-            check=False,
             env=isolated_environment(stub),
         )
 
@@ -295,7 +288,7 @@ def test_the_uploader_runs_the_script_through_the_chosen_interpreter(
 
     completed = run_uploader("repository", environment, "--directory", str(dist))
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     calls = stub.calls()
     assert len(calls) == 2, calls
     assert calls[0].argv[:3] == ("release", "view", _IMPOSSIBLE_TAG), calls[0]
@@ -307,3 +300,20 @@ def test_the_uploader_runs_the_script_through_the_chosen_interpreter(
     assert calls[1].argv[3:] == (str(dist / "lading-0.0.0-py3-none-any.whl"),), (
         "the selected interpreter should upload the built wheel after inspection"
     )
+
+
+def test_each_child_path_selects_its_own_stub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Changing the child's search path must override prior and parent bindings."""
+    parent = install_gh_stub(tmp_path / "parent")
+    monkeypatch.setenv("PATH", str(parent.bin_directory), prepend=os.pathsep)
+    for name in ("first", "second"):
+        child = install_gh_stub(tmp_path / name)
+        environment = isolated_environment(child)
+        environment["PATH"] = "bin"
+        test_commands.run_checked(
+            ["gh", "release", "view"], cwd=child.bin_directory.parent, env=environment
+        )
+        assert not parent.calls(), "the parent executable shadowed the child's stub"
+        assert len(child.calls()) == 1, f"the {name} stub did not receive its call"

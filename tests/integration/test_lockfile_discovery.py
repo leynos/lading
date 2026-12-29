@@ -7,31 +7,25 @@ than mocked layouts.
 """
 
 import shutil
-import subprocess
-import typing as typ
+from pathlib import Path
 
 import pytest
 
 from lading.commands import lockfile
 from lading.runtime import subprocess_runner
-
-if typ.TYPE_CHECKING:
-    from pathlib import Path
+from tests.helpers import test_commands
+from tests.helpers.cwd import chdir_for_test
 
 pytestmark = pytest.mark.timeout(60)
 
 
-_GIT_EXECUTABLE = shutil.which("git") or "/usr/bin/git"
-
-
 def _git(repo: Path, *args: str) -> None:
     """Run a git command in ``repo`` and fail loudly on error."""
-    # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, test fixture setup
-    subprocess.run(
-        (_GIT_EXECUTABLE, *args),
+    git = shutil.which("git")
+    assert git is not None, "lockfile discovery needs Git on the parent PATH"
+    test_commands.run_checked(
+        [str(Path(git).absolute()), *args],
         cwd=repo,
-        check=True,
-        capture_output=True,
         env={
             "GIT_AUTHOR_NAME": "test",
             "GIT_AUTHOR_EMAIL": "test@example.com",
@@ -106,3 +100,26 @@ def test_discovery_raises_for_non_git_directory(tmp_path: Path) -> None:
 
     with pytest.raises(lockfile.NotAGitRepositoryError):
         lockfile.discover_tracked_lockfiles(workspace, subprocess_runner)
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_git_binding_precedes_child_path_restriction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, relative: bool
+) -> None:
+    """A Git installation outside the child's path still gets the isolated path."""
+    chdir_for_test(monkeypatch, tmp_path)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    git = tools / "git"
+    git.write_text('#!/bin/sh\nprintf "%s" "$PATH" > observed-path\n', encoding="utf-8")
+    git.chmod(0o700)
+    search = tools.name if relative else str(tools)
+    monkeypatch.setenv("PATH", search)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "--version")
+    observed = repo / "observed-path"
+    assert observed.exists(), "the fixture bypassed the selected Git installation"
+    assert observed.read_text(encoding="utf-8") == "/usr/bin:/bin", (
+        "unexpected child PATH"
+    )

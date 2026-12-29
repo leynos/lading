@@ -4,7 +4,6 @@ import collections.abc as cabc
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import typing as typ
@@ -12,8 +11,11 @@ from pathlib import Path
 
 from tomlkit.items import InlineTable, Item, Table
 
+from tests.helpers import test_commands
+
 if typ.TYPE_CHECKING:  # pragma: no cover
     from cmd_mox import CmdMox
+    from cuprum import CapturedResult
 
     from tests.e2e.helpers import workspace_builder
 
@@ -156,20 +158,7 @@ class E2EExpectationError(AssertionError):
 
 
 def _isolated_cargo_environment() -> tuple[dict[str, str], Path]:
-    """Return a child environment with fake credentials and its Cargo home.
-
-    A live publish resolves registry credentials before the pre-flight, so a
-    host token must not leak into a scenario and an absent host token must not
-    fail an unrelated scenario. Every registry variable the parent process
-    holds is dropped and ``CARGO_HOME`` points at a temporary directory
-    holding a token file.
-
-    Returns
-    -------
-    tuple[dict[str, str], Path]
-        The child process environment and the temporary Cargo home that the
-        caller must remove.
-    """
+    """Isolate registry credentials and return the Cargo home for caller cleanup."""
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -183,16 +172,13 @@ def _isolated_cargo_environment() -> tuple[dict[str, str], Path]:
     return environment, cargo_home
 
 
-def run_child_process(
-    repo_root: Path, *command: str
-) -> subprocess.CompletedProcess[str]:
+def run_child_process(repo_root: Path, *command: str) -> CapturedResult:
     """Run ``command`` in ``repo_root`` with the E2E child's environment.
 
     The child receives an isolated ``CARGO_HOME`` holding a fake token and no
-    registry variable inherited from this process. :func:`subprocess.run` is
-    used rather than Plumbum because Plumbum 2.x merges the caller's ``env``
-    into its own snapshot of the parent environment; a host
-    ``CARGO_REGISTRY_TOKEN`` would then survive the filtering that keeps the
+    registry variable inherited from this process. The command runs through
+    the test-only cuprum catalogue with an exact environment, so a host
+    ``CARGO_REGISTRY_TOKEN`` cannot survive the filtering that keeps the
     fixture deterministic.
 
     Parameters
@@ -204,7 +190,7 @@ def run_child_process(
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
+    CapturedResult
         The completed process, including its captured streams.
 
     Examples
@@ -217,14 +203,7 @@ def run_child_process(
     """
     environment, cargo_home = _isolated_cargo_environment()
     try:
-        return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - explicit shell-free argv list
-            list(command),
-            check=False,
-            cwd=str(repo_root),
-            env=environment,
-            capture_output=True,
-            text=True,
-        )
+        return test_commands.run(list(command), cwd=repo_root, env=environment)
     finally:
         shutil.rmtree(cargo_home, ignore_errors=True)
 
@@ -276,7 +255,7 @@ def run_cli(repo_root: Path, workspace_root: Path, *args: str) -> _CliRunResult:
     completed = run_child_process(repo_root, *command)
     return {
         "command": command,
-        "returncode": completed.returncode,
+        "returncode": completed.exit_code,
         "stdout": completed.stdout,
         "stderr": completed.stderr,
         "workspace_root": workspace_root,

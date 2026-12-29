@@ -23,12 +23,11 @@ repository must satisfy; that one owns whether the reading is correct.
 """
 
 import collections.abc as cabc
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.helpers import test_commands
 from tests.helpers.cuprum_pin import declared_pin, pin_from
 from tests.helpers.cuprum_selection import (
     installed_version,
@@ -36,11 +35,6 @@ from tests.helpers.cuprum_selection import (
     lock_specifier,
     script_requirements,
 )
-
-#: The lock commands are resolved to a full path rather than left to ``PATH``
-#: lookup at exec time.
-UV_BINARY = shutil.which("uv") or "uv"
-GIT_BINARY = shutil.which("git") or "git"
 
 #: The two committed-state freshness checks both need the index, and both are
 #: skipped for the same reason when it is absent.
@@ -164,15 +158,12 @@ def _committed(path: Path) -> str:
         reported as such rather than as a stale lock.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by the assert below
     relative = path.relative_to(REPOSITORY_ROOT).as_posix()
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
-        [GIT_BINARY, "show", f":{relative}"],
-        capture_output=True,
-        text=True,
-        check=False,
+    completed = test_commands.run(
+        ["git", "show", f":{relative}"],
         cwd=REPOSITORY_ROOT,
         timeout=45,
     )
-    assert completed.returncode == 0, (
+    assert completed.exit_code == 0, (
         f"could not read the committed {relative} from the index; git said:\n"
         f"{completed.stderr}"
     )
@@ -206,15 +197,12 @@ def _uv_lock_in(
         the alternative is an opaque exit status that cannot be told apart
         from a network failure or a missing file.
     """  # ruff: ignore[docstring-extraneous-exception]  # raised by the assert below
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
-        [UV_BINARY, "lock", *arguments, "--check"],
-        capture_output=True,
-        text=True,
-        check=False,
+    completed = test_commands.run(
+        ["uv", "lock", *arguments, "--check"],
         cwd=cwd,
         timeout=45,
     )
-    assert completed.returncode == 0, (
+    assert completed.exit_code == 0, (
         f"{site} is stale as committed; run 'uv lock {' '.join(arguments)}'. "
         f"uv said:\n{completed.stdout}{completed.stderr}"
     )

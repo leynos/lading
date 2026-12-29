@@ -17,9 +17,13 @@ neither a Makefile nor the project metadata the parse-time detection reads.
 """
 
 import os
-import shutil
-import subprocess
+import typing as typ
 from pathlib import Path
+
+from tests.helpers import test_commands
+
+if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = REPOSITORY_ROOT / "Makefile"
@@ -42,13 +46,6 @@ PRUNED_DIRECTORIES = (
 )
 
 
-def _make_executable() -> str:
-    """Return the PATH-resolved ``make`` binary."""
-    make = shutil.which("make")
-    assert make is not None, "make executable not found on PATH"
-    return make
-
-
 def _makefile_text(*, comments: bool) -> str:
     """Return the Makefile with continuations joined, comments kept or dropped."""
     text = MAKEFILE_PATH.read_text(encoding="utf-8").replace("\\\n", " ")
@@ -68,31 +65,20 @@ def _makefile_assignment(name: str) -> list[str]:
     raise AssertionError(message)
 
 
-def _run_make(
-    argv: list[str], *, env: dict[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
+def _run_make(argv: list[str], *, env: dict[str, str] | None = None) -> CapturedResult:
     """Run ``make`` for the repository Makefile with ``argv`` appended."""
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv list using the PATH-resolved make binary
-        [
-            _make_executable(),
-            # A nested make prints its directory, which may contain a tool's name.
-            "--no-print-directory",
-            "-f",
-            str(MAKEFILE_PATH),
-            *argv,
-        ],
+    return test_commands.run(
+        # A nested make may print a directory containing a tool name.
+        ["make", "--no-print-directory", "-f", str(MAKEFILE_PATH), *argv],
         cwd=REPOSITORY_ROOT,
         env=dict(os.environ) | (env or {}),
-        capture_output=True,
-        text=True,
-        check=False,
     )
 
 
 def _rendered(argv: list[str]) -> str:
     """Return ``make``'s rendered recipe for ``argv`` with continuations joined."""
     completed = _run_make(argv)
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     return completed.stdout.replace("\\\n", " ")
 
 
@@ -230,7 +216,7 @@ def test_a_failing_shebang_reader_stops_the_build(tmp_path: Path) -> None:
 
     for target in ("lint", "typecheck"):
         control = _run_make(["-n", target, roots])
-        assert control.returncode == 0, control.stderr
+        assert control.exit_code == 0, control.stderr
         assert str(root) in control.stdout, (
             f"the control run for `make {target}` must render the fixture "
             f"sources, or the stub run proves nothing about them"
@@ -238,7 +224,7 @@ def test_a_failing_shebang_reader_stops_the_build(tmp_path: Path) -> None:
 
         failed = _run_make(["-n", target, roots], env=stubbed)
 
-        assert failed.returncode != 0, (
+        assert failed.exit_code != 0, (
             f"a shebang reader that cannot read a file must fail discovery for "
             f"`make {target}`; the guard exists so no gate ever runs over a "
             f"truncated list"

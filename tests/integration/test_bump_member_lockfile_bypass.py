@@ -10,7 +10,6 @@ output.
 
 import os
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ from lading.commands.bump_lockfile_planning import (
     plan_lockfiles,
 )
 from lading.workspace.confined_discovery import load_bump_workspace
+from tests.helpers import test_commands
 from tests.helpers.workspace_builders import _make_config
 
 pytestmark = [
@@ -32,7 +32,6 @@ pytestmark = [
 ]
 
 _CARGO_TOML = "Cargo.toml"
-_GIT_EXECUTABLE = shutil.which("git") or "/usr/bin/git"
 _STALE_VERSION = "0.1.0-beta4"
 
 
@@ -53,11 +52,9 @@ def _git(repo: Path, *args: str) -> None:
     profile, for example) still resolves its helpers and hooks. ``HOME`` is
     pinned to ``repo`` so git cannot read the developer's configuration.
     """
-    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, fixture setup
-        (_GIT_EXECUTABLE, *args),
+    test_commands.run_checked(
+        ["git", *args],
         cwd=repo,
-        check=True,
-        capture_output=True,
         env={
             "GIT_AUTHOR_NAME": "test",
             "GIT_AUTHOR_EMAIL": "test@example.com",

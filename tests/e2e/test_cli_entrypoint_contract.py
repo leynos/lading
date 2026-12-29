@@ -13,14 +13,18 @@ process streams here means that change cannot silently turn a machine-read
 stdout into an error message.
 """
 
-import subprocess
+import typing as typ
 from pathlib import Path
 
 import pytest
 
 from lading.commands.publish_staging import STAGING_PREFIX
+from tests.helpers import test_commands
 from tests.helpers.cli_diagnostics import normalize_diagnostic, normalize_help_output
 from tests.helpers.cli_entrypoints import ENTRY_POINT_KINDS, entry_point_argv
+
+if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 _TIMEOUT_SECONDS = 120
@@ -34,31 +38,28 @@ def entry_point(request: pytest.FixtureRequest) -> list[str]:
 
 def _run(
     entry_point_argv: list[str], workspace_root: Path, *arguments: str
-) -> subprocess.CompletedProcess[str]:
+) -> CapturedResult:
     """Run one entry point against ``workspace_root`` and capture the result."""
     workspace_root.mkdir(exist_ok=True)
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    return test_commands.run(
         [*entry_point_argv, "--workspace-root", str(workspace_root), *arguments],
-        capture_output=True,
-        text=True,
-        check=False,
         cwd=REPOSITORY_ROOT,
         timeout=_TIMEOUT_SECONDS,
     )
 
 
 def _assert_rejected(
-    result: subprocess.CompletedProcess[str],
+    result: CapturedResult,
     message: str,
     *,
     expected_status: int | None = None,
 ) -> None:
     """Assert a rejected invocation wrote one diagnostic and no output."""
     if expected_status is None:
-        assert result.returncode != 0, "a rejected invocation must exit non-zero"
+        assert result.exit_code != 0, "a rejected invocation must exit non-zero"
     else:
-        assert result.returncode == expected_status, (
-            f"the invocation must exit {expected_status}, got {result.returncode}"
+        assert result.exit_code == expected_status, (
+            f"the invocation must exit {expected_status}, got {result.exit_code}"
         )
     assert message in normalize_diagnostic(result.stderr), (
         f"the diagnostic must be written to stderr: {result.stderr!r}"
@@ -122,7 +123,7 @@ def test_publish_help_describes_each_publication_order(
     """
     result = _run(entry_point, tmp_path / "workspace", "publish", "--help")
 
-    assert result.returncode == 0, f"publish --help failed: {result.stderr}"
+    assert result.exit_code == 0, f"publish --help failed: {result.stderr}"
     assert result.stdout, "publish --help must write its help to stdout"
     # ``python -m lading.cli`` emits Python's runpy re-import warning because
     # ``lading`` re-exports ``cli``; it is not a lading diagnostic, so only a
@@ -186,7 +187,7 @@ def test_a_successful_summary_is_printed_once_and_unwrapped(
         str(location),
     )
 
-    assert result.returncode == 0, f"the report failed: {result.stderr}"
+    assert result.exit_code == 0, f"the report failed: {result.stderr}"
     # ``python -m lading.cli`` emits Python's runpy re-import warning because
     # ``lading`` re-exports ``cli``; it is not a lading diagnostic, so only a
     # rendered error panel or ANSI escapes would violate the stream contract.

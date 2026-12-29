@@ -59,7 +59,7 @@ def _probe_environment(
     probe = tmp_path / "probe.py"
     probe.write_text(_ENVIRONMENT_PROBE, encoding="utf-8")
     completed = run_child_process(tmp_path, sys.executable, str(probe))
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     return json.loads(completed.stdout)
 
 
