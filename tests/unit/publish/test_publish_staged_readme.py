@@ -1,10 +1,10 @@
 """Tests for ``lading.commands.publish_staged_readme``."""
 
+import dataclasses as dc
 import pathlib
 import tempfile
 import typing as typ
 
-import msgspec
 import pytest
 import tomlkit
 from hypothesis import given
@@ -12,61 +12,32 @@ from hypothesis import strategies as st
 
 from lading.commands import publish_staged_readme
 from lading.commands.publish_manifest import PublishPreparationError
-from lading.commands.publish_plan import PublishPlan
 from tests.helpers.hypothesis_settings import filesystem_property_settings
 
-from .conftest import make_crate
+from .staged_readme_fixtures import (
+    DOTTED,
+    INLINE,
+    manifest_text,
+    stage_member,
+    staged_member,
+)
 
 if typ.TYPE_CHECKING:
-    from lading.workspace import WorkspaceCrate
+    import collections.abc as cabc
 
-_DOTTED = "readme.workspace = true"
-_INLINE = "readme = { workspace = true }"
+    from .staged_readme_fixtures import StagedMember
 
+    type StageMember = cabc.Callable[..., StagedMember]
 
-def _manifest_text(readme_line: str) -> str:
-    """Return a member manifest carrying ``readme_line`` and a later table."""
-    return (
-        "# keep this comment\n"
-        "[package]\n"
-        'name = "alpha"\n'
-        f"{readme_line}\n"
-        "version.workspace = true\n"
-        "\n"
-        "[dependencies]\n"
-    )
+__all__ = ["staged_member"]
 
 
-def _staged_member(
-    tmp_path: pathlib.Path, readme_line: str, *, adopts: bool = True
-) -> tuple[PublishPlan, WorkspaceCrate, pathlib.Path]:
-    """Lay out one member in a workspace and in its staged copy."""
-    root = tmp_path / "workspace"
-    crate = msgspec.structs.replace(
-        make_crate(root, "alpha"), readme_is_workspace=adopts
-    )
-    staging_root = tmp_path / "staged"
-    staged_crate = staging_root / "alpha"
-    staged_crate.mkdir(parents=True)
-    for directory in (crate.root_path, staged_crate):
-        (directory / "Cargo.toml").write_text(
-            _manifest_text(readme_line), encoding="utf-8"
-        )
-    plan = PublishPlan(
-        workspace_root=root,
-        publishable=(crate,),
-        skipped_manifest=(),
-        skipped_configuration=(),
-    )
-    return plan, crate, staging_root
-
-
-@pytest.mark.parametrize("readme_line", [_DOTTED, _INLINE], ids=["dotted", "inline"])
+@pytest.mark.parametrize("readme_line", [DOTTED, INLINE], ids=["dotted", "inline"])
 def test_adopting_member_names_its_adopted_readme(
-    tmp_path: pathlib.Path, readme_line: str
+    staged_member: StageMember, readme_line: str
 ) -> None:
     """Both inheritance spellings become a local path in the staged copy only."""
-    plan, crate, staging_root = _staged_member(tmp_path, readme_line)
+    plan, crate, staging_root = staged_member(readme_line)
     (staging_root / "alpha" / "README.md").write_text("# alpha\n", encoding="utf-8")
 
     rewritten = publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
@@ -78,90 +49,34 @@ def test_adopting_member_names_its_adopted_readme(
     assert package["version"] == {"workspace": True}, staged_text
     assert staged_text.startswith("# keep this comment\n"), staged_text
     source_text = crate.manifest_path.read_text(encoding="utf-8")
-    assert source_text == _manifest_text(readme_line), "the source must not change"
+    assert source_text == manifest_text(readme_line), "the source must not change"
 
 
-_WORDS = st.text(alphabet="abcxyz 019-_#[]=.", min_size=1, max_size=20)
-_KEYS = st.sampled_from(["description", "license", "homepage", "documentation"])
-
-
-@given(
-    readme_line=st.sampled_from([_DOTTED, _INLINE]),
-    extras=st.dictionaries(_KEYS, _WORDS, max_size=4),
-    comment=_WORDS,
-    readme_first=st.booleans(),
-    dependencies=st.lists(
-        st.sampled_from(["serde", "tokio", "tracing"]), unique=True, max_size=3
-    ),
-)
-@filesystem_property_settings(max_examples=40)
-def test_rewrite_changes_only_the_readme_key(
-    readme_line: str,
-    extras: dict[str, str],
-    comment: str,
-    *,
-    readme_first: bool,
-    dependencies: list[str],
-) -> None:
-    """Every other key and comment survives, and a second rewrite is a no-op."""
-    extra_lines = [f'{key} = "{value}"' for key, value in extras.items()]
-    body = ['name = "alpha"', *extra_lines]
-    body.insert(0 if readme_first else len(body), readme_line)
-    source = "\n".join([
-        f"# {comment}",
-        "[package]",
-        *body,
-        "",
-        "[dependencies]",
-        *(f'{name} = "1"' for name in dependencies),
-        "",
-    ])
-    with tempfile.TemporaryDirectory() as directory:
-        plan, crate, staging_root = _staged_member(pathlib.Path(directory), _DOTTED)
-        staged = staging_root / "alpha" / "Cargo.toml"
-        staged.write_text(source, encoding="utf-8")
-        crate.manifest_path.write_text(source, encoding="utf-8")
-        (staging_root / "alpha" / "README.md").write_text("#\n", encoding="utf-8")
-
-        publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
-        first = staged.read_text(encoding="utf-8")
-        publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
-
-        expected = tomlkit.parse(source).unwrap()
-        expected["package"]["readme"] = "README.md"
-        assert tomlkit.parse(first).unwrap() == expected, first
-        assert first.startswith(f"# {comment}\n"), first
-        assert staged.read_text(encoding="utf-8") == first, "rewrite must be stable"
-        assert crate.manifest_path.read_text(encoding="utf-8") == source, (
-            "the source must not change"
-        )
-
-
-def test_member_naming_its_own_readme_is_untouched(tmp_path: pathlib.Path) -> None:
+def test_member_naming_its_own_readme_is_untouched(staged_member: StageMember) -> None:
     """A crate that does not inherit the README keeps its manifest byte for byte."""
     readme_line = 'readme = "OWN.md"'
-    plan, _crate, staging_root = _staged_member(tmp_path, readme_line, adopts=False)
+    plan, _crate, staging_root = staged_member(readme_line, adopts=False)
 
     rewritten = publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
 
     staged_text = (staging_root / "alpha" / "Cargo.toml").read_text(encoding="utf-8")
     assert not rewritten, "no crate adopts the README"
-    assert staged_text == _manifest_text(readme_line), staged_text
+    assert staged_text == manifest_text(readme_line), staged_text
 
 
-def test_missing_adopted_readme_fails_staging(tmp_path: pathlib.Path) -> None:
+def test_missing_adopted_readme_fails_staging(staged_member: StageMember) -> None:
     """Publishing the workspace file instead of a missing copy is refused."""
-    plan, _crate, staging_root = _staged_member(tmp_path, _DOTTED)
+    plan, _crate, staging_root = staged_member(DOTTED)
 
     with pytest.raises(PublishPreparationError, match=r"'alpha'.*lading bump"):
         publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
 
 
 def test_manifest_linked_outside_the_copy_is_not_written(
-    tmp_path: pathlib.Path,
+    staged_member: StageMember,
 ) -> None:
     """A preserved symlink must not carry the rewrite into the working tree."""
-    plan, crate, staging_root = _staged_member(tmp_path, _DOTTED)
+    plan, crate, staging_root = staged_member(DOTTED)
     staged_crate = staging_root / "alpha"
     (staged_crate / "README.md").write_text("# alpha\n", encoding="utf-8")
     (staged_crate / "Cargo.toml").unlink()
@@ -171,7 +86,92 @@ def test_manifest_linked_outside_the_copy_is_not_written(
         publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
 
     source_text = crate.manifest_path.read_text(encoding="utf-8")
-    assert source_text == _manifest_text(_DOTTED), "the source must not change"
+    assert source_text == manifest_text(DOTTED), "the source must not change"
+
+
+def test_unpublished_adopter_is_ignored(staged_member: StageMember) -> None:
+    """A crate outside the publishable set needs no adopted copy."""
+    plan, crate, staging_root = staged_member(DOTTED)
+    plan = dc.replace(plan, publishable=(), skipped_manifest=(crate,))
+
+    rewritten = publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
+
+    staged_text = (staging_root / "alpha" / "Cargo.toml").read_text(encoding="utf-8")
+    assert not rewritten, "only publishable crates are rewritten"
+    assert staged_text == manifest_text(DOTTED), staged_text
+
+
+def test_readme_named_since_the_plan_is_kept(staged_member: StageMember) -> None:
+    """A stale plan must not replace a README the staged manifest now names."""
+    plan, _crate, staging_root = staged_member('readme = "OWN.md"')
+
+    rewritten = publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
+
+    staged_text = (staging_root / "alpha" / "Cargo.toml").read_text(encoding="utf-8")
+    assert not rewritten, "the manifest no longer inherits the README"
+    assert staged_text == manifest_text('readme = "OWN.md"'), staged_text
+
+
+def test_uninspectable_readme_keeps_the_operating_system_error(
+    staged_member: StageMember,
+) -> None:
+    """A failed inspection is not reported as a missing copy."""
+    plan, _crate, staging_root = staged_member(DOTTED)
+    readme = staging_root / "alpha" / "README.md"
+    readme.symlink_to(readme)
+
+    with pytest.raises(PublishPreparationError, match="Cannot inspect") as caught:
+        publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
+
+    assert isinstance(caught.value.__cause__, OSError), caught.value.__cause__
+
+
+_WORDS = st.text(alphabet="abcxyz 019-_#[]=.", min_size=1, max_size=20)
+_KEYS = st.sampled_from(["description", "license", "homepage", "documentation"])
+_READMES = st.sampled_from([DOTTED, INLINE, 'readme = "OWN.md"'])
+
+
+@st.composite
+def _manifests(draw: st.DrawFn) -> str:
+    """Draw a member manifest varying its tables, spacing, comment and README."""
+    equals = draw(st.sampled_from(["=", " = ", "   =  "]))
+    extras = draw(st.dictionaries(_KEYS, _WORDS, max_size=4))
+    names = draw(st.lists(st.sampled_from(["serde", "tokio"]), unique=True))
+    body = [f'{key}{equals}"{value}"' for key, value in extras.items()]
+    body.insert(draw(st.integers(0, len(body))), draw(_READMES))
+    package = [f"# {draw(_WORDS)}", "[package]", 'name = "alpha"', *body, ""]
+    table = ["[dependencies]", *(f'{name}{equals}"1"' for name in names), ""]
+    ordered = [table, package] if draw(st.booleans()) else [package, table]
+    return "\n".join([*ordered[0], *ordered[1]])
+
+
+@given(source=_manifests())
+@filesystem_property_settings(max_examples=60)
+def test_rewrite_changes_only_an_inherited_readme_key(source: str) -> None:
+    """Every other key and comment survives, and a second rewrite changes nothing."""
+    with tempfile.TemporaryDirectory() as directory:
+        plan, crate, staging_root = stage_member(pathlib.Path(directory), DOTTED)
+        staged = staging_root / "alpha" / "Cargo.toml"
+        staged.write_text(source, encoding="utf-8")
+        crate.manifest_path.write_text(source, encoding="utf-8")
+        (staging_root / "alpha" / "README.md").write_text("#\n", encoding="utf-8")
+        expected = tomlkit.parse(source).unwrap()
+        inherits = expected["package"]["readme"] != "OWN.md"
+        if inherits:
+            expected["package"]["readme"] = "README.md"
+
+        rewritten = publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
+        first = staged.read_text(encoding="utf-8")
+        publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
+
+        assert rewritten == (("alpha",) if inherits else ()), first
+        assert tomlkit.parse(first).unwrap() == expected, first
+        comments = [line for line in source.splitlines() if line.startswith("#")]
+        assert all(comment in first for comment in comments), first
+        assert staged.read_text(encoding="utf-8") == first, "rewrite must be stable"
+        assert crate.manifest_path.read_text(encoding="utf-8") == source, (
+            "the source must not change"
+        )
 
 
 @pytest.mark.parametrize(

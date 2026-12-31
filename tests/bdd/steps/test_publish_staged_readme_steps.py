@@ -51,6 +51,7 @@ class _Publication:
     root: Path
     build_directory: Path
     package_stderr: list[str] = dc.field(default_factory=list)
+    cargo_argvs: list[tuple[str, ...]] = dc.field(default_factory=list)
 
     @property
     def staging_root(self) -> Path:
@@ -68,6 +69,8 @@ class _Publication:
         """Run ``command``, standing in for packaging and upload."""
         del controls
         argv = tuple(command)
+        if argv[:2] in {("cargo", "package"), ("cargo", "publish")}:
+            self.cargo_argvs.append(argv)
         if argv[:2] == ("cargo", "publish"):
             return 0, "", ""
         is_package = argv[:2] == ("cargo", "package")
@@ -153,6 +156,16 @@ def then_package_does_not_warn(publication: _Publication) -> None:
     assert len(publication.package_stderr) == 2, publication.package_stderr
     for stderr in publication.package_stderr:
         assert _SHADOWED_WARNING not in stderr, stderr
+
+
+@then(parsers.parse("Cargo is {told} to accept a dirty staged copy"))
+def then_dirty_allowance(publication: _Publication, told: str) -> None:
+    """Assert ``--allow-dirty`` on every package and publish invocation."""
+    expected = {"told": True, "not told": False}[told]
+    phases = {argv[1] for argv in publication.cargo_argvs}
+    assert phases == {"package", "publish"}, publication.cargo_argvs
+    for argv in publication.cargo_argvs:
+        assert ("--allow-dirty" in argv) is expected, publication.cargo_argvs
 
 
 @then("the working tree is unchanged")

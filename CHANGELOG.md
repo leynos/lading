@@ -11,8 +11,7 @@ All notable changes to `lading` are recorded here. The format follows
 - `lading publish --record-digests PATH` stages the workspace as a publish does,
   packages every publishable crate and writes the file `--expect-digests`
   reads, so recording and checking build the same bytes. The documented two-job
-  workflow uses it, and keeps the file outside the publishing checkout
-  ([#472](https://github.com/leynos/lading/issues/472); [ADR-020](docs/adrs/adr-0020-record-digests-through-publish-staging.md)).
+  workflow uses it, and keeps the file outside the publishing checkout.[^4][^5]
 
 - `lading bump` lists the previous-version references its documentation pass
   leaves behind, as `path:line` under
@@ -74,8 +73,11 @@ All notable changes to `lading` are recorded here. The format follows
 
 - `lading publish` sends crates.io the README a crate adopted rather than the
   workspace README. In the staged copy only, an inherited `readme` key becomes
-  `readme = "README.md"`, and staging fails when the adopted copy is missing
-  ([#470](https://github.com/leynos/lading/issues/470)).
+  `readme = "README.md"`, and staging fails when the adopted copy is
+  missing.[^3]
 
 [^1]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
 [^2]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
+[^3]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
+[^4]: [leynos/lading#472](https://github.com/leynos/lading/issues/472).
+[^5]: [ADR-020](docs/adrs/adr-0020-record-digests-through-publish-staging.md).
