@@ -260,7 +260,7 @@ def verify_release_provenance(
     >>> verify_release_provenance(  # doctest: +SKIP
     ...     Path("."), configuration, repository=repository
     ... )
-    """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+    """  # ruff: ignore[extraneous-docstring-exception] - raised through a helper pydoclint cannot trace
     provenance = configuration.publish.provenance
     try:
         version, tag = checks.check_release_version(
@@ -331,7 +331,7 @@ def confirm_verified_head(
     ------
     PublishProvenanceError
         If ``HEAD`` cannot be resolved or no longer names the verified commit.
-    """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+    """  # ruff: ignore[extraneous-docstring-exception] - raised through a helper pydoclint cannot trace
     try:
         _confirm_head(repository, verified_head_oid)
     except GitOperationalError as exc:

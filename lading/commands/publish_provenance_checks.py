@@ -89,7 +89,7 @@ def recorded_check(check: str) -> cabc.Generator[CheckOutcome]:
     -----
     Whatever the wrapped body raises is re-raised unchanged once the counter is
     written.
-    """  # ruff: ignore[docstring-missing-exception] - raised through a helper pydoclint cannot trace
+    """  # ruff: ignore[undocumented-raised-exception] - raised through a helper pydoclint cannot trace
     outcome = CheckOutcome()
     try:
         yield outcome
@@ -128,7 +128,7 @@ def check_release_version(
     PublishProvenanceError
         If the manifest cannot be read or parsed, declares no usable semantic
         version, or the pattern cannot render a tag.
-    """  # ruff: ignore[docstring-extraneous-exception] - raised by the helpers it calls
+    """  # ruff: ignore[extraneous-docstring-exception] - raised by the helpers it calls
     with recorded_check(CHECK_RELEASE_VERSION):
         version = validate_release_version(version_source.declared_version())
         tag = render_release_tag(tag_pattern, version)
@@ -242,7 +242,7 @@ def check_local_tag(
         does not resolve, or the two commits differ.
     GitOperationalError
         If a local Git lookup fails operationally.
-    """  # ruff: ignore[docstring-extraneous-exception] - raised by the port it calls
+    """  # ruff: ignore[extraneous-docstring-exception] - raised by the port it calls
     with recorded_check(CHECK_LOCAL_TAG):
         _require_tag_name(tag, repository)
         _require_local_tag(tag, workspace_root, repository)
@@ -289,7 +289,7 @@ def check_remote_tag(
         at a different commit.
     GitOperationalError
         If the probe itself fails.
-    """  # ruff: ignore[docstring-extraneous-exception] - raised by the port it calls
+    """  # ruff: ignore[extraneous-docstring-exception] - raised by the port it calls
     with recorded_check(CHECK_REMOTE_TAG):
         if not repository.is_configured_remote(remote):
             message = (

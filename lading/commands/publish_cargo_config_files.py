@@ -86,6 +86,6 @@ def configured_registry_defaults(
     ------
     ExpectedDigestsError
         If a configuration file inspected cannot be read or parsed.
-    """  # ruff: ignore[docstring-extraneous-exception] -- raised by _default_from
+    """  # ruff: ignore[extraneous-docstring-exception] -- raised by _default_from
     for path in _candidate_files(start, cargo_home):
         yield _default_from(path)

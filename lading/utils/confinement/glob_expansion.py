@@ -296,7 +296,7 @@ class _Expansion:
         UnsafeBumpTargetError
             If a matched special file is neither a selected file nor an ignored
             directory.
-        """  # ruff: ignore[docstring-extraneous-exception]  # raised by _raise_special_file
+        """  # ruff: ignore[extraneous-docstring-exception]  # raised by _raise_special_file
         is_regular = stat.S_ISREG(result.st_mode)
         is_directory = stat.S_ISDIR(result.st_mode)
         wants_regular = self.expect is MatchExpectation.REGULAR_FILE

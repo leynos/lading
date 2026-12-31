@@ -331,7 +331,7 @@ def run_uploader(
         If the uploader does not finish within ``UPLOAD_TIMEOUT_SECONDS``. The
         timeout is enforced here rather than left to pytest's, so the failure
         names the command that hung.
-    """  # ruff: ignore[docstring-extraneous-exception]  # TimeoutExpired is raised by cuprum, not directly here
+    """  # ruff: ignore[extraneous-docstring-exception]  # TimeoutExpired is raised by cuprum, not directly here
     command = (
         ["uv", "run", "--script", str(UPLOAD_SCRIPT)]
         if mode == "standalone"

@@ -82,7 +82,7 @@ class StringValueRewriteConfig:
         --------
         >>> StringValueRewriteConfig.from_mapping({"table": ["metadata"]}).table
         ('metadata',)
-        """  # ruff: ignore[docstring-extraneous-exception]  # schema validators raise
+        """  # ruff: ignore[extraneous-docstring-exception]  # schema validators raise
         validate_mapping_keys(
             mapping, set(BUMP_STRING_VALUE_REWRITE_TOML_KEYS), field_name
         )
@@ -184,7 +184,7 @@ def parse_manifest_rewrite_configs(
     ConfigurationError
         If a rewrite group is invalid. The message identifies its indexed
         configuration field.
-    """  # ruff: ignore[docstring-extraneous-exception]  # delegated record validators raise it
+    """  # ruff: ignore[extraneous-docstring-exception]  # delegated record validators raise it
     if "manifest_rewrites" not in mapping:
         return ()
     field_name = "bump.manifest_rewrites"

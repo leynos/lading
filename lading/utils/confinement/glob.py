@@ -82,7 +82,7 @@ def expand_confined_glob(
         If scanning a directory or examining an entry fails.
     MissingBumpTargetError
         If ``unmatched`` is ``ERROR`` and nothing matched.
-    """  # ruff: ignore[docstring-extraneous-exception]  # delegated to _Expansion
+    """  # ruff: ignore[extraneous-docstring-exception]  # delegated to _Expansion
     parts = validate_relative_pattern(pattern, key=key)
     policy = options or GlobOptions()
     if _is_directory_selector(pattern, key=key, policy=policy):

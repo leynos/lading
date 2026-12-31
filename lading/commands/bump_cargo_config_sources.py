@@ -72,7 +72,7 @@ def load_config(config_path: Path) -> cabc.Mapping[str, typ.Any]:
     ------
     BumpPreflightError
         If the file cannot be read, decoded, or parsed as TOML.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the probe helper
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by the probe helper
     document, _digest = load_source(config_path)
     return document
 
@@ -109,7 +109,7 @@ def select_config(
         If a selected file or an included file cannot be read, a directive is
         malformed, an include repeats within one layer, or includes form a
         cycle.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     ordered: list[ConfigSource] = []
     absent: list[Path] = []
     for directory, role in _probe_directories(candidates, include_home=include_home):
@@ -162,7 +162,7 @@ def _collect_into(
     BumpPreflightError
         If an include repeats within this layer, a cycle is found, the graph
         exceeds its depth or total-source bound, or a file cannot be read.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     canonical = _admit_into_traversal(path, traversal)
     document, digest = load_source(path)
     _ordered, includes, missing = scan_includes(document, path, traversal.budget)
