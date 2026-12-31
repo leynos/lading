@@ -133,14 +133,18 @@ _READMES = st.sampled_from([DOTTED, INLINE, 'readme = "OWN.md"'])
 
 @st.composite
 def _manifests(draw: st.DrawFn) -> str:
-    """Draw a member manifest varying its tables, spacing, comment and README."""
+    """Draw a member manifest varying its tables, spacing, comments and README."""
     equals = draw(st.sampled_from(["=", " = ", "   =  "]))
     extras = draw(st.dictionaries(_KEYS, _WORDS, max_size=4))
     names = draw(st.lists(st.sampled_from(["serde", "tokio"]), unique=True))
     body = [f'{key}{equals}"{value}"' for key, value in extras.items()]
+    for comment in draw(st.lists(_WORDS, max_size=2)):
+        body.insert(draw(st.integers(0, len(body))), f"# {comment}")
     body.insert(draw(st.integers(0, len(body))), draw(_READMES))
-    package = [f"# {draw(_WORDS)}", "[package]", 'name = "alpha"', *body, ""]
-    table = ["[dependencies]", *(f'{name}{equals}"1"' for name in names), ""]
+    name_line = f'name = "alpha"  # {draw(_WORDS)}'
+    package = [f"# {draw(_WORDS)}", "[package]", name_line, *body, ""]
+    dependencies = [f'{name}{equals}"1"  # {draw(_WORDS)}' for name in names]
+    table = [f"# {draw(_WORDS)}", "[dependencies]", *dependencies, ""]
     ordered = [table, package] if draw(st.booleans()) else [package, table]
     return "\n".join([*ordered[0], *ordered[1]])
 
@@ -166,8 +170,11 @@ def test_rewrite_changes_only_an_inherited_readme_key(source: str) -> None:
 
         assert rewritten == (("alpha",) if inherits else ()), first
         assert tomlkit.parse(first).unwrap() == expected, first
-        comments = [line for line in source.splitlines() if line.startswith("#")]
-        assert all(comment in first for comment in comments), first
+        kept = [line for line in source.splitlines() if "readme" not in line]
+        written = iter(first.splitlines())
+        assert all(line in written for line in kept), (
+            f"every other line must survive, in order:\n{source}\n---\n{first}"
+        )
         assert staged.read_text(encoding="utf-8") == first, "rewrite must be stable"
         assert crate.manifest_path.read_text(encoding="utf-8") == source, (
             "the source must not change"
