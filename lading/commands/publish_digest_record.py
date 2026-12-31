@@ -17,11 +17,13 @@ from lading.commands.publish_digest_files import sha256_file, write_digests
 from lading.commands.publish_digests import crate_archive_filename
 from lading.commands.publish_errors import (
     ArchiveUnavailableError,
+    ExpectedDigestsError,
     PublishPreflightError,
 )
 from lading.commands.publish_failure_message import format_cargo_failure_detail
 from lading.commands.publish_outcomes import PhaseResult, crate_label
 from lading.commands.publish_result import PhaseCompletion
+from lading.commands.publish_staging_tree import resolve_staged_crate_root
 from lading.commands.publish_target_dir import archive_paths
 
 if typ.TYPE_CHECKING:
@@ -72,16 +74,20 @@ def package_and_record(request: _DispatchRequest) -> tuple[str, ...]:
 
     Raises
     ------
+    ExpectedDigestsError
+        If a publishable crate has Cargo configuration below the workspace
+        root, which one packaging run from the root would not read.
     ArchiveUnavailableError
         If an archive is missing or unreadable. A failing ``cargo package``
         and an unwritable file propagate their own publish errors. No file is
         written in any of those cases.
-    """
+    """  # ruff: ignore[docstring-extraneous-exception] -- member config refusal
     options = request.options
     path = options.record_digests
     if path is None or options.archive_output is None:
         message = "Recording digests needs a file and a private Cargo output"
         raise ArchiveUnavailableError(message)
+    _refuse_member_config(request)
     _package_together(request)
     digests = {
         crate_archive_filename(crate): _archive_digest(crate, options.archive_output)
@@ -91,6 +97,36 @@ def package_and_record(request: _DispatchRequest) -> tuple[str, ...]:
     LOGGER.info("Recorded %d archive digests to %s", len(digests), path)
     header = f"Archive digests recorded to {path}:"
     return (header, *(f"- {name} {digest}" for name, digest in digests.items()))
+
+
+def _refuse_member_config(request: _DispatchRequest) -> None:
+    """Refuse Cargo configuration that only a publish would read.
+
+    A publish runs Cargo from each crate root, so Cargo reads configuration
+    there and in the directories above it. Recording runs once from the
+    workspace root, which skips everything below it.
+
+    Raises
+    ------
+    ExpectedDigestsError
+        If a publishable crate reads a file the recording run would not.
+    """
+    staging_root = request.preparation.staging_root
+    for crate in request.plan.publishable:
+        root = resolve_staged_crate_root(crate, request.plan, staging_root)
+        below = root.relative_to(staging_root)
+        for part in (below, *below.parents[:-1]):
+            for name in ("config", "config.toml"):
+                config = staging_root / part / ".cargo" / name
+                if part.parts and config.exists():
+                    message = (
+                        "--record-digests packages from the workspace root and "
+                        "would ignore the Cargo configuration "
+                        f"{config.relative_to(staging_root).as_posix()} that "
+                        f"publishing {crate.name} reads. Move the settings to "
+                        "the workspace root."
+                    )
+                    raise ExpectedDigestsError(message)
 
 
 def _package_together(request: _DispatchRequest) -> None:

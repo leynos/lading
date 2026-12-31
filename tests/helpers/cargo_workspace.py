@@ -35,6 +35,11 @@ def run_command(
     return test_commands.run(argv, cwd=cwd, env={**os.environ, **(env or {})})
 
 
+def captured(completed: CapturedResult) -> tuple[int, str, str]:
+    """Return a result as the exit code and streams a command runner gives."""
+    return completed.exit_code, completed.stdout or "", completed.stderr or ""
+
+
 def run_checked(cwd: Path, *argv: str) -> str:
     """Run a fixture command that must succeed and return its output."""
     return test_commands.run_checked(argv, cwd=cwd).stdout or ""

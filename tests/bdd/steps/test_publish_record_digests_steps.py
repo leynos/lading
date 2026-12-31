@@ -26,6 +26,7 @@ from lading.commands.publish_digest_files import load_expected_digests
 from lading.commands.publish_errors import ArchiveMismatchError
 from lading.workspace import load_workspace
 from tests.helpers.cargo_workspace import (
+    captured,
     commit_all,
     create_adopting_workspace,
     run_checked,
@@ -92,7 +93,7 @@ class _Release:
         if argv[:2] == ("cargo", "package"):
             argv = (*argv, "--no-verify")
         completed = run_command(argv, cwd or self.root, env)
-        return completed.exit_code, completed.stdout or "", completed.stderr or ""
+        return captured(completed)
 
     def _dry_run_publish(
         self,
@@ -133,7 +134,7 @@ class _Release:
                 uploaded.mkdir(parents=True, exist_ok=True)
                 for archive in (Path(target) / "package").glob("*.crate"):
                     shutil.copy(archive, uploaded / archive.name)
-        return completed.exit_code, completed.stdout or "", completed.stderr or ""
+        return captured(completed)
 
     def publish(self, **options: object) -> str:
         """Run ``lading publish`` as a dry run with ``options``.

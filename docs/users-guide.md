@@ -1739,6 +1739,12 @@ Record and check under the same conditions, or the digests will differ:
 Keep the file outside the checkout in the publishing job. A live publish
 refuses a dirty working tree, and an untracked digest file counts.
 
+Recording packages every crate in one run from the workspace root, so Cargo
+does not read a `.cargo/config.toml` that sits in a crate's directory or in one
+between it and the root, although publishing that crate does. Lading refuses to
+record when a publishable crate has such a file; move the settings to the
+workspace root.
+
 If a release stops part way, publish again with the file already recorded
 rather than recording a new one. `--keep-staging` retains lading's staged
 workspace to investigate a mismatch. During a checked run the private

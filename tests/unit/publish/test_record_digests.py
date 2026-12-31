@@ -105,6 +105,21 @@ def test_recording_refuses_an_alternate_default_registry(
     assert not digest_rig.cargo.calls, "refused before anything is packaged"
 
 
+@pytest.mark.parametrize("name", ["config", "config.toml"])
+def test_recording_refuses_member_cargo_configuration(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Packaging from the root would silently ignore it."""
+    config = digest_rig.root / CRATE_NAMES[-1] / ".cargo" / name
+    config.parent.mkdir(parents=True)
+    config.write_text('[env]\nFLAG = "1"\n', encoding="utf-8")
+
+    with pytest.raises(ExpectedDigestsError, match=f"ignore .*/.cargo/{name}"):
+        _record(digest_rig, monkeypatch)
+
+    assert not digest_rig.cargo.calls, "refused before anything is packaged"
+
+
 def test_failed_packaging_writes_no_file(
     digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:

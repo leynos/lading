@@ -19,6 +19,7 @@ from lading import config as config_module
 from lading.commands import publish
 from lading.workspace import load_workspace
 from tests.helpers.cargo_workspace import (
+    captured,
     create_adopting_workspace,
     run_checked,
     run_command,
@@ -78,8 +79,8 @@ class _Publication:
             argv = (*argv, "--list", "--offline")
         completed = run_command(argv, cwd or self.root, env)
         if is_package:
-            self.package_stderr.append(completed.stderr or "")
-        return completed.exit_code, completed.stdout or "", completed.stderr or ""
+            self.package_stderr.append(captured(completed)[2])
+        return captured(completed)
 
 
 @given(
