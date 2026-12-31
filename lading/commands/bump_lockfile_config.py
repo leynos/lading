@@ -58,7 +58,7 @@ def reject_lockfile_override(
     BumpPreflightError
         If the environment variable or a configuration file sets a non-empty
         lockfile path.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the helper
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by the helper
     require_no_lockfile_override(environ, workspace_root, None)
 
 
@@ -93,7 +93,7 @@ def require_no_lockfile_override(
     BumpPreflightError
         If the environment variable or a configuration file sets a non-empty
         lockfile path.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     reject_ambient_override(environ.get(_LOCKFILE_OVERRIDE_ENV_VAR) or ambient_override)
     _reject_config_override(workspace_root, environ, trust)
 
@@ -175,7 +175,7 @@ def configured_lockfile_override(
     BumpPreflightError
         If a configuration file or an included file cannot be read or parsed,
         an ``include`` entry is malformed, or includes form a cycle.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     selection = select_config(
         cargo_config_candidates(workspace_root, environ),
         include_home=True,

@@ -55,7 +55,7 @@ def command_languages(value: object, field_name: str) -> tuple[str, ...]:
     ('console', 'sh')
     >>> command_languages(None, "languages")
     ()
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by _normalized_language
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by _normalized_language
     entries = _string_tuple(value, field_name)
     normalized: list[str] = []
     seen: set[str] = set()

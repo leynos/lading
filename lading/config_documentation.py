@@ -83,7 +83,7 @@ class DocumentationConfig:
         ('docs/archive/**',)
         >>> DocumentationConfig.from_mapping(None)
         DocumentationConfig(globs=(), command_languages=(), exclude=())
-        """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
+        """  # ruff: ignore[extraneous-docstring-exception]  # propagated from the shared mapping validators
         mapping = {} if mapping is None else mapping
         validate_mapping_keys(
             mapping, set(BUMP_DOCUMENTATION_TOML_KEYS), "bump.documentation"
