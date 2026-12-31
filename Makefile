@@ -23,7 +23,7 @@ MARKDOWN_FORMATTER = $(UV) run --locked --script scripts/format_markdown.py \
 # The `ruff==` dev dependency in pyproject.toml, which Dependabot moves, is the
 # one place Ruff's version is written. A missing pin fails only where Ruff runs.
 ifndef RUFF_VERSION
-RUFF_VERSION := $(shell sed -n 's/^[[:space:]]*"ruff==\([0-9][0-9.]*\)".*/\1/p' pyproject.toml)
+RUFF_VERSION := $(shell sed -n 's/^[[:space:]]*["'\'']ruff==\([0-9][0-9.]*\)["'\''].*/\1/p' pyproject.toml)
 endif
 RUFF ?= $(UV) tool run --from ruff==$(or $(RUFF_VERSION),$(error no exact ruff== pin in pyproject.toml)) ruff
 TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3
