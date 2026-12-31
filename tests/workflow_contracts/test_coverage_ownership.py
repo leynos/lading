@@ -313,7 +313,7 @@ def test_main_is_the_only_uploader_and_is_pinned() -> None:
         _job(workflow, "coverage-upload"), "Upload coverage data to CodeScene"
     )
     assert UPLOAD_CODESCENE_PIN.fullmatch(_uses(upload)), (
-        "the uploader must be pinned to the full commit SHA"
+        "the uploader must be pinned to a full commit SHA"
     )
     upload_inputs = _step_inputs(upload)
     assert upload_inputs.get("mode") == "upload", (
