@@ -151,15 +151,15 @@ re-resolved on the fly.
 shared CV-005 checker does not, and enumerates the workflow directory rather
 than naming files, in both the `.yml` and `.yaml` spellings, so a lane added
 later is covered the day it appears. It keeps: the pull-request lane's refusal
-to fetch full history, the uploader's approved revision and its pin, the
-retired-input and nested-action checks, `setup-uv` pinned to one commit across
-the lanes, the ban on a hand-rolled slipcover invocation, each shared coverage
-input in turn, and the Markdown lint pin. Each was proved by putting the
-forbidden thing back, and fails one case and no other. The checker
-(`make test-workflow-contracts`) holds the rest: the CodeScene contact and the
-single uploader, the upload mode and guard, the publisher's concurrency block,
-the baseline writer, the lane's report archive, the token's scope, the
-`codescene` environment and the interpreter.
+to fetch full history, the uploader's full-SHA pin, the retired-input and
+retired-revision checks, `setup-uv` pinned to one commit across the lanes, the
+ban on a hand-rolled slipcover invocation, each shared coverage input in turn,
+and the Markdown lint pin. Each was proved by putting the forbidden thing back,
+and fails one case and no other. The checker (`make test-workflow-contracts`)
+holds the rest: the CodeScene contact and the single uploader, the upload mode
+and guard, the publisher's concurrency block, the baseline writer, the lane's
+report archive, the token's scope, the `codescene` environment and the
+interpreter.
 
 `tests/workflow_contracts/test_markdown_format_gate.py` holds the formatting
 gate itself: that `lint-test` runs `make check-fmt`; that the rendered recipe
@@ -610,14 +610,14 @@ manual chore.
 Contract tests may still verify the _shape_ of a reusable-workflow caller. They
 must not verify the specific SHA value.
 
-The CodeScene coverage composites have a narrower maintenance rule. A full SHA
-prevents a tag from moving, but it does not freeze the third-party actions that
-the pinned composite calls. GitHub can retire one of those nested revisions
-without changing the composite's SHA. Review
-`tests/support/approved_action_revisions.json` whenever either coverage-action
-pin moves, and keep `tests/workflow_contracts/test_coverage_ownership.py`'s
-retired-dependency contract aligned with it. That offline record catches a
-retired transitive pin before a workflow reaches action preparation.
+A full SHA prevents a tag from moving, but it does not freeze the third-party
+actions that a pinned composite calls. GitHub can retire one of those nested
+revisions without changing the composite's SHA.
+`tests/support/retired_action_revisions.json` lists the revisions known to be
+retired, and `tests/workflow_contracts/test_coverage_ownership.py` refuses any
+workflow that names one. The check reads only what the workflows name, so when
+GitHub retires a nested action, add it and each composite revision that reaches
+it.
 
 - Do assert the workflow references the correct reusable workflow path.
 - Do assert the ref is pinned to a full 40-character commit SHA, not a
