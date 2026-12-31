@@ -222,6 +222,23 @@ def then_cli_output_lists_manifest_paths(
     )
 
 
+@then(parsers.parse('the CLI output lists only the manifest path "{only}"'))
+def then_cli_output_lists_only_manifest_path(
+    cli_run: dict[str, typ.Any],
+    only: str,
+) -> None:
+    """Assert that exactly one manifest is listed as updated."""
+    assert cli_run["returncode"] == 0, (
+        f"listing manifest paths requires a successful run:\n{cli_run['stderr']}"
+    )
+    manifest_lines = [
+        line.strip()
+        for line in cli_run["stdout"].splitlines()
+        if line.strip().startswith("- ") and line.strip().endswith("Cargo.toml")
+    ]
+    assert manifest_lines == [only], "only the root manifest must be listed"
+
+
 @then(parsers.parse('the workspace file "{relative_path}" contains exactly:'))
 def then_workspace_file_contains_exactly(
     workspace_directory: Path,

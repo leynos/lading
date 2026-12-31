@@ -64,5 +64,13 @@ All notable changes to `lading` are recorded here. The format follows
   Cargo reads instead. The users' guide sentence describing automatic lockfile
   refresh now matches this behaviour.[^2]
 
+### Fixed
+
+- `lading bump` leaves a member's inherited version
+  (`version.workspace = true` or `version = { workspace = true }`) in place
+  instead of replacing it with a literal, and no longer lists that manifest as
+  updated unless something else in it changes.[^3]
+
 [^1]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
 [^2]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
+[^3]: [leynos/lading#468](https://github.com/leynos/lading/issues/468).

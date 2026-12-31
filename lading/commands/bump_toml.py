@@ -182,12 +182,19 @@ def _version_item(current: object, target_version: str) -> Item | str:
     return replacement
 
 
+def _inherits_from_workspace(value: object) -> bool:
+    """Return whether ``value`` is ``{ workspace = true }``, dotted or inline."""
+    return isinstance(value, TABLE_LIKE_TYPES) and value.get("workspace") is True
+
+
 def assign_version(table: TableLike | None, target_version: str) -> bool:
     r"""Insert or replace ``table['version']`` when ``table`` is present.
 
     This is the manifest helper: it writes ``target_version`` whether or not
-    the key already exists. Documentation snippets use
-    :func:`replace_string_version` instead, which never inserts a key.
+    the key already exists, except that a version inherited from the workspace
+    (``version.workspace = true``) is left alone, because
+    ``[workspace.package].version`` already governs it. Documentation snippets
+    use :func:`replace_string_version` instead, which never inserts a key.
 
     Parameters
     ----------
@@ -212,11 +219,14 @@ def assign_version(table: TableLike | None, target_version: str) -> bool:
     '2.0.0'
     >>> assign_version(None, "2.0.0")
     False
+    >>> inherited = parse_toml('[package]\nversion.workspace = true\n')
+    >>> assign_version(inherited["package"], "2.0.0")
+    False
     """
     if table is None:
         return False
     current = table.get("version")
-    if value_matches(current, target_version):
+    if _inherits_from_workspace(current) or value_matches(current, target_version):
         return False
     table["version"] = _version_item(current, target_version)
     return True
