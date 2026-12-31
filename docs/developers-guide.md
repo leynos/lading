@@ -610,14 +610,14 @@ manual chore.
 Contract tests may still verify the _shape_ of a reusable-workflow caller. They
 must not verify the specific SHA value.
 
-A full SHA prevents a tag from moving, but it does not freeze the third-party
-actions that a pinned composite calls. GitHub can retire one of those nested
-revisions without changing the composite's SHA.
-`tests/support/retired_action_revisions.json` lists the revisions known to be
-retired, and `tests/workflow_contracts/test_coverage_ownership.py` refuses any
-workflow that names one. The check reads only what the workflows name, so when
-GitHub retires a nested action, add it and each composite revision that reaches
-it.
+A full SHA means that moving a tag cannot change which composite revision runs.
+It does not control what that composite calls: a nested tag can still move, and
+a pinned nested revision can be retired by GitHub without the composite's SHA
+changing. `tests/support/retired_action_revisions.json` lists the revisions
+known to be retired, and `tests/workflow_contracts/test_coverage_ownership.py`
+refuses any workflow that names one. The check reads only what the workflows
+name, so when GitHub retires a nested action, add it and each composite
+revision that reaches it.
 
 - Do assert the workflow references the correct reusable workflow path.
 - Do assert the ref is pinned to a full 40-character commit SHA, not a
