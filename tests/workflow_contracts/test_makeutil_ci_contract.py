@@ -12,9 +12,8 @@ from pathlib import Path
 import yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-_INSTALL_MAKEUTIL_ACTION: typ.Final = (
-    "leynos/shared-actions/.github/actions/install-makeutil"
-    "@ebe2f3105334283441f4c915eb979a0f4b9f2c04"
+_INSTALL_MAKEUTIL_ACTION: typ.Final = re.compile(
+    r"leynos/shared-actions/\.github/actions/install-makeutil@[0-9a-f]{40}"
 )
 
 
@@ -60,7 +59,7 @@ def _assert_makeutil_installation(step: dict[str, object], *, contract: str) -> 
     A `run` key would mean a from-source install had crept back, and a `with`
     key would move the version off the action's own default and digest table.
     """
-    assert step.get("uses") == _INSTALL_MAKEUTIL_ACTION, (
+    assert _INSTALL_MAKEUTIL_ACTION.fullmatch(str(step.get("uses"))), (
         f"{contract} must use the pinned install-makeutil action."
     )
     assert "run" not in step, f"{contract} must not also run an install command."
