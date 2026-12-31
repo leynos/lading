@@ -106,11 +106,9 @@ runner at `174cf183`: `subprocess.Popen`, one daemon relay thread per stream,
 and a blocking wait. The "cuprum" column is the adopted
 `lading.runtime.subprocess_runner`. Both run with echo off (`CaptureControls`
 with both streams silenced) and full capture. Times are the median of 7
-repetitions; peak memory is `tracemalloc` over one isolated run. The harness is
-tracked at `benchmarks/compare_runners.py`; run it with
-`uv run --locked python benchmarks/compare_runners.py`. Its output below is
-from that script, so the numbers move only with the code, not with a lost
-scratch file.
+repetitions; peak memory is `tracemalloc` over one isolated run. The archived
+harness[^1] includes the old backend. Run the command in §9 from a checkout of
+`6cc0fda3` to reproduce the comparison.
 
 ### Results
 
@@ -388,9 +386,10 @@ reproduction, impact, and a proposed direction.
 
 ## 9. Reproduction transcript
 
-The tracked harness `benchmarks/compare_runners.py` runs the pre-migration
-runner (a faithful copy of the old `Popen` + relay-thread + blocking-wait path)
-against the adopted `lading.runtime.subprocess_runner` on the same workloads:
+At `6cc0fda3`, the archived harness `benchmarks/compare_runners.py` runs the
+pre-migration runner (a faithful copy of the old `Popen` + relay-thread +
+blocking-wait path) against the adopted `lading.runtime.subprocess_runner` on
+the same workloads:
 
 ```plaintext
 $ uv run --locked python benchmarks/compare_runners.py
@@ -431,3 +430,5 @@ For balance, these were checked and found satisfactory:
 - [ADR-015](../adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md).
 - [Beta1 adoption assessment](../cuprum-v0-2-0-beta1-adoption-assessment.md).
 - [ExecPlan for this work](../execplans/issue-450-adopt-cuprum-v0-2-0-beta3.md).
+
+[^1]: [archived harness](https://github.com/leynos/lading/blob/6cc0fda35106bb495c1f3eb15e4a6e9c53f54703/benchmarks/compare_runners.py)

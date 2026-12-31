@@ -1,11 +1,15 @@
 """Select and execute checked-in Bash steps from workflow YAML."""
 
 import os
-import subprocess
 import typing as typ
 from pathlib import Path
 
 import yaml
+
+from tests.helpers import test_commands
+
+if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
@@ -127,17 +131,14 @@ def _run_step(
     directory: Path,
     *,
     env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
+) -> CapturedResult:
     """Run one checked-in step with step environment and test overrides."""
     script = _checked_script(step)
     script_path = directory / "workflow-step.sh"
     script_path.write_text(script, encoding="utf-8")
     environment = _step_environment(step, env)
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - runs an inspected, checked-in workflow script using a fixed interpreter and argv
+    return test_commands.run(
         ["/bin/bash", "-e", str(script_path)],
-        check=False,
-        capture_output=True,
         cwd=directory,
         env=environment,
-        text=True,
     )

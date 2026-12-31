@@ -15,37 +15,29 @@ command doubles that need no Cargo live in
 """
 
 import os
-import subprocess
 import typing as typ
+
+from tests.helpers import test_commands
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
+
+    from cuprum import CapturedResult
 
 
 def run_command(
     argv: cabc.Sequence[str],
     cwd: Path,
     env: cabc.Mapping[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run a fixture command and capture its output."""
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv from the test
-        tuple(argv),
-        cwd=cwd,
-        env={**os.environ, **(env or {})},
-        capture_output=True,
-        encoding="utf-8",
-        check=False,
-    )
+) -> CapturedResult:
+    """Run a fixture command with ``env`` added and capture its output."""
+    return test_commands.run(argv, cwd=cwd, env={**os.environ, **(env or {})})
 
 
 def run_checked(cwd: Path, *argv: str) -> str:
     """Run a fixture command that must succeed and return its output."""
-    completed = run_command(argv, cwd)
-    if completed.returncode != 0:
-        message = f"{argv} failed: {completed.stderr}"
-        raise AssertionError(message)
-    return completed.stdout
+    return test_commands.run_checked(argv, cwd=cwd).stdout or ""
 
 
 def commit_all(root: Path, message: str) -> None:
@@ -104,7 +96,7 @@ def warm_cargo_home(home: Path, scratch: Path) -> None:
         package,
         {"CARGO_HOME": str(home)},
     )
-    if completed.returncode != 0:
+    if completed.exit_code != 0:
         message = f"warming {home} failed: {completed.stderr}"
         raise AssertionError(message)
 

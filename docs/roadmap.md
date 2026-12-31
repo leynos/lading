@@ -456,14 +456,8 @@ and fixture executables in test-only catalogues. See the assessment §2, §4, an
   - Requires 5.1.4.
   - Update `tests/e2e/helpers/git_helpers.py` and
     `tests/e2e/helpers/e2e_steps_helpers.py`; preserve `GitCommandError`.
-- [ ] 5.3.2. Migrate capture-oriented direct-subprocess test invocations.
+- [x] 5.3.2. Migrate capture-oriented direct-subprocess test invocations.
   - Requires 5.2.1.
-  - Status: intentionally retained (issue #450 decision D6). These call
-    sites spawn `git`, `make`, `gh`, `bash`, or the interpreter as *fixture
-    setup* to exercise lading's behaviour; routing them through cuprum would
-    make cuprum and the fixture validate each other's assumptions, which the
-    issue forbids. They stay on `subprocess` as independent operating-system
-    crosses. The real debt -- the `plumbum` dependency -- is removed.
   - Cover `tests/bdd/steps/test_common_steps.py`,
     `tests/e2e/test_upload_release_wheels_cli.py`,
     `tests/integration/test_cargo_shim_cli.py`,
@@ -473,13 +467,8 @@ and fixture executables in test-only catalogues. See the assessment §2, §4, an
   - Success: checked exits and captured output retain their semantics,
     deliberately omitted GitHub environment variables stay absent, and no
     subprocess result or exception types remain in these helpers.
-- [ ] 5.3.3. Migrate the SIGTERM staging-cleanup process fixture.
+- [x] 5.3.3. Migrate the SIGTERM staging-cleanup process fixture.
   - Requires 5.1.4.
-  - Status: intentionally retained (issue #450 decision D6). The fixture
-    starts a real child, sends it `SIGTERM`, and asserts on its exit status;
-    that is an independent operating-system check of lading's signal
-    handling, not a command the production runner executes. Keeping it on
-    `Popen` preserves the independent cross the issue asks for.
   - Update `tests/e2e/test_staging_cleanup_on_termination.py` using async
     cuprum execution, public start/readiness observation, and POSIX signalling.
   - Success: readiness precedes SIGTERM; cleanup during and after copy,

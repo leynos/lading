@@ -23,7 +23,6 @@ import hashlib
 import http.server
 import json
 import os
-import subprocess
 import sys
 import threading
 import typing as typ
@@ -32,9 +31,12 @@ from pathlib import Path
 import pytest
 
 from lading.commands.publish_staging import STAGING_PREFIX
+from tests.helpers import test_commands
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+
+    from cuprum import CapturedResult
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 _CRATES = ("alpha", "beta")
@@ -99,7 +101,7 @@ class _Rig:
 
     def run(
         self, *arguments: str, env: cabc.Mapping[str, str] | None = None
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> CapturedResult:
         """Run ``lading publish`` as a separate process with Cargo stubbed."""
         environment = {
             key: value
@@ -124,11 +126,8 @@ class _Rig:
             "--skip-preflight",
             *arguments,
         ]
-        return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+        return test_commands.run(
             argv,
-            capture_output=True,
-            text=True,
-            check=False,
             cwd=REPOSITORY_ROOT,
             env=environment,
             timeout=180,
@@ -201,9 +200,9 @@ def rig(tmp_path: Path) -> cabc.Iterator[_Rig]:
         yield _Rig(tmp_path, server.url)
 
 
-def _assert_nothing_ran(rig: _Rig, result: subprocess.CompletedProcess[str]) -> None:
+def _assert_nothing_ran(rig: _Rig, result: CapturedResult) -> None:
     """Assert lading failed before staging, packaging or uploading anything."""
-    assert result.returncode == 1, f"lading must fail: {result.stdout}{result.stderr}"
+    assert result.exit_code == 1, f"lading must fail: {result.stdout}{result.stderr}"
     assert set(rig.cargo_subcommands()) <= {"metadata"}, (
         f"only workspace discovery may run Cargo: {rig.cargo_subcommands()}"
     )
@@ -253,7 +252,7 @@ def test_a_mismatch_stops_a_dry_run_before_any_publish(rig: _Rig) -> None:
         "--expect-digests", str(rig.digests), env={"STUB_ARCHIVE_BETA": "tampered"}
     )
 
-    assert result.returncode == 1, f"the mismatch must fail the run: {result.stderr}"
+    assert result.exit_code == 1, f"the mismatch must fail the run: {result.stderr}"
     assert "differs from the digest expected" in result.stderr, result.stderr
     assert _digest("tampered") in result.stderr, "the actual digest must be named"
     assert rig.cargo_subcommands().count("publish:alpha") == 0, "no publish may run"
@@ -283,7 +282,7 @@ def test_an_identical_published_archive_is_skipped_in_a_live_run(
             env={"CARGO_REGISTRY_TOKEN": "fixture-registry-credential"},
         )
 
-    assert result.returncode == 0, f"the run must succeed: {result.stderr}"
+    assert result.exit_code == 0, f"the run must succeed: {result.stderr}"
     assert "alpha 0.1.0: already published and identical" in result.stdout, (
         result.stdout
     )

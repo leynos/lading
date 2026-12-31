@@ -92,7 +92,7 @@ class _Release:
         if argv[:2] == ("cargo", "package"):
             argv = (*argv, "--no-verify")
         completed = run_command(argv, cwd or self.root, env)
-        return completed.returncode, completed.stdout, completed.stderr
+        return completed.exit_code, completed.stdout or "", completed.stderr or ""
 
     def _dry_run_publish(
         self,
@@ -128,12 +128,12 @@ class _Release:
                 cwd,
                 env,
             )
-            if completed.returncode == 0:
+            if completed.exit_code == 0:
                 uploaded = output / "package" / "tmp-crate"
                 uploaded.mkdir(parents=True, exist_ok=True)
                 for archive in (Path(target) / "package").glob("*.crate"):
                     shutil.copy(archive, uploaded / archive.name)
-        return completed.returncode, completed.stdout, completed.stderr
+        return completed.exit_code, completed.stdout or "", completed.stderr or ""
 
     def publish(self, **options: object) -> str:
         """Run ``lading publish`` as a dry run with ``options``.

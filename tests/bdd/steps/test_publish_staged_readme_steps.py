@@ -78,8 +78,8 @@ class _Publication:
             argv = (*argv, "--list", "--offline")
         completed = run_command(argv, cwd or self.root, env)
         if is_package:
-            self.package_stderr.append(completed.stderr)
-        return completed.returncode, completed.stdout, completed.stderr
+            self.package_stderr.append(completed.stderr or "")
+        return completed.exit_code, completed.stdout or "", completed.stderr or ""
 
 
 @given(

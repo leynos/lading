@@ -9,12 +9,12 @@ project version, which advances with later releases.
 import dataclasses as dc
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from lading.commands import bump_docs_fences
+from tests.helpers import test_commands
 from tests.helpers.tested_examples import MarkedExample, load_tested_examples
 
 _GUIDE = Path("docs/v0-4-0-migration-guide.md")
@@ -145,13 +145,10 @@ def _run_example(example: MarkedExample, tmp_path: Path) -> tuple[_Invocation, .
         "HOME": str(tmp_path),
         "CALL_LOG": str(log),
     }
-    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+    test_commands.run_checked(
         [bash, "-euo", "pipefail", "-c", example.body],
         cwd=tmp_path,
         env=env,
-        check=True,
-        capture_output=True,
-        text=True,
         timeout=30,
     )
     return _read_invocations(log)

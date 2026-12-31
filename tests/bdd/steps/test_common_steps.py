@@ -3,7 +3,6 @@
 import dataclasses as dc
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import typing as typ
@@ -13,6 +12,7 @@ from pytest_bdd import parsers, scenarios, then
 from tomlkit.items import InlineTable, Item, Table
 
 from lading.testing import toml_utils
+from tests.helpers import test_commands
 
 from .cli_run_types import CliRunResult
 
@@ -78,18 +78,15 @@ def _run_cli(
         *command_args,
     ]
     try:
-        completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - explicit shell-free argv list
+        completed = test_commands.run(
             command,
-            check=False,
-            cwd=str(repo_root),
+            cwd=repo_root,
             env=environment,
-            capture_output=True,
-            text=True,
         )
     finally:
         shutil.rmtree(cargo_home, ignore_errors=True)
     return {
-        "returncode": completed.returncode,
+        "returncode": completed.exit_code,
         "stdout": completed.stdout,
         "stderr": completed.stderr,
         "workspace": workspace_directory.resolve(),

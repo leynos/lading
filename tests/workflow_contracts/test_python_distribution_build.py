@@ -50,7 +50,7 @@ def test_build_output_check_requires_exactly_one_sdist(
     step = _find_step(ACTION, "Check build outputs")
     completed = _run_step(step, tmp_path, env={"OUT_DIR": str(output)})
 
-    assert completed.returncode == status, completed.stderr
+    assert completed.exit_code == status, completed.stderr
     if diagnostic:
         assert diagnostic in completed.stderr, (
             "the output check must explain the invalid distribution count"

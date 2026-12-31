@@ -1,4 +1,4 @@
-# ADR-020: Record expected digests through publish staging
+# ADR-021: Record expected digests through publish staging
 
 ## Status
 

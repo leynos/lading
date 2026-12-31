@@ -1249,7 +1249,7 @@ _Figure 2: Publish pre-flight sequence from checks through crate publication._
    `sha256sum`-format file step 3 reads, without calling `cargo publish`.
    Recording and checking share the staging code, so an unchanged commit gives
    matching digests. See
-   [ADR-020](adrs/adr-0020-record-digests-through-publish-staging.md).
+   [ADR-021](adrs/adr-0021-record-digests-through-publish-staging.md).
 
 ### Publish outcome ledger and finalizer
 
@@ -1511,11 +1511,10 @@ through cuprum, the previous wait/deadline/relay machinery is removed, and
 `plumbum` is no longer a dependency. Where the plan below and the
 implementation differ, §7.6 and the
 [adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md) are
-authoritative. Two points are recorded there: `max_capture_chars` is enforced
-during the drain through the echo facade rather than by a native cuprum policy
-(cuprum has no head-bounded capture), and the direct-`subprocess` test fixtures
-are intentionally retained as independent operating-system crosses rather than
-migrated.
+authoritative for the original adoption. The echo facade enforces
+`max_capture_chars` during the drain. ADR-0020[^fixture] replaces the original
+fixture exemption. Test commands use a separate Cuprum catalogue and verify
+child observations independently of the launcher.
 
 ### 7.1. Rationale for Cuprum Adoption
 
@@ -2298,3 +2297,5 @@ uploads no PEP 740 attestations.
 decision and trade-offs; [ADR-005](adrs/adr-0005-release-wheel-publication.md)
 records the original GitHub-only flow it amends. Operational detail is in the
 [developers' guide](developers-guide.md#publishing-a-release).
+
+[^fixture]: [ADR-0020](adrs/adr-0020-run-test-fixtures-through-cuprum.md)

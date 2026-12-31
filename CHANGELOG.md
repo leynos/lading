@@ -80,4 +80,4 @@ All notable changes to `lading` are recorded here. The format follows
 [^2]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
 [^3]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
 [^4]: [leynos/lading#472](https://github.com/leynos/lading/issues/472).
-[^5]: [ADR-020](docs/adrs/adr-0020-record-digests-through-publish-staging.md).
+[^5]: [ADR-021](docs/adrs/adr-0021-record-digests-through-publish-staging.md).
