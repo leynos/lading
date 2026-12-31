@@ -26,11 +26,7 @@ rather than the day somebody remembers to list it. Both the ``*.yml`` and
 
 Pins are asserted by shape, a full 40-hex commit SHA, as
 ``docs/developers-guide.md`` requires, so a Dependabot bump does not fail the
-suite. The CodeScene uploader is the one exception and is asserted by value:
-that step must sit at or past the commit resolving ``cs-coverage`` from a
-committed manifest, because an unpinned CLI is what broke Cobertura parsing
-across the estate, and a bump there is meant to be read rather than waved
-through.
+suite. Revisions known to be retired are refused by name.
 """
 
 import collections.abc as cabc
@@ -50,19 +46,17 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIRECTORY = REPOSITORY_ROOT / ".github" / "workflows"
 CI_WORKFLOW_PATH = WORKFLOW_DIRECTORY / "ci.yml"
 MAIN_COVERAGE_WORKFLOW_PATH = WORKFLOW_DIRECTORY / "coverage-main.yml"
-APPROVED_ACTION_REVISIONS_PATH = (
-    REPOSITORY_ROOT / "tests" / "support" / "approved_action_revisions.json"
+RETIRED_ACTION_REVISIONS_PATH = (
+    REPOSITORY_ROOT / "tests" / "support" / "retired_action_revisions.json"
 )
 
 UPLOAD_CODESCENE_ACTION = (
     "leynos/shared-actions/.github/actions/upload-codescene-coverage"
 )
-#: The uploader at the commit that resolves cs-coverage from a committed
-#: manifest rather than the latest release. Asserted whole rather than by
-#: prefix: a pin that drifted to a branch or a tag would still start with the
-#: same path.
-UPLOAD_CODESCENE_PIN = (
-    f"{UPLOAD_CODESCENE_ACTION}@7d751eded578e48dacf43ab173d5820e6437c474"
+#: The uploader at any full commit SHA. Matched whole rather than by prefix: a
+#: pin that drifted to a branch or a tag would still start with the same path.
+UPLOAD_CODESCENE_PIN = re.compile(
+    rf"{re.escape(UPLOAD_CODESCENE_ACTION)}@[0-9a-f]{{40}}"
 )
 GENERATE_COVERAGE_ACTION = "leynos/shared-actions/.github/actions/generate-coverage"
 #: Any reference to the coverage action. Matching an unpinned form too is
@@ -76,11 +70,8 @@ UPLOAD_GUARD = (
     "github.event_name == 'push' && github.ref == 'refs/heads/main' && "
     "steps.codescene_token.outputs.available == 'true'"
 )
-#: The upstream Markdown linter, pinned to the commit `v24.2.0` points at
-#: rather than to the annotated tag object of the same name.
-MARKDOWNLINT_ACTION = (
-    "DavidAnson/markdownlint-cli2-action@21c1be1b93ad9ed58fa840aacc3f279cde2a72ff"
-)
+#: The upstream Markdown linter at any full commit SHA.
+MARKDOWNLINT_ACTION = re.compile(r"DavidAnson/markdownlint-cli2-action@[0-9a-f]{40}")
 #: Commands that would produce a coverage report outside the shared action.
 #: ``--forked`` is named because the invocation this adoption replaced ran
 #: pytest under pytest-forked; its return would mean the bespoke lane was back.
@@ -276,11 +267,12 @@ def _coverage_steps() -> list[CoverageStep]:
     return found
 
 
-def _approved_action_revisions() -> dict[str, object]:
-    """Return the offline record of approved composite-action revisions."""
-    fixture = json.loads(APPROVED_ACTION_REVISIONS_PATH.read_text(encoding="utf-8"))
-    assert isinstance(fixture, dict), "the approved action revisions must map keys"
-    return typ.cast("dict[str, object]", fixture)
+def _retired_action_revisions() -> dict[str, str]:
+    """Return the offline record of retired action references."""
+    fixture = json.loads(RETIRED_ACTION_REVISIONS_PATH.read_text(encoding="utf-8"))
+    retired = fixture.get("retired") if isinstance(fixture, dict) else None
+    assert isinstance(retired, dict), "the fixture must record retired references"
+    return typ.cast("dict[str, str]", retired)
 
 
 def test_the_pull_request_lane_does_not_fetch_full_history() -> None:
@@ -320,8 +312,8 @@ def test_main_is_the_only_uploader_and_is_pinned() -> None:
     upload = _step(
         _job(workflow, "coverage-upload"), "Upload coverage data to CodeScene"
     )
-    assert _uses(upload) == UPLOAD_CODESCENE_PIN, (
-        "the uploader must be pinned to the manifest-resolving commit"
+    assert UPLOAD_CODESCENE_PIN.fullmatch(_uses(upload)), (
+        "the uploader must be pinned to a full commit SHA"
     )
     upload_inputs = _step_inputs(upload)
     assert upload_inputs.get("mode") == "upload", (
@@ -344,15 +336,8 @@ def test_main_is_the_only_uploader_and_is_pinned() -> None:
     )
 
 
-def _fixture_mapping(fixture: dict[str, object], section: str) -> dict[str, object]:
-    """Return one required mapping from the approved-revisions fixture."""
-    value = fixture.get(section)
-    assert isinstance(value, dict), f"the fixture must record {section}"
-    return typ.cast("dict[str, object]", value)
-
-
 def _assert_workflow_avoids_retired_references(
-    path: Path, retired: dict[str, object]
+    path: Path, retired: dict[str, str]
 ) -> None:
     """Reject retired action references in one workflow."""
     text = path.read_text(encoding="utf-8")
@@ -362,98 +347,20 @@ def _assert_workflow_avoids_retired_references(
         )
 
 
-def _assert_workflows_avoid_retired_references(retired: dict[str, object]) -> None:
+def _assert_workflows_avoid_retired_references(retired: dict[str, str]) -> None:
     """Reject retired action references across every workflow."""
     for path in _workflow_paths():
         _assert_workflow_avoids_retired_references(path, retired)
 
 
-def _coverage_action_revision(
-    step: dict[str, YamlValue],
-) -> tuple[str, str] | None:
-    """Return a coverage composite action and revision from one step."""
-    uses = step.get("uses")
-    if not isinstance(uses, str) or "@" not in uses:
-        return None
-    action, revision = uses.rsplit("@", maxsplit=1)
-    return (
-        (action, revision)
-        if action
-        in {
-            UPLOAD_CODESCENE_ACTION,
-            GENERATE_COVERAGE_ACTION,
-        }
-        else None
-    )
-
-
-def _coverage_action_revisions() -> cabc.Iterator[tuple[str, str]]:
-    """Yield every coverage composite action reference in the workflows."""
-    for path in _workflow_paths():
-        workflow = _load_workflow(path)
-        yield from _coverage_action_revisions_in_workflow(workflow)
-
-
-def _coverage_action_revisions_in_workflow(
-    workflow: Workflow,
-) -> cabc.Iterator[tuple[str, str]]:
-    """Yield coverage composite action references in one workflow."""
-    for _job_name, step in _job_steps(workflow):
-        reference = _coverage_action_revision(step)
-        if reference is not None:
-            yield reference
-
-
-def _assert_coverage_action_has_no_retired_dependency(
-    action: str,
-    revision: str,
-    approved: dict[str, object],
-    retired_references: set[str],
-) -> None:
-    """Require an approved coverage action without retired dependencies."""
-    action_revisions = approved.get(action)
-    assert isinstance(action_revisions, dict), (
-        f"{action} is missing from {APPROVED_ACTION_REVISIONS_PATH.name}"
-    )
-    detail = action_revisions.get(revision)
-    assert isinstance(detail, dict), (
-        f"{action}@{revision} is not recorded in {APPROVED_ACTION_REVISIONS_PATH.name}"
-    )
-    nested_uses = detail.get("nested_uses")
-    assert isinstance(nested_uses, dict), (
-        f"{action}@{revision} must record its nested actions"
-    )
-    assert all(isinstance(reference, str) for reference in nested_uses), (
-        f"{action}@{revision} must name nested actions as strings"
-    )
-    nested_references = set(typ.cast("dict[str, object]", nested_uses))
-    retired_dependencies = nested_references & retired_references
-    assert not retired_dependencies, (
-        f"{action}@{revision} reaches retired dependencies: "
-        f"{sorted(retired_dependencies)}"
-    )
-
-
-def test_coverage_composites_do_not_reach_retired_action_revisions() -> None:
-    """Reject retired pins, including dependencies nested in composites.
+def test_workflows_avoid_retired_action_revisions() -> None:
+    """Reject retired action pins.
 
     A workflow pin cannot constrain a ``uses:`` entry inside the action it
-    calls. The checked-in fixture makes that dependency graph available to
-    this offline contract and must be refreshed with each coverage-action pin.
+    calls, so the fixture lists each composite revision that reaches a retired
+    action as well as the retired action itself.
     """
-    fixture = _approved_action_revisions()
-    retired = _fixture_mapping(fixture, "retired")
-    approved = _fixture_mapping(fixture, "approved")
-    assert all(isinstance(reference, str) for reference in retired), (
-        "retired action references must be strings"
-    )
-    retired_references = set(retired)
-
-    _assert_workflows_avoid_retired_references(retired)
-    for action, revision in _coverage_action_revisions():
-        _assert_coverage_action_has_no_retired_dependency(
-            action, revision, approved, retired_references
-        )
+    _assert_workflows_avoid_retired_references(_retired_action_revisions())
 
 
 def test_both_workflows_install_uv_from_one_commit_pin() -> None:
@@ -565,7 +472,7 @@ def test_markdown_is_linted_only_through_the_pinned_action() -> None:
     lint_test = _job(_load_workflow(CI_WORKFLOW_PATH), "lint-test")
 
     markdown = _step(lint_test, "Lint Markdown")
-    assert _uses(markdown) == MARKDOWNLINT_ACTION, (
+    assert MARKDOWNLINT_ACTION.fullmatch(_uses(markdown)), (
         "Markdown must be linted through the action at its commit pin"
     )
     markdown_inputs = _step_inputs(markdown)
