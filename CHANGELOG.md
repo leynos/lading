@@ -68,8 +68,9 @@ All notable changes to `lading` are recorded here. The format follows
 
 - `lading publish` sends crates.io the README a crate adopted rather than the
   workspace README. In the staged copy only, an inherited `readme` key becomes
-  `readme = "README.md"`, and staging fails when the adopted copy is missing
-  ([#470](https://github.com/leynos/lading/issues/470)).
+  `readme = "README.md"`, and staging fails when the adopted copy is
+  missing.[^3]
 
 [^1]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
 [^2]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
+[^3]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
