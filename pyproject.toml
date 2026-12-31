@@ -570,6 +570,13 @@ exclude = ["**/tests/**"]
 
 [[tool.duplication_gate.allow]]
 members = [
+    "lading/commands/publish_pipeline.py",
+    "lading/commands/publish_result.py",
+]
+reason = "Module import lists. The sequencing module and the result classifier both name the outcome types and labels of publish_outcomes beside their own collaborators; there is no statement to extract, and a re-export module would only move the same names."
+
+[[tool.duplication_gate.allow]]
+members = [
     "lading/toml_coerce/_mappings.py",
     "lading/toml_coerce/_sequences.py",
 ]
@@ -589,8 +596,9 @@ members = [
     "lading/commands/bump_plan.py",
     "lading/commands/bump_manifest_rewrite_strings.py",
     "lading/commands/publish_provenance_checks.py",
+    "lading/commands/publish_cargo_phase.py",
 ]
-reason = "Type-checking import blocks, each listing the annotations its own module resolves under TYPE_CHECKING. The bump plan names its preview, lockfile-plan and confined-path types; the rewrite-string helpers name their tomlkit and configuration types; the provenance checks name their repository, configuration and workspace types. The sets barely overlap, so the shared region is the `if typ.TYPE_CHECKING:` preamble itself rather than any shared logic. Extracting that preamble would force three unrelated layers onto one typing module and would not remove the imports below it."
+reason = "Type-checking import blocks, each listing the annotations its own module resolves under TYPE_CHECKING. The bump plan names its preview, lockfile-plan and confined-path types; the rewrite-string helpers name their tomlkit and configuration types; the provenance checks name their repository, configuration and workspace types; the Cargo phase seam names its runner, ledger and sccache types. The sets barely overlap, so the shared region is the `if typ.TYPE_CHECKING:` preamble itself rather than any shared logic. Extracting that preamble would force unrelated layers onto one typing module and would not remove the imports below it."
 
 [[tool.duplication_gate.allow]]
 members = [

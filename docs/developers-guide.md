@@ -2481,6 +2481,14 @@ evidence is unambiguous. A missing, mismatched, or conflicting line returns
 `_handle_index_missing_version` wrapper that picks the phase's error class), so
 `publish_pipeline.py` keeps only the sequencing.
 
+`publish_cargo_phase.py` is the seam shared by the two callers that run Cargo
+inside a publish: `publish_pipeline` and `publish_digest_record`. It owns
+`cargo_flags()`, `run_recorded_cargo()` (the timed call, reported to the
+sccache session, with its `CargoContext`), `begin_phase()`, `record_phase()` and
+`sccache_session()` (which begins the session and finishes it however the run
+ends). Each takes only what it uses, so a caller needs no pipeline state. Code
+that chooses which crates to package or publish stays with its caller.
+
 `publish_index_check.py` owns crates.io index-lookup downgrade decisions after
 output has crossed that adapter boundary. It receives `CargoIndexLookupFailure`
 instances, applies crate-name canonicalization, and decides whether an index
@@ -2663,6 +2671,9 @@ reaches crates.io). `tests/helpers/publish_digests.py` provides `FakeCargo`,
 a subprocess or socket; the behavioural scenarios in
 `tests/bdd/features/publish_expect_digests.feature` use them because a download
 cannot be injected into the CLI subprocess the other publish scenarios run.
+`tests/helpers/cargo_workspace.py` builds real Cargo and Git workspaces for the
+staged-README and record-digests scenarios; `warm_cargo_home()` there pays
+Cargo's first-use cost before any timed test.
 
 `publish_sccache_stats.py`, `publish_sccache_report.py`, and
 `publish_sccache.py` implement the opt-in compiler-cache instrumentation (issue

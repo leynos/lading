@@ -10,7 +10,11 @@ import collections.abc as cabc
 import logging
 import typing as typ
 
-from lading.commands import publish_archive_check, publish_execution
+from lading.commands import (
+    publish_archive_check,
+    publish_cargo_phase,
+    publish_execution,
+)
 from lading.commands.publish_archive_outcomes import ArchiveOutcome
 from lading.commands.publish_errors import (
     ArchiveUnavailableError,
@@ -28,7 +32,6 @@ from lading.commands.publish_options import (
     _PublicationPipelineState as _PublicationPipelineState,
 )
 from lading.commands.publish_outcomes import (
-    PhaseName,
     PhaseResult,
     crate_label,
     registry_label,
@@ -43,9 +46,7 @@ from lading.commands.publish_result import (
 from lading.commands.publish_result import (
     handle_publish_result as _handle_publish_result_impl,
 )
-from lading.commands.publish_sccache import create_session
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
-from lading.commands.publish_target_dir import output_flags
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -66,47 +67,11 @@ def _package_publishable_crates(
     """Package crates in plan order and return their publication decisions."""
     decisions: dict[str, PhaseResult] = {}
     for crate in state.plan.publishable:
-        _begin_phase(state, crate, "package")
+        publish_cargo_phase.begin_phase(state.ledger, crate, "package")
         completion = _package_crate(crate, state, runner=runner)
-        _record_phase(state, crate, "package", completion)
+        publish_cargo_phase.record_phase(state.ledger, crate, "package", completion)
         decisions[crate.name] = completion.result
     return decisions
-
-
-def _cargo_flags(
-    options: _PublishExecutionOptions, crate_root: Path
-) -> tuple[str, ...]:
-    """Return the flags ``cargo package`` and ``cargo publish`` share."""
-    output = options.archive_output
-    return (
-        *(("--allow-dirty",) if options.allow_dirty else ()),
-        # With digests, a digest only means something against a fixed lockfile
-        # and a fixed registry. `--registry crates-io` stops Cargo's own
-        # configuration (`[registry] default`) from sending the upload, or the
-        # dependency resolution, anywhere lading cannot compare against.
-        *(("--locked", "--registry", "crates-io") if options.locked else ()),
-        *(output_flags(output, cwd=crate_root) if output is not None else ()),
-    )
-
-
-def _run_recorded_cargo(
-    invocation: publish_execution._CargoInvocation,
-    state: _PublicationPipelineState,
-    *,
-    runner: CommandRunner,
-) -> publish_execution._TimedCargoResult:
-    """Run one timed cargo invocation and record it with the sccache session."""
-    result = publish_execution._run_timed_cargo(
-        invocation,
-        runner=runner,
-        clock=state.clock,
-        sink=state.options.metric_sink,
-    )
-    if state.sccache is not None:
-        state.sccache.record(
-            invocation.crate_name, invocation.subcommand, result.elapsed_seconds
-        )
-    return result
 
 
 def _snapshot_before_cargo(
@@ -147,17 +112,18 @@ def _package_crate(
     ):
         return _PhaseCompletion(PhaseResult.ALREADY_PUBLISHED)
     crate_root = resolve_staged_crate_root(crate, plan, state.preparation.staging_root)
-    package_args = _cargo_flags(options, crate_root)
+    package_args = publish_cargo_phase.cargo_flags(options, crate_root)
     position = state.position(crate)
     label = crate_label(crate)
     captured = _snapshot_before_cargo(options, crate, publish_archive_check.PACKAGED)
     LOGGER.info("Running cargo package for crate %s (%s)", label, position)
-    result = _run_recorded_cargo(
+    result = publish_cargo_phase.run_recorded_cargo(
         publish_execution._CargoInvocation(
             ("cargo", "package", *package_args), crate_root, crate.name
         ),
-        state,
-        runner=runner,
+        publish_cargo_phase.CargoContext(
+            options, runner, sccache=state.sccache, clock=state.clock
+        ),
     )
     if result.exit_code == 0:
         LOGGER.info(
@@ -199,7 +165,7 @@ def _publish_planned_crate(
     decision: PhaseResult | None,
 ) -> None:
     """Execute and record one crate's publish phase."""
-    _begin_phase(state, crate, "publish")
+    publish_cargo_phase.begin_phase(state.ledger, crate, "publish")
     _publish_crate(crate, state, runner=runner, decision=decision)
 
 
@@ -213,14 +179,14 @@ def _publish_crate(
     """Publish one crate unless its package phase found a matching upload."""
     if decision is PhaseResult.ALREADY_PUBLISHED:
         skipped = _PhaseCompletion(PhaseResult.ALREADY_PUBLISHED)
-        _record_phase(state, crate, "publish", skipped)
+        publish_cargo_phase.record_phase(state.ledger, crate, "publish", skipped)
         return skipped
     options = state.options
     crate_root = resolve_staged_crate_root(
         crate, state.plan, state.preparation.staging_root
     )
     dry_run_args = () if options.live else ("--dry-run",)
-    publish_args = _cargo_flags(options, crate_root) + dry_run_args
+    publish_args = publish_cargo_phase.cargo_flags(options, crate_root) + dry_run_args
     phase = (
         publish_archive_check.UPLOADED
         if options.live
@@ -233,17 +199,18 @@ def _publish_crate(
         crate_label(crate),
         state.position(crate),
     )
-    result = _run_recorded_cargo(
+    result = publish_cargo_phase.run_recorded_cargo(
         publish_execution._CargoInvocation(
             ("cargo", "publish", *publish_args), crate_root, crate.name
         ),
-        state,
-        runner=runner,
+        publish_cargo_phase.CargoContext(
+            options, runner, sccache=state.sccache, clock=state.clock
+        ),
     )
     completion = _handle_publish_result(
         crate, result, state=state, crate_root=crate_root
     )
-    _record_phase(state, crate, "publish", completion)
+    publish_cargo_phase.record_phase(state.ledger, crate, "publish", completion)
     if captured is not None and completion.result is PhaseResult.SUCCEEDED:
         verifier, previous = captured
         verifier.check_archive(crate, phase, previous=previous)
@@ -282,9 +249,9 @@ def _execute_live_publication_pipeline(
         label = crate_label(crate)
         LOGGER.info("Live pipeline: starting crate %s", label)
         try:
-            _begin_phase(state, crate, "package")
+            publish_cargo_phase.begin_phase(state.ledger, crate, "package")
             completion = _package_crate(crate, state, runner=runner)
-            _record_phase(state, crate, "package", completion)
+            publish_cargo_phase.record_phase(state.ledger, crate, "package", completion)
             _publish_planned_crate(
                 crate, state, runner=runner, decision=completion.result
             )
@@ -298,28 +265,6 @@ def _execute_live_publication_pipeline(
             raise
         LOGGER.info("Live pipeline: completed crate %s", label)
         completed.append(label)
-
-
-def _begin_phase(
-    state: _PublicationPipelineState, crate: WorkspaceCrate, phase: PhaseName
-) -> None:
-    """Mark a live phase in progress when the pipeline owns a ledger."""
-    ledger = state.ledger
-    if ledger is not None:
-        ledger.begin_phase(crate, phase)
-
-
-def _record_phase(
-    state: _PublicationPipelineState,
-    crate: WorkspaceCrate,
-    phase: PhaseName,
-    completion: _PhaseCompletion,
-) -> None:
-    """Record a live phase result when the pipeline owns a ledger."""
-    ledger = state.ledger
-    if ledger is None:
-        return
-    ledger.complete_phase(crate, phase, completion.result, registry=completion.registry)
 
 
 def _live_pipeline_abort_log_args(
@@ -369,17 +314,16 @@ def _dispatch_publication(request: _DispatchRequest) -> None:
     plan = request.plan
     options = request.options
     runner = request.runner
-    sccache = create_session(options, runner=runner, workspace_root=plan.workspace_root)
-    if sccache is not None:
-        sccache.begin()
-    state = _PublicationPipelineState(
-        plan,
-        request.preparation,
-        options,
-        sccache=sccache,
-        ledger=request.ledger,
-    )
-    try:
+    with publish_cargo_phase.sccache_session(
+        options, runner=runner, workspace_root=plan.workspace_root
+    ) as sccache:
+        state = _PublicationPipelineState(
+            plan,
+            request.preparation,
+            options,
+            sccache=sccache,
+            ledger=request.ledger,
+        )
         if options.live:
             LOGGER.info("Publication mode: live (interleaved per-crate pipeline)")
             _execute_live_publication_pipeline(state, runner=runner)
@@ -394,6 +338,3 @@ def _dispatch_publication(request: _DispatchRequest) -> None:
             "publish",
             lambda: _publish_crates(state, runner=runner, decisions=decisions),
         )
-    finally:
-        if sccache is not None:
-            sccache.finish()

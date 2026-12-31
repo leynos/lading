@@ -138,6 +138,8 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
   upload][adr-016] - accepted design for `lading publish --expect-digests`:
   validation before staging, three comparison points, locked builds, and the
   crates.io-only scope.
+- [ADR-020: Record expected digests through publish staging][adr-020] -
+  accepted design for `lading publish --record-digests`.
 - [ADR-017: Publish retained release candidates][adr-017] - accepted boundary
   for exact archive publication in Lading, shared GitHub orchestration, and
   caller-owned release authority; amended 2026-12-26 with the tiered Cargo
@@ -195,6 +197,7 @@ branch, recording the plan, progress, decisions, and retrospective for a change.
 [adr-017]: adrs/adr-0017-publish-retained-release-candidates.md
 [adr-018]: adrs/adr-0018-report-documentation-references-left-behind.md
 [adr-019]: adrs/adr-0019-confine-the-cargo-configuration-a-bump-may-load.md
+[adr-020]: adrs/adr-0020-record-digests-through-publish-staging.md
 [execplan-regenerate-lockfiles]: execplans/regenerate-lockfiles.md
 [execplan-issue-370]: execplans/issue-370-bump-documentation-pass-skips-workspace-dependencies-and-target-specific-dependency-tables.md
 [execplan-issue-451]: execplans/issue-451-bump-a-tracked-lockfile-beside-a-workspace-member-is-discovered-then-silently-left-stale.md

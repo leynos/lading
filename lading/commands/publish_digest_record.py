@@ -11,7 +11,7 @@ same Cargo flags as the pipeline and never runs ``cargo publish``.
 import logging
 import typing as typ
 
-from lading.commands import publish_execution, publish_pipeline
+from lading.commands import publish_cargo_phase, publish_execution, publish_pipeline
 from lading.commands.cargo_output_adapter import CargoSubprocessResult
 from lading.commands.publish_digest_files import sha256_file, write_digests
 from lading.commands.publish_digests import crate_archive_filename
@@ -21,7 +21,7 @@ from lading.commands.publish_errors import (
 )
 from lading.commands.publish_failure_message import format_cargo_failure_detail
 from lading.commands.publish_outcomes import PhaseResult, crate_label
-from lading.commands.publish_sccache import create_session
+from lading.commands.publish_result import PhaseCompletion
 from lading.commands.publish_target_dir import archive_paths
 
 if typ.TYPE_CHECKING:
@@ -32,7 +32,6 @@ if typ.TYPE_CHECKING:
         PublishOptions,
         _DispatchRequest,
     )
-    from lading.runtime import CommandRunner
     from lading.workspace import WorkspaceCrate
 
 LOGGER = logging.getLogger(__name__)
@@ -102,51 +101,40 @@ def _package_together(request: _DispatchRequest) -> None:
     if not crates:
         LOGGER.warning("No publishable crates; the digest file will be empty")
         return
-    state = publish_pipeline._PublicationPipelineState(
-        request.plan,
-        request.preparation,
-        request.options,
-        sccache=create_session(
-            request.options,
-            runner=request.runner,
-            workspace_root=request.plan.workspace_root,
-        ),
-        ledger=request.ledger,
-    )
     labels = ", ".join(crate_label(crate) for crate in crates)
     for crate in crates:
-        publish_pipeline._begin_phase(state, crate, "package")
+        publish_cargo_phase.begin_phase(request.ledger, crate, "package")
     LOGGER.info("Running cargo package for %s", labels)
-    result = _run_package(state, request.runner)
+    result = _run_package(request)
     _require_success(result, labels, request.options)
     for crate in crates:
-        publish_pipeline._record_phase(
-            state,
+        publish_cargo_phase.record_phase(
+            request.ledger,
             crate,
             "package",
-            publish_pipeline._PhaseCompletion(PhaseResult.SUCCEEDED),
+            PhaseCompletion(PhaseResult.SUCCEEDED),
         )
 
 
-def _run_package(
-    state: publish_pipeline._PublicationPipelineState, runner: CommandRunner
-) -> publish_execution._TimedCargoResult:
+def _run_package(request: _DispatchRequest) -> publish_execution._TimedCargoResult:
     """Run the one ``cargo package`` inside the run's sccache session."""
-    staging_root = state.preparation.staging_root
+    staging_root = request.preparation.staging_root
     command = (
         "cargo",
         "package",
-        *publish_pipeline._cargo_flags(state.options, staging_root),
-        *(token for crate in state.plan.publishable for token in ("-p", crate.name)),
+        *publish_cargo_phase.cargo_flags(request.options, staging_root),
+        *(token for crate in request.plan.publishable for token in ("-p", crate.name)),
     )
     invocation = publish_execution._CargoInvocation(command, staging_root, "workspace")
-    if state.sccache is not None:
-        state.sccache.begin()
-    try:
-        return publish_pipeline._run_recorded_cargo(invocation, state, runner=runner)
-    finally:
-        if state.sccache is not None:
-            state.sccache.finish()
+    with publish_cargo_phase.sccache_session(
+        request.options,
+        runner=request.runner,
+        workspace_root=request.plan.workspace_root,
+    ) as sccache:
+        context = publish_cargo_phase.CargoContext(
+            request.options, request.runner, sccache=sccache
+        )
+        return publish_cargo_phase.run_recorded_cargo(invocation, context)
 
 
 def _require_success(

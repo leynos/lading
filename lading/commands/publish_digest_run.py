@@ -17,6 +17,7 @@ from lading.commands import (
     publish_registry,
 )
 from lading.commands.publish_archive_check import ArchiveVerifier, create_verifier
+from lading.commands.publish_errors import ExpectedDigestsError
 from lading.commands.publish_registry_telemetry import FetchTelemetry
 from lading.utils import metrics
 from lading.utils.secret_scope import use_secrets
@@ -30,6 +31,32 @@ if typ.TYPE_CHECKING:
     from lading.commands.publish_planning import PublicationPlanning
     from lading.utils.secret_scope import SecretScope
     from lading.workspace import WorkspaceGraph
+
+
+def require_crates_io_crates(
+    plan: PublishPlan, *, option: str = "--expect-digests"
+) -> None:
+    """Refuse a plan holding a crate whose manifest cannot publish to crates.io.
+
+    Parameters
+    ----------
+    plan : PublishPlan
+        The publication plan.
+    option : str
+        The command-line option the refusal names.
+
+    Raises
+    ------
+    ExpectedDigestsError
+        Naming each such crate and the registries its manifest allows.
+    """
+    elsewhere = publish_digests.crates_limited_elsewhere(plan)
+    if elsewhere:
+        message = (
+            f"{option} supports crates.io only, but these crates are "
+            f"limited to other registries: {', '.join(elsewhere)}"
+        )
+        raise ExpectedDigestsError(message)
 
 
 def check_and_create_verifier(
@@ -56,7 +83,7 @@ def recheck_plan(
     """Require the planned crates to match the recorded identities and registry."""
     publish_digest_registry.require_checkout_registries(plan, environment)
     publish_digests.validate_against_plan(expected, plan)
-    publish_digests.require_crates_io_crates(plan)
+    require_crates_io_crates(plan)
 
 
 def check_recording_plan(plan: PublishPlan, environment: CargoEnvironment) -> None:
@@ -65,7 +92,7 @@ def check_recording_plan(plan: PublishPlan, environment: CargoEnvironment) -> No
     publish_digest_registry.require_checkout_registries(
         plan, environment, option=option
     )
-    publish_digests.require_crates_io_crates(plan, option=option)
+    require_crates_io_crates(plan, option=option)
 
 
 def begin_digest_run(

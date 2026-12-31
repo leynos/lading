@@ -65,6 +65,13 @@ archive only after the upload) and passes `--locked` to cargo. Nothing changes
 unless it is given; see
 [Checking archives against recorded digests](users-guide.md#checking-archives-against-recorded-digests).
 
+`lading publish --record-digests PATH` writes that file. It is additive and
+changes nothing unless given: it stages and rewrites the workspace as a publish
+does, runs one `cargo package` over every publishable crate, writes the digests
+and uploads nothing. It cannot be combined with `--live` or `--expect-digests`;
+see
+[Recording the expected digests](users-guide.md#recording-the-expected-digests).
+
 The number is derived rather than announced: 0.3.1 is the most recent release,
 and a breaking change under pre-1.0 semantic versioning advances the minor
 component, so the next final tag from this tree is 0.4.0. The documented

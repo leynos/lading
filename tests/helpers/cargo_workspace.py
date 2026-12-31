@@ -1,4 +1,18 @@
-"""Real Cargo and Git workspaces for behavioural publish tests."""
+"""Real Cargo and Git workspace helpers for behavioural publish tests.
+
+The publish step definitions use these where a fake runner would not do:
+staging and packaging read real manifests, lockfiles and Git metadata. The
+command doubles that need no Cargo live in
+:mod:`tests.helpers.publish_digests`.
+
+- :func:`run_command` runs a fixture command and returns its result.
+- :func:`run_checked` does the same and fails the test if the command fails.
+- :func:`commit_all` commits a fixture tree under a throwaway identity.
+- :func:`write_member` writes one library member and its README.
+- :func:`warm_cargo_home` pays Cargo's first-use cost outside a timed test.
+- :func:`create_adopting_workspace` builds a locked, committed workspace in
+  which one member adopts the workspace README.
+"""
 
 import os
 import subprocess

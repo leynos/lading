@@ -264,10 +264,8 @@ def validate_against_plan(expected: ExpectedDigests, plan: PublishPlan) -> None:
 _CRATES_IO = "crates-io"
 
 
-def require_crates_io_crates(
-    plan: PublishPlan, *, option: str = "--expect-digests"
-) -> None:
-    """Refuse a plan holding a crate whose manifest cannot publish to crates.io.
+def crates_limited_elsewhere(plan: PublishPlan) -> tuple[str, ...]:
+    """Describe the planned crates whose manifests rule crates.io out.
 
     A crate whose ``publish`` key lists registries without ``crates-io`` is
     meant for another registry, whose archives lading cannot record or check.
@@ -276,22 +274,14 @@ def require_crates_io_crates(
     ----------
     plan : PublishPlan
         The publication plan.
-    option : str
-        The command-line option the refusal names.
 
-    Raises
-    ------
-    ExpectedDigestsError
-        Naming each such crate and the registries its manifest allows.
+    Returns
+    -------
+    tuple[str, ...]
+        Each such crate with the registries its manifest allows.
     """
-    elsewhere = [
+    return tuple(
         f"{crate.name} (publish = {list(crate.publish_registries)})"
         for crate in plan.publishable
         if crate.publish_registries and _CRATES_IO not in crate.publish_registries
-    ]
-    if elsewhere:
-        message = (
-            f"{option} supports crates.io only, but these crates are "
-            f"limited to other registries: {', '.join(elsewhere)}"
-        )
-        raise ExpectedDigestsError(message)
+    )
