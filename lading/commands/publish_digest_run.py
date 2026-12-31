@@ -17,6 +17,7 @@ from lading.commands import (
     publish_registry,
 )
 from lading.commands.publish_archive_check import ArchiveVerifier, create_verifier
+from lading.commands.publish_digest_mode import DigestMode
 from lading.commands.publish_errors import ExpectedDigestsError
 from lading.commands.publish_registry_telemetry import FetchTelemetry
 from lading.utils import metrics
@@ -34,7 +35,7 @@ if typ.TYPE_CHECKING:
 
 
 def require_crates_io_crates(
-    plan: PublishPlan, *, option: str = "--expect-digests"
+    plan: PublishPlan, *, mode: DigestMode = DigestMode.CHECKING
 ) -> None:
     """Refuse a plan holding a crate whose manifest cannot publish to crates.io.
 
@@ -42,8 +43,8 @@ def require_crates_io_crates(
     ----------
     plan : PublishPlan
         The publication plan.
-    option : str
-        The command-line option the refusal names.
+    mode : DigestMode
+        What the refused run was doing.
 
     Raises
     ------
@@ -52,9 +53,12 @@ def require_crates_io_crates(
     """
     elsewhere = publish_digests.crates_limited_elsewhere(plan)
     if elsewhere:
+        named = ", ".join(
+            f"{name} (publish = {list(registries)})" for name, registries in elsewhere
+        )
         message = (
-            f"{option} supports crates.io only, but these crates are "
-            f"limited to other registries: {', '.join(elsewhere)}"
+            f"{mode.flag} supports crates.io only, but these crates are "
+            f"limited to other registries: {named}"
         )
         raise ExpectedDigestsError(message)
 
@@ -88,11 +92,9 @@ def recheck_plan(
 
 def check_recording_plan(plan: PublishPlan, environment: CargoEnvironment) -> None:
     """Require a plan whose digests a later checked publish could accept."""
-    option = "--record-digests"
-    publish_digest_registry.require_checkout_registries(
-        plan, environment, option=option
-    )
-    require_crates_io_crates(plan, option=option)
+    mode = DigestMode.RECORDING
+    publish_digest_registry.require_checkout_registries(plan, environment, mode=mode)
+    require_crates_io_crates(plan, mode=mode)
 
 
 def begin_digest_run(
@@ -152,7 +154,7 @@ def refuse_staged_defaults(
         plan,
         staging_root,
         options.cargo_environment,
-        option="--record-digests" if options.record_digests else "--expect-digests",
+        mode=(DigestMode.RECORDING if options.record_digests else DigestMode.CHECKING),
     )
 
 

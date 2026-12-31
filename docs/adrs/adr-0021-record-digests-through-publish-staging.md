@@ -34,6 +34,8 @@ those crates and a correct release fails the check
 | Write digests from an ordinary dry run | Yes                     | No                            | Packages crate by crate |
 | Document a `--keep-staging` recipe     | By hand                 | No                            | Status quo              |
 
+_Table 1: Ways of recording the digests a checked publish expects._
+
 ## Decision
 
 `lading publish` accepts `--record-digests PATH`. The run is a dry run that

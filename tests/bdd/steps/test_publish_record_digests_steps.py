@@ -71,6 +71,7 @@ class _Release:
     scratch: Path
     cargo_home: Path
     stage_exclude: tuple[str, ...] = (".git",)
+    written: dict[str, str] = dc.field(default_factory=dict)
 
     @property
     def digests(self) -> Path:
@@ -93,6 +94,12 @@ class _Release:
         if argv[:2] == ("cargo", "package"):
             argv = (*argv, "--no-verify")
         completed = run_command(argv, cwd or self.root, env)
+        if argv[:2] == ("cargo", "package") and "--target-dir" in argv:
+            output = Path(argv[argv.index("--target-dir") + 1])
+            self.written.update(
+                (archive.name, hashlib.sha256(archive.read_bytes()).hexdigest())
+                for archive in (output / "package").glob("*.crate")
+            )
         return captured(completed)
 
     def _dry_run_publish(
@@ -270,3 +277,11 @@ def then_file_names(release: _Release, a: str, b: str, c: str) -> None:
     """Check every publishable crate has an entry."""
     recorded = load_expected_digests(release.digests).digests
     assert sorted(recorded) == [f"{name}-0.1.0.crate" for name in (a, b, c)], recorded
+
+
+@then(parsers.parse('the digest for "{name}" is that of the archive Cargo wrote'))
+def then_digest_matches_archive(release: _Release, name: str) -> None:
+    """Compare the recorded value with the archive the recording run made."""
+    archive = f"{name}-0.1.0.crate"
+    recorded = load_expected_digests(release.digests).digests
+    assert recorded[archive] == release.written[archive], recorded

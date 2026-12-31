@@ -5,11 +5,17 @@ import tempfile
 import typing as typ
 from pathlib import Path
 
+import msgspec
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from lading.commands import publish_digest_files, publish_digests
+from lading.commands import (
+    publish_digest_files,
+    publish_digest_record,
+    publish_digests,
+    publish_options,
+)
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import (
     ArchiveUnavailableError,
@@ -118,6 +124,81 @@ def test_recording_refuses_member_cargo_configuration(
         _record(digest_rig, monkeypatch)
 
     assert not digest_rig.cargo.calls, "refused before anything is packaged"
+
+
+def test_empty_plan_packages_nothing_and_writes_an_empty_file(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no ``-p`` Cargo would package unpublishable crates too."""
+    workspace = digest_rig.workspace()
+    unpublishable = msgspec.structs.replace(
+        workspace,
+        crates=tuple(
+            msgspec.structs.replace(crate, publish=False) for crate in workspace.crates
+        ),
+    )
+    monkeypatch.setattr(type(digest_rig), "workspace", lambda _rig: unpublishable)
+
+    summary = _record(digest_rig, monkeypatch)
+
+    assert not digest_rig.cargo.subcommands("package"), "nothing may be packaged"
+    recorded = (digest_rig.root / "recorded.txt").read_text(encoding="utf-8")
+    assert not recorded, recorded
+    assert "Archive digests recorded to" in summary, summary
+
+
+def test_recording_without_a_private_output_is_refused(
+    digest_rig: PublishRig, tmp_path: Path
+) -> None:
+    """Archives from a shared directory cannot be trusted."""
+    request = publish_options._DispatchRequest(
+        typ.cast("typ.Any", None),
+        typ.cast("typ.Any", None),
+        publish_options.PublishExecutionOptions(
+            live=False, allow_dirty=False, record_digests=tmp_path / "recorded.txt"
+        ),
+        digest_rig.cargo,
+    )
+
+    with pytest.raises(ArchiveUnavailableError, match="a private Cargo output"):
+        publish_digest_record.package_and_record(request)
+
+    assert not digest_rig.cargo.calls, "nothing may be packaged"
+    assert not (tmp_path / "recorded.txt").exists(), "nothing may be written"
+
+
+def test_failed_packaging_keeps_the_previous_file(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed run must not damage what an earlier one recorded."""
+    previous = digest_rig.root / "recorded.txt"
+    previous.write_text("previous\n", encoding="utf-8")
+    digest_rig.cargo.failing["package", "workspace"] = (101, "error: boom")
+
+    with pytest.raises(PublishPreflightError, match="boom"):
+        _record(digest_rig, monkeypatch)
+
+    assert previous.read_text(encoding="utf-8") == "previous\n", "file changed"
+
+
+def test_failed_replacement_keeps_the_previous_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new text goes to another file, which then replaces the old one."""
+    target = tmp_path / "digests.txt"
+    target.write_text("previous\n", encoding="utf-8")
+
+    def refuse(*_args: object) -> typ.NoReturn:
+        """Fail as a full disk or a permission error would."""
+        message = "replacement refused"
+        raise OSError(message)
+
+    monkeypatch.setattr(Path, "replace", refuse)
+
+    with pytest.raises(ExpectedDigestsError, match="replacement refused"):
+        publish_digest_files.write_digests(target, {"a-0.1.0.crate": "0" * 64})
+
+    assert target.read_text(encoding="utf-8") == "previous\n", "file changed"
 
 
 def test_failed_packaging_writes_no_file(

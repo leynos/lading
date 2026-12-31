@@ -264,8 +264,10 @@ def validate_against_plan(expected: ExpectedDigests, plan: PublishPlan) -> None:
 _CRATES_IO = "crates-io"
 
 
-def crates_limited_elsewhere(plan: PublishPlan) -> tuple[str, ...]:
-    """Describe the planned crates whose manifests rule crates.io out.
+def crates_limited_elsewhere(
+    plan: PublishPlan,
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Find the planned crates whose manifests rule crates.io out.
 
     A crate whose ``publish`` key lists registries without ``crates-io`` is
     meant for another registry, whose archives lading cannot record or check.
@@ -277,11 +279,11 @@ def crates_limited_elsewhere(plan: PublishPlan) -> tuple[str, ...]:
 
     Returns
     -------
-    tuple[str, ...]
-        Each such crate with the registries its manifest allows.
+    tuple[tuple[str, tuple[str, ...]], ...]
+        Each such crate's name and the registries its manifest allows.
     """
     return tuple(
-        f"{crate.name} (publish = {list(crate.publish_registries)})"
+        (crate.name, tuple(crate.publish_registries))
         for crate in plan.publishable
         if crate.publish_registries and _CRATES_IO not in crate.publish_registries
     )

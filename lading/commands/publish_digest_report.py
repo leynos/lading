@@ -11,6 +11,7 @@ from lading.commands.publish_staging_types import format_preparation_summary
 
 if typ.TYPE_CHECKING:
     from lading.commands.publish_archive_check import ArchiveVerifier
+    from lading.commands.publish_digest_record import RecordedDigests
     from lading.commands.publish_staging import StagedWorkspace
 
 
@@ -31,11 +32,24 @@ def archive_summary(verifier: ArchiveVerifier) -> tuple[str, ...]:
     return (header, *lines)
 
 
+def recorded_summary(recorded: RecordedDigests) -> tuple[str, ...]:
+    """Render what a recording run wrote for the publish summary.
+
+    Returns
+    -------
+    tuple[str, ...]
+        A header naming the file, then one line per archive.
+    """
+    header = f"Archive digests recorded to {recorded.path}:"
+    lines = (f"- {name} {digest}" for name, digest in recorded.digests.items())
+    return (header, *lines)
+
+
 def render_summary(
     plan_message: str,
     staged: StagedWorkspace,
     verifier: ArchiveVerifier | None,
-    recorded: tuple[str, ...] = (),
+    recorded: RecordedDigests | None = None,
 ) -> str:
     """Join the plan, staging fate, and archive results into the run summary.
 
@@ -52,6 +66,6 @@ def render_summary(
     lines = format_preparation_summary(staged.preparation, retained=staged.retained)
     if verifier is not None:
         lines = (*lines, "", *archive_summary(verifier))
-    if recorded:
-        lines = (*lines, "", *recorded)
+    if recorded is not None:
+        lines = (*lines, "", *recorded_summary(recorded))
     return f"{plan_message}\n\n" + "\n".join(lines)

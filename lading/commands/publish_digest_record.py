@@ -8,6 +8,7 @@ archive and writes them in the format ``--expect-digests`` reads. It takes the
 same Cargo flags as the pipeline and never runs ``cargo publish``.
 """
 
+import dataclasses as dc
 import logging
 import typing as typ
 
@@ -27,6 +28,7 @@ from lading.commands.publish_staging_tree import resolve_staged_crate_root
 from lading.commands.publish_target_dir import archive_paths
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     from pathlib import Path
 
     from lading.commands.publish_options import (
@@ -44,21 +46,37 @@ def record_path(options: PublishOptions, root: Path) -> Path | None:
     return None if options.record_digests is None else root / options.record_digests
 
 
-def dispatch(request: _DispatchRequest) -> tuple[str, ...]:
+@dc.dataclass(frozen=True, slots=True)
+class RecordedDigests:
+    """What a recording run wrote.
+
+    Attributes
+    ----------
+    path : Path
+        The digest file.
+    digests : Mapping[str, str]
+        Digests keyed by archive file name, in the order written.
+    """
+
+    path: Path
+    digests: cabc.Mapping[str, str]
+
+
+def dispatch(request: _DispatchRequest) -> RecordedDigests | None:
     """Record digests when asked, otherwise run the publication pipeline.
 
     Returns
     -------
-    tuple[str, ...]
-        The recorded-digest summary lines, empty when publishing.
+    RecordedDigests | None
+        What was recorded, or ``None`` when publishing.
     """
     if request.options.record_digests is not None:
         return package_and_record(request)
-    publish_pipeline._dispatch_publication(request)
-    return ()
+    publish_pipeline.dispatch_publication(request)
+    return None
 
 
-def package_and_record(request: _DispatchRequest) -> tuple[str, ...]:
+def package_and_record(request: _DispatchRequest) -> RecordedDigests:
     """Package the staged crates and write their digest file.
 
     Parameters
@@ -69,8 +87,8 @@ def package_and_record(request: _DispatchRequest) -> tuple[str, ...]:
 
     Returns
     -------
-    tuple[str, ...]
-        Summary lines naming the file and each digest written.
+    RecordedDigests
+        The file written and each digest in it.
 
     Raises
     ------
@@ -95,8 +113,7 @@ def package_and_record(request: _DispatchRequest) -> tuple[str, ...]:
     }
     write_digests(path, digests, redact=options.redact)
     LOGGER.info("Recorded %d archive digests to %s", len(digests), path)
-    header = f"Archive digests recorded to {path}:"
-    return (header, *(f"- {name} {digest}" for name, digest in digests.items()))
+    return RecordedDigests(path, digests)
 
 
 def _refuse_member_config(request: _DispatchRequest) -> None:
@@ -141,7 +158,12 @@ def _package_together(request: _DispatchRequest) -> None:
     for crate in crates:
         publish_cargo_phase.begin_phase(request.ledger, crate, "package")
     LOGGER.info("Running cargo package for %s", labels)
-    result = _run_package(request)
+    result = publish_cargo_phase.run_workspace_package(
+        publish_cargo_phase.CargoContext(request.options, request.runner),
+        request.preparation.staging_root,
+        tuple(crate.name for crate in crates),
+        workspace_root=request.plan.workspace_root,
+    )
     _require_success(result, labels, request.options)
     for crate in crates:
         publish_cargo_phase.record_phase(
@@ -150,27 +172,6 @@ def _package_together(request: _DispatchRequest) -> None:
             "package",
             PhaseCompletion(PhaseResult.SUCCEEDED),
         )
-
-
-def _run_package(request: _DispatchRequest) -> publish_execution._TimedCargoResult:
-    """Run the one ``cargo package`` inside the run's sccache session."""
-    staging_root = request.preparation.staging_root
-    command = (
-        "cargo",
-        "package",
-        *publish_cargo_phase.cargo_flags(request.options, staging_root),
-        *(token for crate in request.plan.publishable for token in ("-p", crate.name)),
-    )
-    invocation = publish_execution._CargoInvocation(command, staging_root, "workspace")
-    with publish_cargo_phase.sccache_session(
-        request.options,
-        runner=request.runner,
-        workspace_root=request.plan.workspace_root,
-    ) as sccache:
-        context = publish_cargo_phase.CargoContext(
-            request.options, request.runner, sccache=sccache
-        )
-        return publish_cargo_phase.run_recorded_cargo(invocation, context)
 
 
 def _require_success(
@@ -187,7 +188,6 @@ def _require_success(
         CargoSubprocessResult(result.exit_code, *result.streams),
         redact=options.redact,
     )
-    LOGGER.error(message)
     raise PublishPreflightError(message)
 
 

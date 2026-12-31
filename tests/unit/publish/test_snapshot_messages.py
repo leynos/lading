@@ -376,7 +376,7 @@ def test_pipeline_info_log_snapshot(
     caplog.set_level(logging.INFO, logger=publish_pipeline.LOGGER.name)
     plan, preparation, _staging_root = publish_plan_and_prep
 
-    publish_pipeline._dispatch_publication(
+    publish_pipeline.dispatch_publication(
         publish_pipeline._DispatchRequest(
             plan=plan,
             preparation=preparation,

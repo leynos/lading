@@ -11,6 +11,7 @@ import time
 import typing as typ
 
 from lading.commands import publish_metrics
+from lading.commands.publish_digest_mode import DigestMode
 from lading.commands.publish_errors import ExpectedDigestsError, PublishPreflightError
 
 if typ.TYPE_CHECKING:
@@ -141,9 +142,9 @@ def _require_recording_options(options: PublishOptions) -> None:
         return
     conflict = "--live" if options.live else None
     if options.expect_digests is not None:
-        conflict = "--expect-digests"
+        conflict = DigestMode.CHECKING.flag
     if conflict is not None:
-        message = f"--record-digests cannot be combined with {conflict}"
+        message = f"{DigestMode.RECORDING.flag} cannot be combined with {conflict}"
         raise ExpectedDigestsError(message)
 
 
@@ -161,9 +162,9 @@ def validate_publication_options(
         raise PublishPreflightError(message)
     _require_recording_options(options)
     if options.digest_path is not None and options.cargo_environment is None:
-        option = "--record-digests" if options.record_digests else "--expect-digests"
+        mode = DigestMode.RECORDING if options.record_digests else DigestMode.CHECKING
         message = (
-            f"{option} needs the Cargo environment resolved by the "
+            f"{mode.flag} needs the Cargo environment resolved by the "
             "caller: pass PublishOptions.cargo_environment (the command line "
             "does this). Lading does not read the ambient environment here, and "
             "guessing could miss an alternate default registry."

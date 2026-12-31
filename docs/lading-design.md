@@ -992,7 +992,7 @@ lading publish [--live] [--forbid-dirty | --no-forbid-dirty] [--keep-staging]
 
     Any `PublishPreflightError` aborts execution before `plan_publication`,
     `publish_staging.staged_workspace`, or
-    `publish_pipeline._dispatch_publication` run.
+    `publish_pipeline.dispatch_publication` run.
 
 3. **Discover Workspace:** Build the internal workspace model.
 4. **Determine Publishable Crates:**
@@ -1174,7 +1174,7 @@ sequenceDiagram
         publish_plan-->>publish.py: PublishPlan
         publish.py->>publish_staging: staged_workspace(plan)
         publish_staging-->>publish.py: PublishPreparation
-        publish.py->>publish_pipeline: _dispatch_publication(plan, preparation)
+        publish.py->>publish_pipeline: dispatch_publication(plan, preparation)
         publish_pipeline->>publish_execution: _run_timed_cargo(cargo package/publish, ...)
         publish_execution-->>publish_pipeline: _TimedCargoResult (exit code, streams, elapsed seconds)
         publish_pipeline-->>publish.py: Success

@@ -162,3 +162,41 @@ def record_phase(
         ledger.complete_phase(
             crate, phase, completion.result, registry=completion.registry
         )
+
+
+def run_workspace_package(
+    context: CargoContext,
+    staging_root: Path,
+    crate_names: cabc.Sequence[str],
+    *,
+    workspace_root: Path,
+) -> publish_execution._TimedCargoResult:
+    """Package ``crate_names`` in one ``cargo package``, inside its own session.
+
+    Parameters
+    ----------
+    context : CargoContext
+        The run's Cargo flags, instrumentation switches and command runner.
+    staging_root : Path
+        The staged workspace Cargo runs in.
+    crate_names : Sequence[str]
+        The crates to package together.
+    workspace_root : Path
+        The checkout, which scopes the sccache session.
+
+    Returns
+    -------
+    publish_execution._TimedCargoResult
+        The timed result of the invocation.
+    """
+    command = (
+        "cargo",
+        "package",
+        *cargo_flags(context.options, staging_root),
+        *(token for name in crate_names for token in ("-p", name)),
+    )
+    invocation = publish_execution._CargoInvocation(command, staging_root, "workspace")
+    with sccache_session(
+        context.options, runner=context.runner, workspace_root=workspace_root
+    ) as sccache:
+        return run_recorded_cargo(invocation, dc.replace(context, sccache=sccache))

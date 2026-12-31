@@ -298,7 +298,7 @@ def _run_dry_run_phase[Result](
         raise
 
 
-def _dispatch_publication(request: _DispatchRequest) -> None:
+def dispatch_publication(request: _DispatchRequest) -> None:
     """Route to the live or dry-run publication pipeline.
 
     Design note (issue #72): this helper is more than a relocated branch.

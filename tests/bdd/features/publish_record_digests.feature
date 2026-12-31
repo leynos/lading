@@ -27,3 +27,4 @@ Feature: lading publish records the digests a checked publish accepts
     And a member "app" that depends on the unpublished "adopter"
     When the digests are recorded from a stage that omits the Git checkout
     Then the digest file names "adopter", "app" and "own"
+    And the digest for "app" is that of the archive Cargo wrote

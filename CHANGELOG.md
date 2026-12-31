@@ -11,7 +11,7 @@ All notable changes to `lading` are recorded here. The format follows
 - `lading publish --record-digests PATH` stages the workspace as a publish does,
   packages every publishable crate and writes the file `--expect-digests`
   reads, so recording and checking build the same bytes. The documented two-job
-  workflow uses it, and keeps the file outside the publishing checkout.[^4][^5]
+  workflow uses it, and keeps the file outside the publishing checkout.[^1][^2]
 
 - `lading bump` lists the previous-version references its documentation pass
   leaves behind, as `path:line` under
@@ -60,24 +60,24 @@ All notable changes to `lading` are recorded here. The format follows
   offline run keeps that policy. A reviewed workspace configuration is loaded
   only with the new `--trust-workspace-cargo-config` flag, which cannot be set
   from `lading.toml` or the environment. See the
-  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^1]
+  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^3]
 
 - `lading bump` reports a git-tracked `Cargo.lock` beside a workspace member
   instead of leaving it silently stale. Cargo reads the outer workspace
   lockfile for a member manifest, so the member's own file is not regenerated;
   the result body now names it as not regenerated, and says which lockfile
   Cargo reads instead. The users' guide sentence describing automatic lockfile
-  refresh now matches this behaviour.[^2]
+  refresh now matches this behaviour.[^4]
 
 ### Fixed
 
 - `lading publish` sends crates.io the README a crate adopted rather than the
   workspace README. In the staged copy only, an inherited `readme` key becomes
   `readme = "README.md"`, and staging fails when the adopted copy is
-  missing.[^3]
+  missing.[^5]
 
-[^1]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
-[^2]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
-[^3]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
-[^4]: [leynos/lading#472](https://github.com/leynos/lading/issues/472).
-[^5]: [ADR-021](docs/adrs/adr-0021-record-digests-through-publish-staging.md).
+[^1]: [leynos/lading#472](https://github.com/leynos/lading/issues/472).
+[^2]: [ADR-021](docs/adrs/adr-0021-record-digests-through-publish-staging.md).
+[^3]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
+[^4]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
+[^5]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
