@@ -224,6 +224,9 @@ graph TD
     G --> H
     H --> I["Updated staged manifest used for publish"]
 
+    B --> A1["Module: lading.commands.publish_staged_readme (publish_staged_readme.py)"]
+    A1 --> A2["Name each adopted README in its staged manifest"]
+
     B --> P["Module: lading.commands.publish_pipeline (publish_pipeline.py)"]
     P --> P1["Dispatch live or dry-run package/publish pipeline"]
     P --> J["Module: lading.commands.publish_execution (publish_execution.py)"]
@@ -665,11 +668,15 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
   manifest to point at them, so excluding `target/` breaks its publish check.
 - Crates that opt into `readme.workspace = true` must already have adopted
   READMEs from the preceding `bump` workflow, so operators can review the
-  packaged assets before publishing. Symbolic links remain links by default to
-  avoid cloning large external trees; callers can opt into dereferencing by
-  disabling `preserve_symlinks` via `PublishOptions`. Likewise,
-  `PublishOptions(cleanup=True)` registers an `atexit` hook that removes the
-  temporary build directory after the process exits.
+  packaged assets before publishing. `cargo publish` sends the registry the
+  README named by the local manifest, so staging rewrites each adopting crate's
+  staged `readme` to `"README.md"` and fails when the adopted copy is missing.
+  Where the copy kept `.git`, the rewrite makes Lading pass `--allow-dirty` to
+  Cargo; the clean-tree guard has already inspected the source. Symbolic links
+  remain links by default to avoid cloning large external trees; callers can
+  opt into dereferencing by disabling `preserve_symlinks` via `PublishOptions`.
+  Likewise, `PublishOptions(cleanup=True)` registers an `atexit` hook that
+  removes the temporary build directory after the process exits.
 - Documentation rewrites honour `--dry-run`; the command reports the files but
   skips writing to disk. The CLI summary now reports both manifest and
   documentation counts, and documentation entries are suffixed with
@@ -1188,7 +1195,9 @@ _Figure 2: Publish pre-flight sequence from checks through crate publication._
       prepared for packaging.
     - **README Handling:** If the crate has `readme.workspace = true`, rely on
       the README adopted during `lading bump`; publish does not copy README
-      files during staging.
+      files during staging. It rewrites the staged manifest to
+      `readme = "README.md"`, so the request `cargo publish` sends carries the
+      adopted text.
 
 2. **Dispatch Cargo operations:** The publishing mode determines how Cargo is
    invoked for the planned crate order.

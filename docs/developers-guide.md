@@ -2443,11 +2443,15 @@ those checks rest on, including pattern matching and the spelling rules, live
 one layer lower in `lading.stage_exclude_policy`, which accepts
 workspace-relative values and depends on neither the filesystem nor the command
 layer. `publish_manifest.py` owns the `publish.strip_patches` staging-time
-manifest mutation. These operations run before any `cargo package` or
+manifest mutation, and `publish_staged_readme.py` points each adopting crate's
+staged manifest at the README it adopted, reusing the manifest reader and
+writer in `publish_manifest`. Only `publish.py` calls it, on a staged copy,
+after patch stripping. These operations run before any `cargo package` or
 `cargo publish` command, so the command runner works against a prepared
 snapshot rather than the source workspace. Workspace README adoption is not
 performed here; the `lading bump` command transposes the workspace README into
-each opted-in crate before publication.
+each opted-in crate before publication, and publish staging never creates or
+rewrites a README file.
 
 `publish_diagnostics.py` owns compiletest failure enrichment. When a cargo
 pre-flight test failure mentions compiletest-style `*.stderr` artefacts, the
