@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC workflow-source resolution
-    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@0606ca899ce2995a0c4bc78e660e80832e6e8855
+    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@20f4777cfc7619634408ce15b3761ec1f244d7ef
     with:
       # Flat layout: the mutable source lives in lading/, not src/.
       paths: "lading/"
@@ -42,7 +42,7 @@ jobs:
       group: report-failure-mutation-testing
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@705e71b7d83d14971184cd0184cc3e3eccf904b6
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@20f4777cfc7619634408ce15b3761ec1f244d7ef
         with:
           lane: mutation-testing
           needs: ${{ toJSON(needs) }}
