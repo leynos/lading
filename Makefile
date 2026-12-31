@@ -20,15 +20,12 @@ UV ?= $(shell command -v uv 2>/dev/null || printf '%s/.local/bin/uv' "$$HOME")
 MARKDOWN_FORMATTER = $(UV) run --locked --script scripts/format_markdown.py \
 	--formatter $(MDTABLEFIX) \
 	$(foreach f,$(VENDORED_MARKDOWN),--vendor $(f))
-# Pin Ruff so `make` invokes the same version as the `ruff==` dev dependency
-# in pyproject.toml. Bump both together: a version mismatch causes version-skew
-# lint failures because rule sets differ between Ruff releases. The dev
-# dependency is what Continuous Integration runs, so this default follows it
-# on the `dependabot/uv/ruff-*` bump rather than moving independently. The
-# assertions in `tests/workflow_contracts/test_python_lint_gateway.py` hold
-# the two spellings equal.
-RUFF_VERSION ?= 0.16.10
-RUFF ?= $(UV) tool run --from ruff==$(RUFF_VERSION) ruff
+# The `ruff==` dev dependency in pyproject.toml, which Dependabot moves, is the
+# one place Ruff's version is written. A missing pin fails only where Ruff runs.
+ifndef RUFF_VERSION
+RUFF_VERSION := $(shell sed -n 's/^[[:space:]]*["'\'']ruff==\([0-9][0-9.]*\)["'\''].*/\1/p' pyproject.toml)
+endif
+RUFF ?= $(UV) tool run --from ruff==$(or $(RUFF_VERSION),$(error no exact ruff== pin in pyproject.toml)) ruff
 TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3
 TYPOS_CONFIG_BUILDER = $(UV) tool run --python 3.14 --from \
 	"git+https://github.com/leynos/typos-config-builder.git@$(TYPOS_CONFIG_BUILDER_VERSION)" \
