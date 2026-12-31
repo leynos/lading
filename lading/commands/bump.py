@@ -257,6 +257,13 @@ def _initialize_bump_context(
         excluded=excluded,
         updated_crate_names=updated_crate_names,
         trust=trust,
+        # The session confines Cargo only, so other programs reach the
+        # caller's runner unchanged.
+        runner=(
+            bump_cargo_wiring.base_runner(resolved_options)
+            if session is None
+            else session.runner
+        ),
     )
 
 

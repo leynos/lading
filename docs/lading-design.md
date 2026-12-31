@@ -128,9 +128,9 @@ lading [--workspace-root <path>] <subcommand> [options]
   programmatically. Table-specific records live beside it:
   `lading.config_documentation` owns the `[bump.documentation]` table,
   `lading.config_manifest_rewrites` owns the configured non-member rewrite
-  records and `lading.config_publish_preflight` owns the publish and preflight
-  records, while `lading/config.py` re-exports them and assembles
-  `LadingConfig`.
+  records, `lading.config_publish_preflight` owns the publish and preflight
+  records and `lading.config_bump_readme` owns the `[bump.readme]` table, while
+  `lading/config.py` re-exports them and assembles `LadingConfig`.
 - The `cyclopts.App` is constructed with `result_action="return_value"`, so a
   command's return value reaches `_dispatch_and_print` unchanged. That
   function, and `main()` around it, own printing and exit codes: a string
@@ -409,6 +409,15 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
       overwriting any existing file when content changes. This action is part
       of the versioning workflow, so the result can be reviewed and committed
       before publishing.
+    - When `bump.readme.format_command` is set, format the rewritten text before
+      comparing it with the existing file
+      ([issue #469](https://github.com/leynos/lading/issues/469)).
+      `lading.commands.bump_readme_format` owns this step, and only README
+      preparation calls it. It runs the command through the `CommandRunner` port
+      on a temporary copy, so preparation stays read-only for the workspace and
+      a failure rejects the plan before any write. The Cargo session passes
+      non-Cargo programs to the caller's runner unchanged. A root package's
+      README is the source, so it is not formatted.
 
 5. **Update Documentation Files:** _(deferred to Step 2.2)_
 

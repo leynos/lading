@@ -584,6 +584,24 @@ the workspace `README.md` into that crate's directory and rewrites relative
 Markdown links so they still resolve from the crate directory. Such adopted
 READMEs appear in the output with the `(readme)` suffix described above.
 
+The `../` prefixes lengthen lines, so an adopted README can break a Markdown
+line-length rule that the workspace README passes. Reformatting the copy by
+hand does not last, because the next bump finds that it differs and overwrites
+it. Configure a formatter to have lading produce the formatted copy itself:
+
+<!-- tested-example: users-guide-readme-format-command -->
+
+```toml
+[bump.readme]
+format_command = ["mdtablefix", "--in-place", "--wrap", "--renumber", "--breaks", "--ellipsis", "--fences"]
+```
+
+For each adopted README, lading rewrites the links, writes the result to a
+temporary file, runs the command with that file's path appended, and compares
+the formatted text with the crate's README. A copy that is already formatted is
+left alone, so a repeated bump changes nothing. See
+[`[bump.readme]`](#bumpreadme) for the rules the command must follow.
+
 If `bump.documentation.globs` is configured, `lading` also searches those
 Markdown files for TOML code fences and updates version values that refer to
 workspace crates. Package versions follow a narrower rule than manifest
@@ -1937,6 +1955,9 @@ string_values = [
 globs = ["README.md", "docs/**/*.md"]
 command_languages = ["console", "sh", "bash", "shell"]
 
+[bump.readme]
+format_command = ["mdtablefix", "--in-place", "--wrap"]
+
 [publish]
 exclude = ["some-internal-tooling-crate"]
 order = ["core", "utils", "app"]
@@ -1984,6 +2005,7 @@ stderr_tail_lines = 40
   `--no-rebuild-lockfiles` to skip regeneration for a single run, or
   `--rebuild-lockfiles` to force regeneration when `rebuild_lockfiles` is
   configured as `false`.
+- `readme`: table, described under [`[bump.readme]`](#bumpreadme).
 - `manifest_rewrites`: array of `[[bump.manifest_rewrites]]` tables, default
   `[]`. Each table opts selected non-member manifests into dependency and
   string-value rewrites. Configure relative `paths` or globs and, when needed,
@@ -2195,6 +2217,31 @@ manifest.
   [Keep historical examples at their published versions](#keep-historical-examples-at-their-published-versions).
   This key was introduced in lading 0.5.0; earlier releases reject it as
   unknown.
+
+### `[bump.readme]`
+
+- `format_command`: array of strings, optional, absent by default. A program and
+  its arguments, run on each README that `bump` adopts from the workspace,
+  after link rewriting. The array must not be empty, and a single string is
+  rejected. Without this key the rewritten text is used as it is.
+
+The command follows these rules:
+
+- It edits a file in place. Lading appends the path of a temporary file named
+  `README.md`, outside the workspace, as the final argument, and reads that
+  file back. Output written to standard output is not used.
+- It runs without a shell, with the workspace root as its working directory. A
+  formatter that looks for its configuration beside the file it formats will
+  not find the workspace's configuration, so pass the configuration explicitly.
+- It must exit with status zero within 60 seconds. Otherwise the bump stops with
+  a `Preflight error:` diagnostic and no file is written.
+- It also runs under `--dry-run`, so that the preview matches a live run. Only
+  the temporary file is written.
+- It is not applied when the root package adopts the README, because that file
+  is the source itself.
+
+`lading.toml` names this program, and `bump` runs it with your environment.
+Read the setting before bumping a checkout you do not trust.
 
 ### `[publish]`
 

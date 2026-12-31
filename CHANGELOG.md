@@ -8,6 +8,10 @@ All notable changes to `lading` are recorded here. The format follows
 
 ### Added
 
+- `[bump.readme].format_command` runs a formatter on each README that
+  `lading bump` adopts, on a temporary copy, so a formatted copy stays current
+  on the next bump.[^3]
+
 - `lading bump` lists the previous-version references its documentation pass
   leaves behind, as `path:line` under
   `Remaining references to <version> (review by hand):`, in live and dry runs.
@@ -66,3 +70,4 @@ All notable changes to `lading` are recorded here. The format follows
 
 [^1]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
 [^2]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
+[^3]: [leynos/lading#469](https://github.com/leynos/lading/issues/469).
