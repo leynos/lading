@@ -4,11 +4,14 @@ import http.server
 import json
 import os
 import shutil
-import subprocess
 import threading
+import typing as typ
 from pathlib import Path
 
 import pytest
+
+if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
 
 from tests.workflow_contracts.step_harness import (
     REPOSITORY_ROOT,
@@ -78,7 +81,7 @@ def _index(files: tuple[str, ...]) -> bytes:
 
 def _run_staging_step(
     directory: Path, index_url: str, **overrides: str
-) -> subprocess.CompletedProcess[str]:
+) -> CapturedResult:
     """Execute the workflow's stage command against one local index."""
     step = _find_step(
         RELEASE_WORKFLOW,
@@ -128,7 +131,7 @@ def test_collector_copies_the_sdist_and_every_wheel(tmp_path: Path) -> None:
     step = _find_step(COLLECT_ACTION, "Collect and validate release distributions")
     completed = _run_step(step, tmp_path, env={"DIST_DIRECTORY": str(dist)})
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     assert sorted(path.name for path in (dist / "publish").iterdir()) == [
         "lading-1.0-py2.py3-none-any.whl",
         "lading-1.0-py3-none-any.whl",
@@ -144,7 +147,7 @@ def test_collector_fails_when_the_sdist_is_missing(tmp_path: Path) -> None:
 
     completed = _run_step(step, tmp_path, env={"DIST_DIRECTORY": str(dist)})
 
-    assert completed.returncode == 1, "collection must fail without the sdist"
+    assert completed.exit_code == 1, "collection must fail without the sdist"
     assert "Expected exactly one source distribution." in completed.stderr, (
         "the failure should name the sdist requirement"
     )
@@ -179,7 +182,7 @@ def test_collector_rejects_missing_wheels_and_multiple_sdists(
 
     completed = _run_step(step, tmp_path, env={"DIST_DIRECTORY": str(dist)})
 
-    assert completed.returncode == 1, "invalid collection counts must fail"
+    assert completed.exit_code == 1, "invalid collection counts must fail"
     assert diagnostic in completed.stderr, completed.stderr
     assert all(filename in completed.stderr for filename in filenames), (
         "the failure should list all downloaded artefacts"
@@ -199,7 +202,7 @@ def test_staging_skips_published_names_and_keeps_new_files(tmp_path: Path) -> No
             tmp_path, index.root_url, GITHUB_OUTPUT=str(output)
         )
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     assert (
         f"Skipping already-published distribution {old_wheel.name}" in completed.stdout
     ), "the existing wheel should be reported"
@@ -228,7 +231,7 @@ def test_staging_404_treats_a_new_project_as_empty(tmp_path: Path) -> None:
             tmp_path, index.root_url, GITHUB_OUTPUT=str(output)
         )
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     assert list(dist.iterdir()) == [wheel], "a missing project should skip nothing"
     assert "remaining=true" in output.read_text(encoding="utf-8"), (
         "the workflow output should request publication"
@@ -242,7 +245,7 @@ def test_staging_retries_transient_status_then_succeeds(tmp_path: Path) -> None:
     with _IndexServer([(500, b"busy"), (200, _index(()))]) as index:
         completed = _run_staging_step(tmp_path, index.root_url)
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     assert len(index.requests) == 2, "staging should retry the transient server error"
 
 
@@ -255,7 +258,7 @@ def test_staging_fails_after_retryable_http_errors_are_exhausted(
     with _IndexServer([(500, b"busy")]) as index:
         completed = _run_staging_step(tmp_path, index.root_url, INDEX_RETRIES="2")
 
-    assert completed.returncode == 1, "staging must fail after exhausting retries"
+    assert completed.exit_code == 1, "staging must fail after exhausting retries"
     assert "HTTP 500 after 2 attempts" in completed.stderr, (
         "the failure should report the exhausted status and attempts"
     )
@@ -269,7 +272,7 @@ def test_staging_fails_on_non_retryable_http_error(tmp_path: Path) -> None:
     with _IndexServer([(403, b"forbidden")]) as index:
         completed = _run_staging_step(tmp_path, index.root_url)
 
-    assert completed.returncode == 1, "a non-retryable index error must fail staging"
+    assert completed.exit_code == 1, "a non-retryable index error must fail staging"
     assert "HTTP 403" in completed.stderr, "the status should be retained in the error"
     assert len(index.requests) == 1, "a non-retryable error should not be retried"
 
@@ -283,7 +286,7 @@ def test_publish_uploads_only_remaining_distributions(tmp_path: Path) -> None:
     record = install_recording_command(tmp_path, "uv")
     with _IndexServer([(200, _index((published_wheel.name,)))]) as index:
         staged = _run_staging_step(tmp_path, index.root_url)
-    assert staged.returncode == 0, staged.stderr
+    assert staged.exit_code == 0, staged.stderr
 
     step = _find_step(
         RELEASE_WORKFLOW, "Publish distributions to PyPI", job="publish-pypi"
@@ -299,7 +302,7 @@ def test_publish_uploads_only_remaining_distributions(tmp_path: Path) -> None:
         },
     )
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     arguments = json.loads(record.read_text(encoding="utf-8"))
     assert len(arguments) == 7, (
         "uv should receive its five options and two distributions"
@@ -327,7 +330,7 @@ def test_publish_succeeds_without_calling_uv_when_nothing_remains(
         (200, _index((existing_wheel.name, existing_sdist.name)))
     ]) as index:
         staged = _run_staging_step(tmp_path, index.root_url)
-    assert staged.returncode == 0, staged.stderr
+    assert staged.exit_code == 0, staged.stderr
     assert not list(dist.iterdir()), "staging should remove every published file"
 
     record = install_recording_command(tmp_path, "uv")
@@ -345,7 +348,7 @@ def test_publish_succeeds_without_calling_uv_when_nothing_remains(
         },
     )
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.exit_code == 0, completed.stderr
     assert "No unpublished distributions remain" in completed.stdout, (
         "the no-op should explain why no upload ran"
     )

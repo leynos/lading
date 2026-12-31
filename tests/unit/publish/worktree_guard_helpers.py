@@ -2,10 +2,10 @@
 
 import collections.abc as cabc
 import os
-import shutil
-import subprocess
 import typing as typ
 from pathlib import Path
+
+from tests.helpers import test_commands
 
 if typ.TYPE_CHECKING:
     from lading.runtime import CaptureControls
@@ -68,15 +68,8 @@ def _repo_responses(
     return responses
 
 
-_GIT_EXECUTABLE = shutil.which("git")
-
-
 def _run_git(repo: Path, *args: str) -> None:
     """Run a git command in ``repo`` and fail on a non-zero exit."""
-    git = _GIT_EXECUTABLE
-    if git is None:
-        message = "git must be installed for the guard tests"
-        raise RuntimeError(message)
     env = dict(os.environ)
     for name in (
         "GIT_DIR",
@@ -86,13 +79,10 @@ def _run_git(repo: Path, *args: str) -> None:
         "GIT_COMMON_DIR",
     ):
         env.pop(name, None)
-    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - explicit argv list
-        [git, *args],
+    test_commands.run_checked(
+        ["git", *args],
         cwd=repo,
         env=env,
-        check=True,
-        capture_output=True,
-        text=True,
     )
 
 

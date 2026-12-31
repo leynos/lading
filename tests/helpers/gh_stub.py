@@ -19,12 +19,15 @@ import dataclasses as dc
 import json
 import os
 import shutil
-import subprocess
 import sys
 import typing as typ
 from pathlib import Path
 
+from tests.helpers import test_commands
 from tests.helpers.script_imports import REPOSITORY_ROOT
+
+if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
 
 UPLOAD_SCRIPT = REPOSITORY_ROOT / "scripts" / "upload_release_wheels.py"
 
@@ -82,6 +85,10 @@ call = {{
     "argv": argv,
     "saw_gh_token": "GH_TOKEN" in os.environ,
     "saw_github_token": "GITHUB_TOKEN" in os.environ,
+    "actions_variables": [
+        key for key in ("GITHUB_REF_NAME", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY")
+        if key in os.environ
+    ],
     "sentinel": os.environ.get({sentinel!r}),
     "gh_config_dir": os.environ.get("GH_CONFIG_DIR"),
     "virtual_env": os.environ.get("VIRTUAL_ENV"),
@@ -105,6 +112,7 @@ class GhCall:
     argv: tuple[str, ...]
     saw_gh_token: bool
     saw_github_token: bool
+    actions_variables: tuple[str, ...]
     sentinel: str | None
     gh_config_dir: str | None
     virtual_env: str | None
@@ -146,6 +154,7 @@ class GhStub:
                 argv=tuple(entry["argv"]),
                 saw_gh_token=entry["saw_gh_token"],
                 saw_github_token=entry["saw_github_token"],
+                actions_variables=tuple(entry["actions_variables"]),
                 sentinel=entry["sentinel"],
                 gh_config_dir=entry["gh_config_dir"],
                 virtual_env=entry["virtual_env"],
@@ -294,7 +303,7 @@ def run_uploader(
     mode: typ.Literal["repository", "standalone"],
     environment: cabc.Mapping[str, str],
     *arguments: str,
-) -> subprocess.CompletedProcess[str]:
+) -> CapturedResult:
     """Run the uploader the way the release workflow does.
 
     The repository mode runs the script with the interpreter that is already
@@ -313,27 +322,24 @@ def run_uploader(
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
+    CapturedResult
         The completed run.
 
     Raises
     ------
-    subprocess.TimeoutExpired
+    cuprum.TimeoutExpired
         If the uploader does not finish within ``UPLOAD_TIMEOUT_SECONDS``. The
         timeout is enforced here rather than left to pytest's, so the failure
         names the command that hung.
-    """  # ruff: ignore[docstring-extraneous-exception]  # TimeoutExpired comes from subprocess.run, not a raise
+    """  # ruff: ignore[docstring-extraneous-exception]  # TimeoutExpired is raised by cuprum, not directly here
     command = (
         ["uv", "run", "--script", str(UPLOAD_SCRIPT)]
         if mode == "standalone"
         else [sys.executable, str(UPLOAD_SCRIPT)]
     )
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    return test_commands.run(
         [*command, *arguments],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=dict(environment),
+        env=environment,
         cwd=REPOSITORY_ROOT,
         timeout=UPLOAD_TIMEOUT_SECONDS,
     )

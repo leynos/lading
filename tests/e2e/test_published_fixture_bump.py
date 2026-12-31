@@ -2,7 +2,6 @@
 
 import json
 import shutil
-import subprocess
 import typing as typ
 from pathlib import Path
 
@@ -14,12 +13,15 @@ from lading import config as config_module
 from lading.commands import bump
 from lading.config import ManifestRewriteConfig, StringValueRewriteConfig
 from tests.e2e.helpers.git_helpers import git_add_all, git_init
+from tests.helpers import test_commands
 from tests.helpers.workspace_builders import (
     _build_workspace_with_internal_deps,
     _CrateSpec,
 )
 
 if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
+
     from lading.workspace import WorkspaceGraph
 
 _CARGO_EXECUTABLE = shutil.which("cargo")
@@ -101,17 +103,10 @@ def _write_fixture(workspace_root: Path) -> Path:
     return fixture
 
 
-def _run_cargo(*arguments: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+def _run_cargo(*arguments: str, cwd: Path) -> CapturedResult:
     """Run Cargo with fixed arguments and return its captured result."""
     assert _CARGO_EXECUTABLE is not None, "the test's skip marker requires Cargo"
-    # ruff: ignore[subprocess-without-shell-equals-true] - fixed test argv
-    return subprocess.run(
-        (_CARGO_EXECUTABLE, *arguments),
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    return test_commands.run_checked([_CARGO_EXECUTABLE, *arguments], cwd=cwd)
 
 
 def _package_versions(lockfile: Path) -> dict[str, tuple[str, ...]]:

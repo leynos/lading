@@ -13,10 +13,10 @@ exists but cannot be read still reaches the read and fails there.
 import collections.abc as cabc
 import json
 import re
-import shutil
-import subprocess
 import typing as typ
 from pathlib import Path, PurePosixPath
+
+from tests.helpers import test_commands
 
 __all__ = [
     "MARKDOWNLINT_CONFIG",
@@ -27,26 +27,6 @@ __all__ = [
 ]
 
 MARKDOWNLINT_CONFIG = ".markdownlint-cli2.jsonc"
-
-
-def _git_binary() -> str:
-    """Return Git's path, refusing to scan a set it cannot enumerate.
-
-    Returns
-    -------
-    str
-        The resolved executable.
-
-    Raises
-    ------
-    RuntimeError
-        If Git is not installed.
-    """
-    found = shutil.which("git")
-    if found is None:
-        message = "git executable not found on PATH"
-        raise RuntimeError(message)
-    return found
 
 
 #: One JSONC token: a string (kept), or a line or block comment (dropped).
@@ -176,10 +156,9 @@ def discovered_markdown(root: Path) -> list[str]:
     list[str]
         Repository-relative POSIX paths.
     """
-    git = _git_binary()
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    completed = test_commands.run_checked(
         [
-            git,
+            "git",
             "-C",
             str(root),
             "ls-files",
@@ -189,9 +168,6 @@ def discovered_markdown(root: Path) -> list[str]:
             "--exclude-standard",
             "*.md",
         ],
-        check=True,
-        capture_output=True,
-        text=True,
         timeout=60,
     )
     return sorted(
