@@ -69,11 +69,6 @@ jobs:
           # ty is not installed here: `make typecheck` runs it via
           # `uv tool run --from ty==$(TY_VERSION) ty`. TY_VERSION in the
           # Makefile is the sole ty version declaration; update it there.
-          # Pin ruff to the version the Makefile invokes (RUFF_VERSION) so the
-          # linter behaves identically across the uv tool, the synced
-          # virtualenv, and developer PATH. All three sites move together, and
-          # the `ruff==` dev dependency is what Dependabot bumps.
-          uv tool install ruff==0.16.10
 
       - name: Install mdtablefix
         # `make check-fmt` runs `scripts/format_markdown.py`, which asks the
