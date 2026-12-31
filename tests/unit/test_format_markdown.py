@@ -15,14 +15,13 @@ formatter reported -- is driven entirely by that report.
 """
 
 import json
-import shutil
-import subprocess
 import sys
 import typing as typ
 from pathlib import Path
 
 import pytest
 
+from tests.helpers import test_commands
 from tests.helpers.cwd import chdir_for_test
 from tests.helpers.script_imports import import_script_module
 
@@ -36,10 +35,6 @@ _ERROR_STATUS = 2
 #: The stub's status for an invocation its spec does not define, so a call the
 #: test did not anticipate fails loudly rather than looking like success.
 _UNEXPECTED_STATUS = 99
-
-#: Git is run by full path rather than left to ``PATH`` lookup at exec time,
-#: which is the same rule the suite's other Git-driving tests follow.
-GIT_BINARY = shutil.which("git") or "git"
 
 _STUB_SOURCE = """#!{python}
 import json
@@ -109,15 +104,12 @@ def _calls(record: Path) -> list[list[str]]:
 
 def _git(repository: Path, *arguments: str) -> None:
     """Run one Git command in ``repository`` and fail the test if it fails."""
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
-        [GIT_BINARY, *arguments],
-        capture_output=True,
-        text=True,
-        check=False,
+    completed = test_commands.run(
+        ["git", *arguments],
         cwd=repository,
         timeout=30,
     )
-    assert completed.returncode == 0, (
+    assert completed.exit_code == 0, (
         f"git {' '.join(arguments)} failed in the fixture repository:\n"
         f"{completed.stdout}{completed.stderr}"
     )

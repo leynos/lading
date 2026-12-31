@@ -1,0 +1,7 @@
+{
+  "_comment": "Action revisions GitHub has retired or that reach a retired action. Read by tests/workflow_contracts/test_coverage_ownership.py.",
+  "retired": {
+    "actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a": "actions/cache v4.1.2 was retired by GitHub and fails action preparation.",
+    "leynos/shared-actions/.github/actions/upload-codescene-coverage@395f8e8630d431abb4a136847f1c14c4ad5a0ccc": "Obsolete uploader revision; it reaches the retired actions/cache v4.1.2 revision."
+  }
+}

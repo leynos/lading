@@ -9,11 +9,15 @@ filesystem, because a command that deletes is only described truthfully by
 what is left on disk afterwards.
 """
 
-import subprocess
 import sys
+import typing as typ
 from pathlib import Path
 
+if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
+
 from lading.commands.publish_staging import STAGING_PREFIX
+from tests.helpers import test_commands
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,7 +36,7 @@ def _staging_tree(location: Path, suffix: str) -> Path:
     return tree
 
 
-def _run_clean(tmp_path: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+def _run_clean(tmp_path: Path, *arguments: str) -> CapturedResult:
     """Run `lading clean` as a separate process and capture its result.
 
     The workspace root is an empty directory of its own, so the configuration
@@ -41,7 +45,7 @@ def _run_clean(tmp_path: Path, *arguments: str) -> subprocess.CompletedProcess[s
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
+    CapturedResult
         The finished process.
     """
     workspace_root = tmp_path / "workspace"
@@ -55,11 +59,8 @@ def _run_clean(tmp_path: Path, *arguments: str) -> subprocess.CompletedProcess[s
         "clean",
         *arguments,
     ]
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+    return test_commands.run(
         argv,
-        capture_output=True,
-        text=True,
-        check=False,
         cwd=REPOSITORY_ROOT,
         timeout=120,
     )
@@ -72,7 +73,7 @@ def test_a_report_leaves_the_staging_directory_in_place(tmp_path: Path) -> None:
 
     result = _run_clean(tmp_path, "--location", str(location))
 
-    assert result.returncode == 0, f"the report failed: {result.stderr}"
+    assert result.exit_code == 0, f"the report failed: {result.stderr}"
     assert tree.is_dir(), "a report-only run removed the staging directory"
     assert "Found 1 staging directory" in result.stdout, (
         f"the report did not count the tree: {result.stdout!r}"
@@ -100,7 +101,7 @@ def test_remove_deletes_only_the_staging_directories(tmp_path: Path) -> None:
 
     result = _run_clean(tmp_path, "--location", str(location), "--remove")
 
-    assert result.returncode == 0, f"the removal failed: {result.stderr}"
+    assert result.exit_code == 0, f"the removal failed: {result.stderr}"
     assert not tree.exists(), "--remove left the staging directory on disk"
     assert neighbour.is_dir(), "--remove deleted a directory outside its scope"
     assert "Removed 1 staging directory" in result.stdout, (

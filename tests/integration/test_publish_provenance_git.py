@@ -10,7 +10,6 @@ plus its peeled form is what makes the remote's commit OID visible.
 import dataclasses as dc
 import os
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -23,10 +22,10 @@ from lading.commands.publish_provenance_repository import (
 )
 from lading.runtime import subprocess_runner
 from lading.workspace import WorkspaceCrate, WorkspaceGraph
+from tests.helpers import test_commands
 
 pytestmark = pytest.mark.timeout(60)
 
-_GIT = shutil.which("git") or "/usr/bin/git"
 TAG = "v0.1.0"
 
 
@@ -45,11 +44,12 @@ class _Repository:
 
 def _git_env(home: Path) -> dict[str, str]:
     """Return a Git environment isolated from the operator's configuration."""
-    git_directory = str(Path(_GIT).parent)
+    git = shutil.which("git")
+    git_directories = (str(Path(git).absolute().parent),) if git is not None else ()
     return {
         # The adapter invokes the bare name ``git``, so the directory the
         # fixture discovered must be on PATH as well as the usual fallbacks.
-        "PATH": os.pathsep.join((git_directory, "/usr/bin", "/bin")),
+        "PATH": os.pathsep.join((*git_directories, "/usr/bin", "/bin")),
         "HOME": str(home),
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -63,13 +63,9 @@ def _git_env(home: Path) -> dict[str, str]:
 
 def _git(repo: Path, *arguments: str, home: Path) -> str:
     """Run ``git`` in ``repo`` with ``home`` as the only configuration source."""
-    # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, fixture setup
-    completed = subprocess.run(
-        (_GIT, *arguments),
+    completed = test_commands.run_checked(
+        ["git", *arguments],
         cwd=repo,
-        check=True,
-        capture_output=True,
-        text=True,
         env=_git_env(home),
     )
     return completed.stdout

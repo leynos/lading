@@ -10,7 +10,7 @@ All notable changes to `lading` are recorded here. The format follows
 
 - `[bump.readme].format_command` runs a formatter on each README that
   `lading bump` adopts, on a temporary copy, so a formatted copy stays current
-  on the next bump.[^3]
+  on the next bump.[^4]
 
 - `lading bump` lists the previous-version references its documentation pass
   leaves behind, as `path:line` under
@@ -68,6 +68,14 @@ All notable changes to `lading` are recorded here. The format follows
   Cargo reads instead. The users' guide sentence describing automatic lockfile
   refresh now matches this behaviour.[^2]
 
+### Fixed
+
+- `lading publish` sends crates.io the README a crate adopted rather than the
+  workspace README. In the staged copy only, an inherited `readme` key becomes
+  `readme = "README.md"`, and staging fails when the adopted copy is
+  missing.[^3]
+
 [^1]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
 [^2]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
-[^3]: [leynos/lading#469](https://github.com/leynos/lading/issues/469).
+[^3]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
+[^4]: [leynos/lading#469](https://github.com/leynos/lading/issues/469).

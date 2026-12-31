@@ -10,6 +10,10 @@ import pytest
 from cmd_mox import CmdMox
 from pytest_bdd import given
 
+from tests.bdd.steps.readme_fixtures import (
+    _write_adopted_readme,
+    _write_workspace_readme,
+)
 from tests.bdd.steps.test_data_helpers import (
     _build_package_metadata,
     _create_test_crate,
@@ -47,15 +51,6 @@ def _write_workspace_manifest(
         """
     ).lstrip()
     workspace_manifest.write_text(manifest_text, encoding="utf-8")
-
-
-def _write_workspace_readme(
-    workspace_directory: Path, content: str = "# Workspace README\n"
-) -> Path:
-    """Create or overwrite a workspace README for behavioural fixtures."""
-    readme_path = workspace_directory / "README.md"
-    readme_path.write_text(content, encoding="utf-8")
-    return readme_path
 
 
 def _mock_cargo_metadata(
@@ -123,6 +118,7 @@ def given_cargo_metadata_sample(
         encoding="utf-8",
     )
     _write_workspace_readme(workspace_directory)
+    _write_adopted_readme(crate_dir)
     _write_workspace_manifest(workspace_directory, ["crates/alpha"])
     _mock_cargo_metadata(
         cmd_mox,
@@ -328,6 +324,7 @@ def given_cargo_metadata_two_crates(
             ).lstrip(),
             encoding="utf-8",
         )
+        _write_adopted_readme(crate_dir)
         crate_entries.append(
             _build_package_metadata(
                 name,

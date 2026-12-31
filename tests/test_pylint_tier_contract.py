@@ -16,11 +16,16 @@ parses with is the same one the package declares support for.
 import re
 import shlex
 import shutil
-import subprocess
 import tomllib
+import typing as typ
 from pathlib import Path
 
 import pytest
+
+from tests.helpers import test_commands
+
+if typ.TYPE_CHECKING:
+    from cuprum import CapturedResult
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE_PATH = _REPO_ROOT / "Makefile"
@@ -102,7 +107,7 @@ def _make_quoted(path: Path) -> str:
     return shlex.quote(str(path)).replace("$", "$$")
 
 
-def _run_configured_pylint(target: Path) -> subprocess.CompletedProcess[str]:
+def _run_configured_pylint(target: Path) -> CapturedResult:
     """Run the Makefile's own `$(PYLINT)` command over one module.
 
     Parameters
@@ -112,12 +117,12 @@ def _run_configured_pylint(target: Path) -> subprocess.CompletedProcess[str]:
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
+    CapturedResult
         The finished Make process, with output captured.
     """
     make = shutil.which("make")
     assert make is not None, "make must be on PATH"
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argument list, no shell.
+    return test_commands.run(
         [
             make,
             "--no-print-directory",
@@ -128,9 +133,6 @@ def _run_configured_pylint(target: Path) -> subprocess.CompletedProcess[str]:
             f"{_PROBE_TARGET}: ; $(PYLINT) {_make_quoted(target)}",
             _PROBE_TARGET,
         ],
-        capture_output=True,
-        text=True,
-        check=False,
         timeout=600,
     )
 
@@ -155,12 +157,12 @@ def test_configured_pylint_fails_on_an_unparsable_module(tmp_path: Path) -> None
     failed = _run_configured_pylint(broken)
     passed = _run_configured_pylint(clean)
 
-    assert failed.returncode != 0, (
+    assert failed.exit_code != 0, (
         f"a module Pylint cannot parse must fail the tier: {failed.stdout}"
     )
     assert "syntax-error" in failed.stdout, (
         f"the failure must be the parse error: {failed.stdout}{failed.stderr}"
     )
-    assert passed.returncode == 0, (
+    assert passed.exit_code == 0, (
         f"a clean module must pass the tier: {passed.stdout}{passed.stderr}"
     )

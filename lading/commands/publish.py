@@ -23,6 +23,7 @@ from lading.commands import (
     publish_pipeline,
     publish_preflight,
     publish_provenance,
+    publish_staged_readme,
     publish_staging,
     publish_worktree,
 )
@@ -413,6 +414,20 @@ def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
     )
 
 
+def _prepare_staged_manifests(
+    staging_root: Path,
+    plan: PublishPlan,
+    execution: publish_pipeline._PublishExecutionOptions,
+    strip_patches: config_module.StripPatchesSetting,
+) -> publish_pipeline._PublishExecutionOptions:
+    """Rewrite the staged manifests and return the flags Cargo then needs."""
+    _apply_strip_patch_strategy(staging_root, plan, strip_patches)
+    rewritten = publish_staged_readme.point_at_adopted_readmes(plan, staging_root)
+    if publish_staged_readme.requires_allow_dirty(staging_root, rewritten):
+        return dc.replace(execution, allow_dirty=True)
+    return execution
+
+
 def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) -> str:
     """Stage, verify the staged registry selection, and dispatch publication."""
     plan, verifier = prepared.plan, prepared.verifier
@@ -430,8 +445,11 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
             cleanup=run.options.cleanup,
         ) as output,
     ):
-        _apply_strip_patch_strategy(
-            staged.staging_root, plan, configuration.publish.strip_patches
+        execution = _prepare_staged_manifests(
+            staged.staging_root,
+            plan,
+            _execution_options(run, verifier, measurements, output),
+            configuration.publish.strip_patches,
         )
         if verifier is not None and run.options.cargo_environment is not None:
             publish_digest_registry.refuse_staged_defaults(
@@ -440,7 +458,7 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
         request = publish_pipeline._DispatchRequest(
             plan,
             staged.preparation,
-            _execution_options(run, verifier, measurements, output),
+            execution,
             run.runner,
             prepared.ledger,
         )

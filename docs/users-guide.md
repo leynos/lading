@@ -583,6 +583,8 @@ Where a member crate sets `readme.workspace = true`, `lading bump` also adopts
 the workspace `README.md` into that crate's directory and rewrites relative
 Markdown links so they still resolve from the crate directory. Such adopted
 READMEs appear in the output with the `(readme)` suffix described above.
+`lading publish` then names each adopted copy in the staged manifest; see
+[The README crates.io renders](#the-readme-cratesio-renders).
 
 The `../` prefixes lengthen lines, so an adopted README can break a Markdown
 line-length rule that the workspace README passes. Reformatting the copy by
@@ -1401,6 +1403,36 @@ Unicode, the exact UTF-8 bytes are written through its binary buffer when one
 is available. For a text-only narrow stream, mirroring is disabled for that
 stream while capture continues.
 
+#### The README crates.io renders
+
+Inheriting the README is not enough to publish the adopted copy.
+`cargo publish` sends crates.io the README text in the publish request, and
+reads it from the path the local manifest names. For `readme.workspace = true`
+that is the workspace `README.md`, with its links unrewritten, even though the
+crate archive holds the adopted copy.
+
+So, in the staged copy only, `lading publish` rewrites
+`readme.workspace = true` (or `readme = { workspace = true }`) to
+`readme = "README.md"` for every publishable crate that inherits it. The
+working tree keeps the inherited key, so `lading bump` can still refresh the
+copy. Crates that name their own README are left alone.
+
+Staging fails before anything is packaged if an inheriting crate has no
+`README.md` in its directory. Run `lading bump`, commit the adopted copy, and
+check that `publish.stage_exclude` does not omit it.
+
+Two consequences follow from the staged manifest differing from the checkout:
+
+- The packaged `Cargo.toml.orig`, and therefore the archive's SHA-256, differs
+  from that of a plain `cargo package` run in the checkout. A
+  [recorded digest](#checking-archives-against-recorded-digests) for an
+  inheriting crate must come from an archive built in a staged copy.
+- When `publish.stage_exclude` keeps `.git` in the copy, Cargo would refuse the
+  rewrite as an uncommitted change, so Lading passes `--allow-dirty` to
+  `cargo package` and `cargo publish`. Cargo then marks the archive's
+  `.cargo_vcs_info.json` as dirty. `--forbid-dirty` still checks the source
+  checkout before staging.
+
 #### Verifying release provenance before a live publish
 
 `lading publish --live` uploads crates that cannot be amended afterwards, so
@@ -1688,6 +1720,14 @@ mismatch error rather than uploading either. `--keep-staging` retains lading's
 staged workspace for comparison. The private `.lading-cargo-*` directory
 contains the package archive under `package` and the publish archive under
 `package/tmp-crate` on current Cargo.
+
+A crate that sets `readme.workspace = true` is the exception: the two never
+agree, because lading rewrites that key in the staged manifest
+([The README crates.io renders](#the-readme-cratesio-renders)). Record its
+digest from an archive built by a `lading publish --keep-staging` dry run of
+the same commit and staging configuration, not by `cargo package` in the
+checkout. The workflow below therefore suits only workspaces without such
+crates.
 
 With `--expect-digests`, lading always hides the exact values of
 `CARGO_REGISTRY_TOKEN` and `CARGO_REGISTRIES_<NAME>_TOKEN` from everything it

@@ -151,15 +151,15 @@ re-resolved on the fly.
 shared CV-005 checker does not, and enumerates the workflow directory rather
 than naming files, in both the `.yml` and `.yaml` spellings, so a lane added
 later is covered the day it appears. It keeps: the pull-request lane's refusal
-to fetch full history, the uploader's approved revision and its pin, the
-retired-input and nested-action checks, `setup-uv` pinned to one commit across
-the lanes, the ban on a hand-rolled slipcover invocation, each shared coverage
-input in turn, and the Markdown lint pin. Each was proved by putting the
-forbidden thing back, and fails one case and no other. The checker
-(`make test-workflow-contracts`) holds the rest: the CodeScene contact and the
-single uploader, the upload mode and guard, the publisher's concurrency block,
-the baseline writer, the lane's report archive, the token's scope, the
-`codescene` environment and the interpreter.
+to fetch full history, the uploader's full-SHA pin, the retired-input and
+retired-revision checks, `setup-uv` pinned to one commit across the lanes, the
+ban on a hand-rolled slipcover invocation, each shared coverage input in turn,
+and the Markdown lint pin. Each was proved by putting the forbidden thing back,
+and fails one case and no other. The checker (`make test-workflow-contracts`)
+holds the rest: the CodeScene contact and the single uploader, the upload mode
+and guard, the publisher's concurrency block, the baseline writer, the lane's
+report archive, the token's scope, the `codescene` environment and the
+interpreter.
 
 `tests/workflow_contracts/test_markdown_format_gate.py` holds the formatting
 gate itself: that `lint-test` runs `make check-fmt`; that the rendered recipe
@@ -610,14 +610,14 @@ manual chore.
 Contract tests may still verify the _shape_ of a reusable-workflow caller. They
 must not verify the specific SHA value.
 
-The CodeScene coverage composites have a narrower maintenance rule. A full SHA
-prevents a tag from moving, but it does not freeze the third-party actions that
-the pinned composite calls. GitHub can retire one of those nested revisions
-without changing the composite's SHA. Review
-`tests/support/approved_action_revisions.json` whenever either coverage-action
-pin moves, and keep `tests/workflow_contracts/test_coverage_ownership.py`'s
-retired-dependency contract aligned with it. That offline record catches a
-retired transitive pin before a workflow reaches action preparation.
+A full SHA means that moving a tag cannot change which composite revision runs.
+It does not control what that composite calls: a nested tag can still move, and
+a pinned nested revision can be retired by GitHub without the composite's SHA
+changing. `tests/support/retired_action_revisions.json` lists the revisions
+known to be retired, and `tests/workflow_contracts/test_coverage_ownership.py`
+refuses any workflow that names one. The check reads only what the workflows
+name, so when GitHub retires a nested action, add it and each composite
+revision that reaches it.
 
 - Do assert the workflow references the correct reusable workflow path.
 - Do assert the ref is pinned to a full 40-character commit SHA, not a
@@ -2443,11 +2443,15 @@ those checks rest on, including pattern matching and the spelling rules, live
 one layer lower in `lading.stage_exclude_policy`, which accepts
 workspace-relative values and depends on neither the filesystem nor the command
 layer. `publish_manifest.py` owns the `publish.strip_patches` staging-time
-manifest mutation. These operations run before any `cargo package` or
+manifest mutation, and `publish_staged_readme.py` points each adopting crate's
+staged manifest at the README it adopted, reusing the manifest reader and
+writer in `publish_manifest`. Only `publish.py` calls it, on a staged copy,
+after patch stripping. These operations run before any `cargo package` or
 `cargo publish` command, so the command runner works against a prepared
 snapshot rather than the source workspace. Workspace README adoption is not
 performed here; the `lading bump` command transposes the workspace README into
-each opted-in crate before publication.
+each opted-in crate before publication, and publish staging never creates or
+rewrites a README file.
 
 `publish_diagnostics.py` owns compiletest failure enrichment. When a cargo
 pre-flight test failure mentions compiletest-style `*.stderr` artefacts, the
@@ -3143,9 +3147,18 @@ Cuprum also executes processes elsewhere in the tree, and those paths are
 independent of this port rather than instances of it:
 `tests/helpers/cuprum_harness.py` executes child interpreters via `run_child`
 to pin dependency behaviour, and `tests/helpers/test_commands.py` runs `git`,
-`make`, and the interpreter under a test-only catalogue for fixture setup.
-Neither routes through `CommandRunner`, and this policy neither governs nor
-migrates them.
+`make`, and the interpreter under a test-only catalogue for fixture setup. Keep
+these fixtures outside `CommandRunner`. Reuse `test_commands.run` for native
+captured results and `run_checked` for setup that must succeed. Supply the
+complete child environment when filtering inherited variables. A supplied
+mapping replaces the parent environment.
+
+For a staging probe that must remain alive during an assertion, use
+`async with test_commands.ready_python(...)`. The child creates the fresh
+marker named by its last argument after taking the lock or staging the copy.
+The helper watches for early exit and times out a missing handshake. Keep
+signals and waits inside the context. Its owner kills any remaining child and
+joins the wait task on exit. Use `run_checked` for a one-shot lock probe.
 
 The normative statement is
 [design §7.6](lading-design.md#76-adapter-compatibility-policy-step-515); [ADR-015](adrs/adr-0015-record-command-runner-adapter-compatibility-policy.md)
