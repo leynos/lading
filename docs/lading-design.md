@@ -994,7 +994,7 @@ lading publish [--live] [--forbid-dirty | --no-forbid-dirty] [--keep-staging]
 
     Any `PublishPreflightError` aborts execution before `plan_publication`,
     `publish_staging.staged_workspace`, or
-    `publish_pipeline._dispatch_publication` run.
+    `publish_pipeline.dispatch_publication` run.
 
 3. **Discover Workspace:** Build the internal workspace model.
 4. **Determine Publishable Crates:**
@@ -1176,7 +1176,7 @@ sequenceDiagram
         publish_plan-->>publish.py: PublishPlan
         publish.py->>publish_staging: staged_workspace(plan)
         publish_staging-->>publish.py: PublishPreparation
-        publish.py->>publish_pipeline: _dispatch_publication(plan, preparation)
+        publish.py->>publish_pipeline: dispatch_publication(plan, preparation)
         publish_pipeline->>publish_execution: _run_timed_cargo(cargo package/publish, ...)
         publish_execution-->>publish_pipeline: _TimedCargoResult (exit code, streams, elapsed seconds)
         publish_pipeline-->>publish.py: Success
@@ -1244,6 +1244,14 @@ _Figure 2: Publish pre-flight sequence from checks through crate publication._
    outcomes shown in the publish summary; the crates.io download is an
    injectable port. See
    [ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md).
+
+4. **Record the expected digests (optional):** With `--record-digests PATH`, a
+   dry run follows the same pre-flight, staging and manifest rewrites, then
+   packages every publishable crate in one `cargo package` run and writes the
+   `sha256sum`-format file step 3 reads, without calling `cargo publish`.
+   Recording and checking share the staging code, so an unchanged commit gives
+   matching digests. See
+   [ADR-021](adrs/adr-0021-record-digests-through-publish-staging.md).
 
 ### Publish outcome ledger and finalizer
 

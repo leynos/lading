@@ -33,6 +33,7 @@ import collections.abc as cabc
 import dataclasses as dc
 import typing as typ
 
+from lading.commands.publish_digest_mode import DigestMode
 from lading.commands.publish_errors import ExpectedDigestsError
 
 if typ.TYPE_CHECKING:
@@ -102,13 +103,19 @@ class RegistryDefault:
     registry: str | None
 
 
-def refuse_alternate_default_at(defaults: cabc.Iterable[RegistryDefault]) -> None:
+def refuse_alternate_default_at(
+    defaults: cabc.Iterable[RegistryDefault],
+    *,
+    mode: DigestMode = DigestMode.CHECKING,
+) -> None:
     """Refuse the first resolved default that names another registry.
 
     Parameters
     ----------
     defaults : Iterable[RegistryDefault]
         Resolved registry names and their location labels.
+    mode : DigestMode
+        What the refused run was doing.
 
     Raises
     ------
@@ -118,9 +125,9 @@ def refuse_alternate_default_at(defaults: cabc.Iterable[RegistryDefault]) -> Non
     for default in defaults:
         if default.registry not in {None, "", "crates-io"}:
             message = (
-                "--expect-digests supports crates.io only, but the default "
+                f"{mode.flag} supports crates.io only, but the default "
                 f"registry for {default.location} is {default.registry!r}. Remove the "
                 "`[registry] default` setting or CARGO_REGISTRY_DEFAULT, or drop "
-                "`--expect-digests`"
+                f"`{mode.flag}`"
             )
             raise ExpectedDigestsError(message)

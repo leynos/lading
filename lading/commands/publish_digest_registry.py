@@ -10,6 +10,7 @@ import typing as typ
 
 from lading.commands import publish_digest_config
 from lading.commands.publish_cargo_config_files import configured_registry_defaults
+from lading.commands.publish_digest_mode import DigestMode
 from lading.commands.publish_staging_tree import resolve_staged_crate_root
 
 if typ.TYPE_CHECKING:
@@ -45,7 +46,11 @@ def registry_defaults_at(
 
 
 def refuse_staged_defaults(
-    plan: PublishPlan, staging_root: pathlib.Path, environment: CargoEnvironment
+    plan: PublishPlan,
+    staging_root: pathlib.Path,
+    environment: CargoEnvironment,
+    *,
+    mode: DigestMode = DigestMode.CHECKING,
 ) -> None:
     """Refuse an alternate default registry that only the staged paths see.
 
@@ -63,12 +68,15 @@ def refuse_staged_defaults(
         for crate in plan.publishable
     ]
     publish_digest_config.refuse_alternate_default_at(
-        registry_defaults_at(starts, environment)
+        registry_defaults_at(starts, environment), mode=mode
     )
 
 
 def require_checkout_registries(
-    plan: PublishPlan, environment: CargoEnvironment
+    plan: PublishPlan,
+    environment: CargoEnvironment,
+    *,
+    mode: DigestMode = DigestMode.CHECKING,
 ) -> None:
     """Reject a registry override before pre-flight mutates the checkout."""
     starts = [("the workspace", plan.workspace_root)]
@@ -76,5 +84,5 @@ def require_checkout_registries(
         (f"crate {crate.name}", crate.root_path) for crate in plan.publishable
     )
     publish_digest_config.refuse_alternate_default_at(
-        registry_defaults_at(starts, environment)
+        registry_defaults_at(starts, environment), mode=mode
     )
