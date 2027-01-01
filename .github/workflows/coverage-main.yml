@@ -63,7 +63,7 @@ jobs:
         id: makeutil
         # A digest-verified prebuilt release rather than a from-source build:
         # the action's pinned table and the release's own sidecar must agree.
-        uses: leynos/shared-actions/.github/actions/install-makeutil@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/install-makeutil@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       - name: Verify makeutil
         # Prove the installed binary runs, matches the release the action
@@ -89,7 +89,7 @@ jobs:
       - name: Generate coverage
         env:
           UV_PYTHON: '3.14'
-        uses: leynos/shared-actions/.github/actions/generate-coverage@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/generate-coverage@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           language: python
           output-path: coverage.xml
@@ -126,7 +126,7 @@ jobs:
 
       - name: Upload coverage data to CodeScene
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.codescene_token.outputs.available == 'true'
-        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           format: cobertura
           path: coverage.xml
