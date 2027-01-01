@@ -106,7 +106,7 @@ def _raise_operational_error(
 
     Module-level rather than a method so the type checker and Ruff both see the
     ``NoReturn`` contract at every call site.
-    """  # ruff: ignore[docstring-missing-exception] - raised through a helper pydoclint cannot trace
+    """  # ruff: ignore[undocumented-raised-exception] - raised through a helper pydoclint cannot trace
     detail = sanitize_detail(command_detail(stdout, stderr))
     message = append_detail(f"Git failed to {action} (exit code {exit_code})", detail)
     raise GitOperationalError(message)
@@ -151,7 +151,7 @@ class CargoReleaseProvenanceRepository:
         GitOperationalError
             If ``git check-ref-format`` fails for a reason other than rejecting
             the name.
-        """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+        """  # ruff: ignore[extraneous-docstring-exception] - raised through a helper pydoclint cannot trace
         exit_code, stdout, stderr = self._run(
             ("git", "check-ref-format", f"refs/tags/{tag}"),
             action="validate the release tag name",
@@ -181,7 +181,7 @@ class CargoReleaseProvenanceRepository:
         ------
         GitOperationalError
             If ``git for-each-ref`` exits unsuccessfully.
-        """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+        """  # ruff: ignore[extraneous-docstring-exception] - raised through a helper pydoclint cannot trace
         exit_code, stdout, stderr = self._run(
             (
                 "git",
@@ -218,7 +218,7 @@ class CargoReleaseProvenanceRepository:
         ------
         GitOperationalError
             If ``git remote`` exits unsuccessfully.
-        """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+        """  # ruff: ignore[extraneous-docstring-exception] - raised through a helper pydoclint cannot trace
         exit_code, stdout, stderr = self._run(
             ("git", "remote"),
             action="list the configured remotes",
@@ -242,7 +242,7 @@ class CargoReleaseProvenanceRepository:
         ------
         GitOperationalError
             If the probe itself fails.
-        """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+        """  # ruff: ignore[extraneous-docstring-exception] - raised through a helper pydoclint cannot trace
         return self._peeled_commit("HEAD")
 
     def tag_commit(self, tag: str) -> str | None:
@@ -263,7 +263,7 @@ class CargoReleaseProvenanceRepository:
         ------
         GitOperationalError
             If the probe itself fails.
-        """  # ruff: ignore[docstring-extraneous-exception] - raised through a helper pydoclint cannot trace
+        """  # ruff: ignore[extraneous-docstring-exception] - raised through a helper pydoclint cannot trace
         return self._peeled_commit(f"refs/tags/{tag}")
 
     def _peeled_commit(self, revision: str) -> str | None:
@@ -366,7 +366,7 @@ class CargoReleaseProvenanceRepository:
             If ``git config`` fails for a reason other than reporting that the
             setting is absent, so a broken configuration cannot silently switch
             the probe to a default SSH command.
-        """  # ruff: ignore[docstring-extraneous-exception] - raised by the helper it calls
+        """  # ruff: ignore[extraneous-docstring-exception] - raised by the helper it calls
         exit_code, stdout, stderr = self._run(
             ("git", "config", "--get", "core.sshCommand"),
             action="read core.sshCommand",

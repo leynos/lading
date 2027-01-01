@@ -56,7 +56,7 @@ def included_path(
     BumpPreflightError
         If a directive is malformed or an include path does not end in
         ``.toml``.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the scan helper
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by the scan helper
     ordered, _existing, _absent = scan_includes(document, config_path, [0])
     return ordered
 

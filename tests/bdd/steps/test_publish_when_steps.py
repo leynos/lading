@@ -143,7 +143,7 @@ def when_run_lading_publish_command(
     ValueError
         If ``command`` contains unterminated quoting that ``shlex.split``
         cannot parse.
-    """  # ruff: ignore[docstring-extraneous-exception]  # ValueError comes from shlex.split, not a raise
+    """  # ruff: ignore[extraneous-docstring-exception]  # ValueError comes from shlex.split, not a raise
     tokens = tuple(shlex.split(command))
     if tokens[:2] != ("lading", "publish"):
         message = f"Unexpected publish command: {command}"

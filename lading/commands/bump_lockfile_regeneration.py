@@ -189,7 +189,7 @@ def regenerate_planned(
     when this runs, and successful updates are not rolled back when a later
     manifest fails. Validation happened before the first write; an error here
     is an execution failure, not a rejected plan.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised after attempt-all aggregation
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised after attempt-all aggregation
     _require_unchanged_environment(plan, environ)
     command_runner = subprocess_runner if runner is None else runner
     started_at = clock()

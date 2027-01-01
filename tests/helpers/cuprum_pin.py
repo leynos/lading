@@ -119,7 +119,7 @@ def declared_pin(pyproject_text: str) -> str:
     ------
     SelectionError
         If the requirement is missing, or is not a single exact pin.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the delegated pin_from
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by the delegated pin_from
     document = tomllib.loads(pyproject_text)
     requirements = document["project"]["dependencies"]
     return pin_from(requirements, site="pyproject.toml [project] dependencies")

@@ -136,7 +136,7 @@ class BumpConfig:
         ('crate-a',)
         >>> BumpConfig.from_mapping(None).rebuild_lockfiles
         True
-        """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
+        """  # ruff: ignore[extraneous-docstring-exception]  # propagated from the shared mapping validators
         mapping = {} if mapping is None else mapping
         validate_mapping_keys(mapping, set(BUMP_TOML_KEYS), "bump")
         return cls(
@@ -192,7 +192,7 @@ class LadingConfig:
         >>> config = LadingConfig.from_mapping({"bump": {"exclude": ["crate-a"]}})
         >>> config.bump.exclude
         ('crate-a',)
-        """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
+        """  # ruff: ignore[extraneous-docstring-exception]  # propagated from the shared mapping validators
         validate_mapping_keys(
             mapping, set(CONFIG_ROOT_TOML_KEYS), "configuration section"
         )
@@ -304,7 +304,7 @@ def load_configuration(workspace_root: Path) -> LadingConfig:
     >>> from pathlib import Path
     >>> load_configuration(Path("workspace"))  # doctest: +SKIP
     LadingConfig(...)
-    """  # ruff: ignore[docstring-extraneous-exception]  # propagated from load_from_loader, not raised here
+    """  # ruff: ignore[extraneous-docstring-exception]  # propagated from load_from_loader, not raised here
     return load_from_loader(build_loader(workspace_root))
 
 

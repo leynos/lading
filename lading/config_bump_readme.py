@@ -57,7 +57,7 @@ class ReadmeConfig:
         ReadmeConfig(format_command=('mdtablefix', '--wrap'))
         >>> ReadmeConfig.from_mapping(None)
         ReadmeConfig(format_command=())
-        """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
+        """  # ruff: ignore[extraneous-docstring-exception]  # propagated from the shared mapping validators
         mapping = {} if mapping is None else mapping
         validate_mapping_keys(mapping, set(BUMP_README_TOML_KEYS), "bump.readme")
         if "format_command" not in mapping:

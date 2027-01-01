@@ -315,7 +315,7 @@ def open_session(
     ------
     BumpPreflightError
         If the private directories cannot be created outside the checkout.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by select_temp_parent
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by select_temp_parent
     ambient = dict(os.environ) if base is None else dict(base)
     # One environment source decides both the child environment and the
     # temporary parent, so the checkout-local TMPDIR cannot select one place

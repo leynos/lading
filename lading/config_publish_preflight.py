@@ -112,7 +112,7 @@ class PublishConfig:
         ('.git',)
         >>> PublishConfig.from_mapping({"stage_exclude": []}).stage_exclude
         ()
-        """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
+        """  # ruff: ignore[extraneous-docstring-exception]  # propagated from the shared mapping validators
         mapping = {} if mapping is None else mapping
         validate_mapping_keys(mapping, set(PUBLISH_TOML_KEYS), "publish")
         # A present key replaces the default rather than adding to it, so an
@@ -187,7 +187,7 @@ class ProvenanceConfig:
         'v{version}'
         >>> ProvenanceConfig.from_mapping({"remote": "upstream"}).remote
         'upstream'
-        """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
+        """  # ruff: ignore[extraneous-docstring-exception]  # propagated from the shared mapping validators
         table = _optional_mapping(mapping, "publish.provenance")
         table = {} if table is None else table
         validate_mapping_keys(table, set(PROVENANCE_TOML_KEYS), "publish.provenance")
@@ -284,7 +284,7 @@ class PreflightConfig:
         40
         >>> PreflightConfig.from_mapping({"skip": True}).skip
         True
-        """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the shared mapping validators
+        """  # ruff: ignore[extraneous-docstring-exception]  # propagated from the shared mapping validators
         mapping = {} if mapping is None else mapping
         validate_mapping_keys(mapping, set(PREFLIGHT_TOML_KEYS), "preflight")
         raw_excludes = _string_tuple(

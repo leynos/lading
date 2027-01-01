@@ -273,7 +273,7 @@ def prepare_readmes(context: _BumpContext, builder: PlanBuilder) -> None:
     ReadmeTranspositionError
         If the workspace README is missing, a crate lies outside the
         workspace root, or the configured formatter fails.
-    """  # ruff: ignore[docstring-extraneous-exception]  # propagated from bump_readme
+    """  # ruff: ignore[extraneous-docstring-exception]  # propagated from bump_readme
     opted_in = [
         crate for crate in context.workspace.crates if crate.readme_is_workspace
     ]
