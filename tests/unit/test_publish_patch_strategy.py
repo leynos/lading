@@ -7,7 +7,7 @@ import typing as typ
 import pytest
 from tomlkit import parse as parse_toml
 
-from lading.commands import publish, publish_plan
+from lading.commands import publish_manifest, publish_plan
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -81,7 +81,7 @@ def _apply_strategy_and_parse(setup: _PatchStrategyTestSetup) -> TOMLDocument:
     manifest_text = _base_manifest(setup.patch_entries)
     _write_manifest(workspace_root, manifest_text)
     plan = setup.make_plan_factory(workspace_root, setup.publishable_names)
-    publish._apply_strip_patch_strategy(workspace_root, plan, setup.strategy)
+    publish_manifest._apply_strip_patch_strategy(workspace_root, plan, setup.strategy)
     return parse_toml((workspace_root / "Cargo.toml").read_text(encoding="utf-8"))
 
 

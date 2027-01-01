@@ -18,6 +18,7 @@ from lading.commands import (
     publish_planning,
     publish_preflight,
     publish_provenance,
+    publish_staged_dispatch,
     publish_staging,
 )
 from lading.commands.publish_errors import PublishProvenanceError
@@ -185,9 +186,9 @@ def _install_stages(monkeypatch: pytest.MonkeyPatch, context: _StageContext) -> 
         (publish_preflight, "_run_preflight_checks"): context.preflight,
         (publish_planning.PublicationPlanning, "plan_from"): context.plan,
         (publish_staging, "staged_workspace"): context.staged_workspace,
-        (publish, "_apply_strip_patch_strategy"): context.noop,
+        (publish_staged_dispatch, "_apply_strip_patch_strategy"): context.noop,
         (publish_pipeline, "dispatch_publication"): context.dispatch,
-        (publish, "format_plan"): context.formatted_plan,
+        (publish_staged_dispatch, "format_plan"): context.formatted_plan,
         (
             publish_digest_report,
             "format_preparation_summary",

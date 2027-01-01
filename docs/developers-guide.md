@@ -2447,13 +2447,13 @@ workspace-relative values and depends on neither the filesystem nor the command
 layer. `publish_manifest.py` owns the `publish.strip_patches` staging-time
 manifest mutation, and `publish_staged_readme.py` points each adopting crate's
 staged manifest at the README it adopted, reusing the manifest reader and
-writer in `publish_manifest`. Only `publish.py` calls it, on a staged copy,
-after patch stripping. These operations run before any `cargo package` or
-`cargo publish` command, so the command runner works against a prepared
-snapshot rather than the source workspace. Workspace README adoption is not
-performed here; the `lading bump` command transposes the workspace README into
-each opted-in crate before publication, and publish staging never creates or
-rewrites a README file.
+writer in `publish_manifest`. Only `publish_staged_dispatch.py` calls it, on a
+staged copy, after patch stripping. These operations run before any
+`cargo package` or `cargo publish` command, so the command runner works against
+a prepared snapshot rather than the source workspace. Workspace README adoption
+is not performed here; the `lading bump` command transposes the workspace
+README into each opted-in crate before publication, and publish staging never
+creates or rewrites a README file.
 
 `publish_diagnostics.py` owns compiletest failure enrichment. When a cargo
 pre-flight test failure mentions compiletest-style `*.stderr` artefacts, the
@@ -2492,6 +2492,11 @@ output has crossed that adapter boundary. It receives `CargoIndexLookupFailure`
 instances, applies crate-name canonicalization, and decides whether an index
 miss is out-of-plan and fatal, in-plan but still fatal, or in-plan and
 downgraded by `allow_unpublished_workspace_deps` during dry-run publication.
+
+`publish.py` coordinates a run. `publish_release_gate.py` holds a live publish
+to its release provenance, `publish_staged_dispatch.py` stages a prepared
+publication and dispatches it, and `publish_run_state.py` holds what those
+stages share.
 
 `publish_digests.py`, `publish_archive_check.py`, `publish_archive_outcomes.py`
 and the `publish_registry` modules implement `--expect-digests` (issue
@@ -2798,10 +2803,11 @@ rediscovers the workspace after pre-flight and validates the final plan against
 the expectations. The run checks the working tree before staging when the
 chosen policy requires a clean checkout.
 
-`_stage_and_dispatch` opens the staged workspace, strips configured patches and
-checks registry selection from the staged crate directories. It gives the run's
-outcome ledger to `publish_pipeline.dispatch_publication` and renders the
-staging and archive summaries after cleanup.
+`publish_staged_dispatch.stage_and_dispatch` opens the staged workspace, strips
+configured patches and checks registry selection from the staged crate
+directories. It gives the run's outcome ledger to
+`publish_pipeline.dispatch_publication` and renders the staging and archive
+summaries after cleanup.
 
 The live pipeline runs packaging and publication for each crate in plan order.
 When an archive already served by crates.io matches the expectation, the
