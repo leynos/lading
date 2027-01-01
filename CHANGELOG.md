@@ -10,7 +10,7 @@ All notable changes to `lading` are recorded here. The format follows
 
 - `[bump.readme].format_command` runs a formatter on each README that
   `lading bump` adopts, on a temporary copy, so a formatted copy stays current
-  on the next bump.[^4]
+  on the next bump.[^1]
 
 - `lading bump` lists the previous-version references its documentation pass
   leaves behind, as `path:line` under
@@ -59,23 +59,23 @@ All notable changes to `lading` are recorded here. The format follows
   offline run keeps that policy. A reviewed workspace configuration is loaded
   only with the new `--trust-workspace-cargo-config` flag, which cannot be set
   from `lading.toml` or the environment. See the
-  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^1]
+  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^2]
 
 - `lading bump` reports a git-tracked `Cargo.lock` beside a workspace member
   instead of leaving it silently stale. Cargo reads the outer workspace
   lockfile for a member manifest, so the member's own file is not regenerated;
   the result body now names it as not regenerated, and says which lockfile
   Cargo reads instead. The users' guide sentence describing automatic lockfile
-  refresh now matches this behaviour.[^2]
+  refresh now matches this behaviour.[^3]
 
 ### Fixed
 
 - `lading publish` sends crates.io the README a crate adopted rather than the
   workspace README. In the staged copy only, an inherited `readme` key becomes
   `readme = "README.md"`, and staging fails when the adopted copy is
-  missing.[^3]
+  missing.[^4]
 
-[^1]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
-[^2]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
-[^3]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
-[^4]: [leynos/lading#469](https://github.com/leynos/lading/issues/469).
+[^1]: [leynos/lading#469](https://github.com/leynos/lading/issues/469).
+[^2]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
+[^3]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
+[^4]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
