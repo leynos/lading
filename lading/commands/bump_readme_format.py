@@ -8,10 +8,15 @@ failure rejects the plan before any write.
 
 import dataclasses as dc
 import logging
+import os
 import tempfile
 import typing as typ
 from pathlib import Path
 
+from lading.commands.bump_cargo_temp import (
+    require_outside_workspace,
+    select_temp_parent,
+)
 from lading.commands.bump_readme import ReadmeTranspositionError
 from lading.runtime import CaptureControls, CommandError
 
@@ -85,13 +90,20 @@ class ReadmeFormatter:
         ReadmeFormatError
             If the formatter cannot be run, exits non-zero, or leaves no
             readable UTF-8 file behind.
-        """
+        BumpPreflightError
+            If no writable temporary directory lies outside the workspace.
+        """  # ruff: ignore[extraneous-docstring-exception] -- from bump_cargo_temp
         _log.debug("Formatting adopted README for crate %r", crate_name)
         failure = (
             f"README formatter {self.command[0]!r} failed for crate {crate_name!r}"
         )
         try:
-            with tempfile.TemporaryDirectory(prefix="lading-readme-") as scratch:
+            # ``TMPDIR`` may point into the checkout; the copy must not.
+            parent = select_temp_parent(self.workspace_root, os.environ)
+            with tempfile.TemporaryDirectory(
+                prefix="lading-readme-", dir=parent
+            ) as scratch:
+                require_outside_workspace(Path(scratch), self.workspace_root)
                 candidate = Path(scratch, "README.md")
                 candidate.write_text(content, encoding="utf-8", newline="")
                 exit_code, stdout, stderr = self.runner(

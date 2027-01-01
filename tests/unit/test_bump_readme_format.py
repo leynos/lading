@@ -9,7 +9,7 @@ import pytest
 
 from lading import config as config_module
 from lading.commands import bump, bump_lockfiles
-from lading.commands.bump_readme_format import ReadmeFormatError
+from lading.commands.bump_readme_format import ReadmeFormatError, ReadmeFormatter
 from lading.exceptions import ConfigurationError
 from lading.runtime import CaptureControls, CommandSpawnError
 from lading.workspace import WorkspaceCrate, WorkspaceGraph
@@ -216,3 +216,20 @@ def test_invalid_readme_settings_are_rejected(table: dict[str, typ.Any]) -> None
     """A setting that cannot name a shell-free command is refused."""
     with pytest.raises(ConfigurationError, match=r"bump\.readme"):
         config_module.LadingConfig.from_mapping({"bump": {"readme": table}})
+
+
+def test_the_scratch_copy_stays_outside_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``TMPDIR`` inside the checkout must not put the copy there."""
+    inside = tmp_path / "workspace" / "tmp"
+    inside.mkdir(parents=True)
+    monkeypatch.setenv("TMPDIR", str(inside))
+    formatter = _Formatter()
+    readme_formatter = ReadmeFormatter(_COMMAND, tmp_path / "workspace", formatter)
+
+    readme_formatter.format(_ADOPTED, crate_name="alpha")
+
+    (command,) = formatter.calls
+    candidate = Path(command[-1]).resolve()
+    assert not candidate.is_relative_to((tmp_path / "workspace").resolve()), candidate
