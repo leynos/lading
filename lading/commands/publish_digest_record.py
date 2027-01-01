@@ -99,7 +99,7 @@ def package_and_record(request: _DispatchRequest) -> RecordedDigests:
         If an archive is missing or unreadable. A failing ``cargo package``
         and an unwritable file propagate their own publish errors. No file is
         written in any of those cases.
-    """  # ruff: ignore[docstring-extraneous-exception] -- member config refusal
+    """  # ruff: ignore[extraneous-docstring-exception] -- member config refusal
     options = request.options
     path = options.record_digests
     if path is None or options.archive_output is None:
@@ -131,19 +131,33 @@ def _refuse_member_config(request: _DispatchRequest) -> None:
     staging_root = request.preparation.staging_root
     for crate in request.plan.publishable:
         root = resolve_staged_crate_root(crate, request.plan, staging_root)
-        below = root.relative_to(staging_root)
-        for part in (below, *below.parents[:-1]):
-            for name in ("config", "config.toml"):
-                config = staging_root / part / ".cargo" / name
-                if part.parts and config.exists():
-                    message = (
-                        "--record-digests packages from the workspace root and "
-                        "would ignore the Cargo configuration "
-                        f"{config.relative_to(staging_root).as_posix()} that "
-                        f"publishing {crate.name} reads. Move the settings to "
-                        "the workspace root."
-                    )
-                    raise ExpectedDigestsError(message)
+        config = next(_config_below(staging_root, root), None)
+        if config is None:
+            continue
+        message = (
+            "--record-digests packages from the workspace root and would "
+            "ignore the Cargo configuration "
+            f"{config.relative_to(staging_root).as_posix()} that publishing "
+            f"{crate.name} reads. Move the settings to the workspace root."
+        )
+        raise ExpectedDigestsError(message)
+
+
+def _config_below(staging_root: Path, crate_root: Path) -> cabc.Iterator[Path]:
+    """Yield Cargo configuration from ``crate_root`` up to, not at, the root.
+
+    Yields
+    ------
+    Path
+        Each configuration file found, nearest to the crate first.
+    """
+    for directory in (crate_root, *crate_root.parents):
+        if directory == staging_root:
+            return
+        for name in ("config", "config.toml"):
+            config = directory / ".cargo" / name
+            if config.exists():
+                yield config
 
 
 def _package_together(request: _DispatchRequest) -> None:
