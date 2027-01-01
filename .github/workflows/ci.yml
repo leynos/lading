@@ -65,7 +65,7 @@ jobs:
 
       - name: Install CLI tools
         run: |
-          for tool in mbake; do uv tool install ${tool}; done
+          uv tool install mbake==1.4.6
           # ty is not installed here: `make typecheck` runs it via
           # `uv tool run --from ty==$(TY_VERSION) ty`. TY_VERSION in the
           # Makefile is the sole ty version declaration; update it there.
