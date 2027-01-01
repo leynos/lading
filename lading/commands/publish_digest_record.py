@@ -14,6 +14,7 @@ import typing as typ
 
 from lading.commands import publish_cargo_phase, publish_execution, publish_pipeline
 from lading.commands.cargo_output_adapter import CargoSubprocessResult
+from lading.commands.publish_cargo_config_files import member_config_files
 from lading.commands.publish_digest_files import sha256_file, write_digests
 from lading.commands.publish_digests import crate_archive_filename
 from lading.commands.publish_errors import (
@@ -131,7 +132,7 @@ def _refuse_member_config(request: _DispatchRequest) -> None:
     staging_root = request.preparation.staging_root
     for crate in request.plan.publishable:
         root = resolve_staged_crate_root(crate, request.plan, staging_root)
-        config = next(_config_below(staging_root, root), None)
+        config = next(member_config_files(staging_root, root), None)
         if config is None:
             continue
         message = (
@@ -141,23 +142,6 @@ def _refuse_member_config(request: _DispatchRequest) -> None:
             f"{crate.name} reads. Move the settings to the workspace root."
         )
         raise ExpectedDigestsError(message)
-
-
-def _config_below(staging_root: Path, crate_root: Path) -> cabc.Iterator[Path]:
-    """Yield Cargo configuration from ``crate_root`` up to, not at, the root.
-
-    Yields
-    ------
-    Path
-        Each configuration file found, nearest to the crate first.
-    """
-    for directory in (crate_root, *crate_root.parents):
-        if directory == staging_root:
-            return
-        for name in ("config", "config.toml"):
-            config = directory / ".cargo" / name
-            if config.exists():
-                yield config
 
 
 def _package_together(request: _DispatchRequest) -> None:

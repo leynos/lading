@@ -570,6 +570,14 @@ exclude = ["**/tests/**"]
 
 [[tool.duplication_gate.allow]]
 members = [
+    "lading/commands/publish_digest_record.py",
+    "lading/commands/publish_archive_check.py",
+    "lading/commands/publish_pipeline.py",
+]
+reason = "Type-checking import blocks only: the recorder, the archive verifier and the publication pipeline each list the types they annotate. Their behaviour differs, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
     "lading/commands/publish_pipeline.py",
     "lading/commands/publish_result.py",
 ]

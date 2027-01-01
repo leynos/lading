@@ -75,9 +75,14 @@ All notable changes to `lading` are recorded here. The format follows
   workspace README. In the staged copy only, an inherited `readme` key becomes
   `readme = "README.md"`, and staging fails when the adopted copy is
   missing.[^5]
+- `lading bump` leaves a member's inherited version
+  (`version.workspace = true` or `version = { workspace = true }`) in place
+  instead of replacing it with a literal, and no longer lists that manifest as
+  updated unless something else in it changes.[^6]
 
 [^1]: [leynos/lading#472](https://github.com/leynos/lading/issues/472).
 [^2]: [ADR-021](docs/adrs/adr-0021-record-digests-through-publish-staging.md).
 [^3]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
 [^4]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
 [^5]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
+[^6]: [leynos/lading#468](https://github.com/leynos/lading/issues/468).

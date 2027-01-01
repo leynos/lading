@@ -473,9 +473,11 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
   non-excluded crate and the existing value is a string. The documentation pass
   never inserts a missing key, never replaces an inherited
   (`version.workspace = true`, inline `{ workspace = true }`) or non-string
-  value, and does not re-version an unrelated example manifest. Manifests keep
-  using `bump_toml.assign_version`, which inserts or replaces as before; the
-  documentation pass uses the replace-only `bump_toml.replace_string_version`.
+  value, and does not re-version an unrelated example manifest. Manifests use
+  `bump_toml.assign_version`, which inserts a missing version and replaces a
+  differing one but leaves an inherited `{ workspace = true }` version alone
+  (issue #468); the documentation pass uses the replace-only
+  `bump_toml.replace_string_version`.
 - The `[package].name` gate applies to `[workspace.package]` too. A fence that
   documents only a virtual workspace root has no package name, so it cannot be
   distinguished from an arbitrary workspace example, and its

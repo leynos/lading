@@ -11,6 +11,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from lading.commands import (
+    publish_cargo_config_files,
+    publish_cargo_phase,
     publish_digest_files,
     publish_digest_record,
     publish_digests,
@@ -22,7 +24,10 @@ from lading.commands.publish_errors import (
     ExpectedDigestsError,
     PublishPreflightError,
 )
+from lading.commands.publish_plan import plan_publication
 from tests.helpers.publish_digests import CRATE_NAMES, PLAIN_ARCHIVE, digest
+
+from .conftest import make_config
 
 if typ.TYPE_CHECKING:
     from tests.helpers.publish_digests import PublishRig
@@ -199,6 +204,108 @@ def test_failed_replacement_keeps_the_previous_file(
         publish_digest_files.write_digests(target, {"a-0.1.0.crate": "0" * 64})
 
     assert target.read_text(encoding="utf-8") == "previous\n", "file changed"
+
+
+def _limit_beta(
+    rig: PublishRig, monkeypatch: pytest.MonkeyPatch, registries: tuple[str, ...]
+) -> None:
+    """Give ``beta`` the ``publish`` list ``registries``."""
+    workspace = rig.workspace()
+    limited = msgspec.structs.replace(
+        workspace,
+        crates=tuple(
+            msgspec.structs.replace(crate, publish_registries=registries)
+            if crate.name == "beta"
+            else crate
+            for crate in workspace.crates
+        ),
+    )
+    monkeypatch.setattr(type(rig), "workspace", lambda _rig: limited)
+
+
+def test_recording_refuses_a_crate_limited_to_another_registry(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its digest could never be checked against crates.io."""
+    _limit_beta(digest_rig, monkeypatch, ("internal",))
+
+    with pytest.raises(ExpectedDigestsError, match="--record-digests supports"):
+        _record(digest_rig, monkeypatch)
+
+    assert not digest_rig.cargo.calls, "refused before Cargo runs"
+    assert not (digest_rig.root / "recorded.txt").exists(), "nothing may be written"
+
+
+def test_recording_accepts_a_crate_that_also_allows_crates_io(
+    digest_rig: PublishRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Allowing a second registry does not rule crates.io out."""
+    _limit_beta(digest_rig, monkeypatch, ("crates-io", "internal"))
+
+    _record(digest_rig, monkeypatch)
+
+    recorded = (digest_rig.root / "recorded.txt").read_text(encoding="utf-8")
+    assert "beta-0.1.0.crate" in recorded, recorded
+
+
+@pytest.mark.parametrize(
+    ("registries", "expected"),
+    [
+        (("internal",), (("beta", ("internal",)),)),
+        (("crates-io", "internal"), ()),
+        (("crates-io",), ()),
+    ],
+    ids=["other_only", "both", "crates_io_only"],
+)
+def test_crates_limited_elsewhere_names_only_those_ruling_crates_io_out(
+    digest_rig: PublishRig,
+    monkeypatch: pytest.MonkeyPatch,
+    registries: tuple[str, ...],
+    expected: tuple[tuple[str, tuple[str, ...]], ...],
+) -> None:
+    """The registry refusal of both digest modes rests on this query."""
+    _limit_beta(digest_rig, monkeypatch, registries)
+    plan = plan_publication(digest_rig.workspace(), make_config())
+
+    assert publish_digests.crates_limited_elsewhere(plan) == expected, registries
+
+
+def test_digest_run_cargo_flags_fix_lockfile_registry_and_output(
+    tmp_path: Path,
+) -> None:
+    """A flag lost here would record a different archive from the upload."""
+    options = publish_options.PublishExecutionOptions(
+        live=False,
+        allow_dirty=False,
+        locked=True,
+        archive_output=tmp_path / "output",
+    )
+
+    flags = publish_cargo_phase.cargo_flags(options, tmp_path / "crate")
+
+    assert "--locked" in flags, flags
+    assert flags[flags.index("--registry") + 1] == "crates-io", flags
+    assert flags[flags.index("--target-dir") + 1] == str(tmp_path / "output"), flags
+    assert "--allow-dirty" not in flags, flags
+
+
+def test_member_config_files_stop_below_the_workspace_root(tmp_path: Path) -> None:
+    """Root configuration applies to recording; only what is below does not."""
+    crate_root = tmp_path / "crates" / "alpha"
+    for directory, name in (
+        (tmp_path, "config.toml"),
+        (tmp_path / "crates", "config"),
+        (crate_root, "config.toml"),
+    ):
+        (directory / ".cargo").mkdir(parents=True)
+        (directory / ".cargo" / name).write_text("", encoding="utf-8")
+
+    found = publish_cargo_config_files.member_config_files(tmp_path, crate_root)
+
+    assert list(found) == [
+        crate_root / ".cargo" / "config.toml",
+        tmp_path / "crates" / ".cargo" / "config",
+    ], "the workspace root's own file must not be listed"
 
 
 def test_failed_packaging_writes_no_file(
