@@ -214,3 +214,13 @@ Feature: Lading bump behaviour
     When I invoke lading bump 1.2.3 with that workspace using --dry-run and --diff
     Then the CLI output contains "Documentation diff:"
     And the CLI output contains "No TOML fence or Cargo command needed updating in 1 documentation file(s)."
+
+  Scenario: Bumping leaves a member that inherits the workspace version untouched
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the crate "alpha" inherits its version from the workspace
+    When I invoke lading bump 1.2.3 with that workspace
+    Then the bump command reports manifest updates for "1.2.3"
+    And the CLI output lists only the manifest path "- Cargo.toml"
+    And the workspace manifest version is "1.2.3"
+    And the crate "alpha" manifest still inherits the workspace version

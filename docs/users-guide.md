@@ -438,6 +438,15 @@ To update the workspace and member crate manifests to `1.2.3`:
 lading bump 1.2.3
 ```
 
+A member crate that inherits its version, written as `version.workspace = true`
+or `version = { workspace = true }`, keeps that declaration.
+`[workspace.package].version` is the only place the bump writes for such a
+crate, so its manifest is not rewritten for the version and is listed as
+updated only when something else in it changes, such as an internal dependency
+requirement. A literal `version` string is rewritten as usual. Earlier releases
+replaced the inherited declaration with a literal version; restore
+`version.workspace = true` by hand in any manifest affected.
+
 To preview changes without writing any files:
 
 <!-- tested-example: users-guide-example-14 -->

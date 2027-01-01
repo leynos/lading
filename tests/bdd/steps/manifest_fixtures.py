@@ -3,7 +3,7 @@
 import typing as typ
 from pathlib import Path
 
-from pytest_bdd import given, parsers
+from pytest_bdd import given, parsers, then
 from tomlkit import inline_table, table
 
 from lading.testing import toml_utils
@@ -126,6 +126,36 @@ def given_workspace_versions_match(
     )
     crates_root = workspace_directory / "crates"
     _update_crate_manifests(crates_root, version)
+
+
+def _inheriting_manifest(crate_name: str) -> bytes:
+    """Return the manifest of a crate that inherits the workspace version."""
+    return f'[package]\nname = "{crate_name}"\nversion.workspace = true\n'.encode()
+
+
+@given(
+    parsers.parse('the crate "{crate_name}" inherits its version from the workspace')
+)
+def given_crate_inherits_version(workspace_directory: Path, crate_name: str) -> None:
+    """Replace the crate manifest with one inheriting the workspace version."""
+    manifest_path = workspace_directory / "crates" / crate_name / "Cargo.toml"
+    manifest_path.write_bytes(_inheriting_manifest(crate_name))
+
+
+@then(
+    parsers.parse(
+        'the crate "{crate_name}" manifest still inherits the workspace version'
+    )
+)
+def then_crate_still_inherits_version(
+    workspace_directory: Path, crate_name: str
+) -> None:
+    """Assert the inheriting manifest is byte-for-byte unchanged."""
+    manifest_path = workspace_directory / "crates" / crate_name / "Cargo.toml"
+    actual = manifest_path.read_bytes()
+    assert actual == _inheriting_manifest(crate_name), (
+        f"the inheriting manifest changed: {actual!r}"
+    )
 
 
 @given(parsers.parse('the workspace file "{relative_path}" contains "{contents}"'))
