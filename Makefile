@@ -16,16 +16,24 @@ MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 # exclude option and `--git` refuses an explicit file list, so the wrapper
 # takes them out of the selection the formatter reported.
 VENDORED_MARKDOWN = docs/cuprum-users-guide.md docs/cuprum-v0-2-0-migration-guide.md
+# Every uv call goes through the vendored helper, which cleans the environment,
+# uses the global uv cache, runs offline first and goes online at most once. See
+# https://github.com/leynos/shared-actions/tree/main/uv_gate for the contract.
+# Called directly: typos-config-builder at a release tag, which the spelling
+# baseline requires.
+# Called directly: `uv build`, which builds in its own environment.
+UV_GATE ?= python3 scripts/uv_gate.py
 UV ?= $(shell command -v uv 2>/dev/null || printf '%s/.local/bin/uv' "$$HOME")
-MARKDOWN_FORMATTER = $(UV) run --locked --script scripts/format_markdown.py \
-	--formatter $(MDTABLEFIX) \
-	$(foreach f,$(VENDORED_MARKDOWN),--vendor $(f))
+# The helper finds uv on PATH, so a caller's UV=/path/to/uv is honoured by putting
+# that uv's directory first on PATH for every recipe.
+export PATH := $(if $(findstring /,$(UV)),$(patsubst %/,%,$(dir $(UV))):)$(PATH)
+MARKDOWN_FORMATTER = $(UV_GATE) script -- scripts/format_markdown.py --formatter $(MDTABLEFIX) $(foreach f,$(VENDORED_MARKDOWN),--vendor $(f))
 # The `ruff==` dev dependency in pyproject.toml, which Dependabot moves, is the
 # one place Ruff's version is written. A missing pin fails only where Ruff runs.
 ifndef RUFF_VERSION
 RUFF_VERSION := $(shell sed -n 's/^[[:space:]]*["'\'']ruff==\([0-9][0-9.]*\)["'\''].*/\1/p' pyproject.toml)
 endif
-RUFF ?= $(UV) tool run --from ruff==$(or $(RUFF_VERSION),$(error no exact ruff== pin in pyproject.toml)) ruff
+RUFF ?= $(UV_GATE) tool --from ruff==$(or $(RUFF_VERSION),$(error no exact ruff== pin in pyproject.toml)) -- ruff
 TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3
 TYPOS_CONFIG_BUILDER = $(UV) tool run --python 3.14 --from \
 	"git+https://github.com/leynos/typos-config-builder.git@$(TYPOS_CONFIG_BUILDER_VERSION)" \
@@ -35,15 +43,12 @@ TYPOS_CONFIG_BUILDER = $(UV) tool run --python 3.14 --from \
 # breaks the typecheck gate without any code change. Bump deliberately and
 # fix new diagnostics in the same commit.
 TY_VERSION ?= 0.0.56
-TY ?= $(UV) tool run --from ty==$(TY_VERSION) ty
-UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
+TY ?= $(UV_GATE) tool --from ty==$(TY_VERSION) -- ty
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
 # commit, so a fix is a pin bump. `.github/cv005.toml` holds this repository's
 # parameters.
 CV005_CONTRACTS_REF ?= 3754876bc4e94dc65c83af3def37828934f8f65e
-CV005_CONTRACTS = $(UV_ENV) $(UV) tool run --python $(PYTHON_BASELINE) \
-	--from 'git+https://github.com/leynos/shared-actions@$(CV005_CONTRACTS_REF)\#subdirectory=packages/cv005-contracts' \
-	cv005-contracts
+CV005_CONTRACTS = $(UV_GATE) tool --python $(PYTHON_BASELINE) --from 'git+https://github.com/leynos/shared-actions@$(CV005_CONTRACTS_REF)\#subdirectory=packages/cv005-contracts' -- cv005-contracts
 TOOLS = $(MDLINT) $(NIXIE) $(UV)
 # The single Python baseline every gateway derives from. Ruff's
 # `target-version`, Pylint's `py-version`, the managed interpreters behind
@@ -120,13 +125,14 @@ PYTHON_EXISTING_SOURCE_ROOTS = $(wildcard $(PYTHON_SOURCE_ROOTS))
 # or syntax failure and nothing else, which is what the guard is for.
 PYTHON_FIND_COMMAND = find $(PYTHON_EXISTING_SOURCE_ROOTS) \
 	$(PYTHON_PRUNE_TESTS) -type f \( -name '*.py' -print -o -exec awk \
-	'FNR == 1 && /uv run python/ { print FILENAME }' {} + \)
+	'FNR == 1 && /uv[ ]run[ ]python/ { print FILENAME }' {} + \)
 PYTHON_SOURCES_UNSORTED := $(shell $(PYTHON_FIND_COMMAND))
 PYTHON_DISCOVERY_STATUS := $(.SHELLSTATUS)
 ifneq ($(filter-out 0,$(PYTHON_DISCOVERY_STATUS)),)
   $(error Python source discovery failed: find exited $(PYTHON_DISCOVERY_STATUS). Refusing to gate an incomplete file list; fix the discovery roots or the pruned paths before running any gate)
 endif
-PYTHON_SOURCES := $(strip $(sort $(PYTHON_SOURCES_UNSORTED)))
+# The uv gate is vendored byte for byte and linted where it lives.
+PYTHON_SOURCES := $(filter-out %scripts/uv_gate.py,$(strip $(sort $(PYTHON_SOURCES_UNSORTED))))
 # Ruff reads `.` as its default file list, and that sweep is wider than
 # `PYTHON_SOURCES` in one direction and narrower in another. It is wider
 # because Ruff's own `include` covers `**/pyproject.toml`, which
@@ -166,7 +172,7 @@ VENV_TOOLS = interrogate pytest
 PYLINT_PYTHON ?= $(PYTHON_BASELINE)
 PYLINT_VERSION ?= 4.0.9
 PYLINT_TARGETS ?= $(PYTHON_SOURCES)
-PYLINT = $(UV) tool run --managed-python --python $(PYLINT_PYTHON) --from 'pylint==$(PYLINT_VERSION)' pylint
+PYLINT = $(UV_GATE) tool --managed-python --python $(PYLINT_PYTHON) --from 'pylint==$(PYLINT_VERSION)' -- pylint
 # The pin is a commit rather than a tag so a moved tag cannot silently change
 # what the gate runs. v0.3.0 registers C9102 (assert-missing-message); the
 # gate now reaches it because `PYLINT_TARGETS` is a file list, not a directory.
@@ -193,45 +199,41 @@ DF12_PYTHON ?= $(PYTHON_BASELINE)
 # annotation. `pyproject.toml` lists `runtime-evaluated-decorators` for the
 # same hazard, so Ruff's `TC004` reports it first.
 DF12_PYLINT_MESSAGES = R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,C9112
-# `--isolated` keeps this pass on a throwaway environment provisioned from the
-# pinned ref, so the lint result never depends on the state of `uv.lock`.
-DF12_PYLINT_BASE = $(UV_ENV) $(UV) run --isolated --python $(DF12_PYTHON) \
-	--with '$(DF12_PYTHON_LINTS)' pylint \
+# The tool environment is provisioned from the pinned ref, so the lint result
+# never depends on the state of `uv.lock`.
+DF12_PYLINT_BASE = $(UV_GATE) tool --python $(DF12_PYTHON) \
+	--from 'pylint==$(PYLINT_VERSION)' --with '$(DF12_PYTHON_LINTS)' -- pylint \
 	--disable=all --load-plugins=df12_python_lints \
 	--py-version=$(PYTHON_BASELINE)
 DF12_PYLINT = $(DF12_PYLINT_BASE) --enable=$(DF12_PYLINT_MESSAGES)
-AMBRLEAKS = $(UV_ENV) $(UV) tool run --python $(DF12_PYTHON) \
-	--from '$(DF12_PYTHON_LINTS)' ambrleaks
+AMBRLEAKS = $(UV_GATE) tool --python $(DF12_PYTHON) --from '$(DF12_PYTHON_LINTS)' -- ambrleaks
 # The dead-code gate is the installed df12-skylos command; its `skylos` extra
 # carries the one Skylos pin. Skylos parses source with its own runtime AST, so
 # the tool environment runs the project baseline interpreter or newer.
 DF12_GATES_SHA = 53468d808fb322146f084bc282a83d934c62ebc5
 DF12_GATES = git+https://github.com/leynos/df12-python-lints.git@$(DF12_GATES_SHA)
-SKYLOS = $(UV_ENV) $(UV) tool run --python $(PYTHON_BASELINE) --from \
-	'df12-python-lints[skylos] @ $(DF12_GATES)' df12-skylos
+SKYLOS = $(UV_GATE) tool --python $(PYTHON_BASELINE) --from 'df12-python-lints[skylos] @ $(DF12_GATES)' -- df12-skylos
 # The duplication gate is the installed df12-duplication command. It downloads
 # the nose release named by [tool.nose] version and verifies it against the
 # digest table shipped in the package, so no nose pin lives here.
-DUPLICATION = $(UV_ENV) $(UV) tool run --from \
-	'df12-python-lints[duplication] @ $(DF12_GATES)' df12-duplication
+DUPLICATION = $(UV_GATE) tool --from 'df12-python-lints[duplication] @ $(DF12_GATES)' -- df12-duplication
 
-.PHONY: help all clean build build-release lint lint-docstrings fmt check-fmt test-workflow-contracts \
+.PHONY: prepare help all clean build build-release lint lint-docstrings fmt check-fmt test-workflow-contracts \
 	markdownlint nixie spelling test typecheck crosshair \
 	makeutil skylos skylos-allow duplication \
 	duplication-allow $(TOOLS) $(VENV_TOOLS)
+
+prepare: ## Install the locked development environment, offline first
+	$(UV_GATE) prepare --group dev
 
 .DEFAULT_GOAL := all
 
 all: check-fmt lint test typecheck spelling
 
-.venv: pyproject.toml $(UV)
-	$(UV) venv --clear
-
-build: $(UV) .venv ## Build virtual-env and install deps
-	$(UV) sync --group dev
+build: $(UV) prepare ## Build virtual-env and install deps
 
 build-release: build ## Build artefacts (sdist & wheel)
-	$(UV) run python -m build --sdist --wheel
+	$(UV) build --sdist --wheel
 
 clean: ## Remove build artefacts
 	rm -rf build dist *.egg-info \
@@ -247,7 +249,7 @@ define ensure_tool
 endef
 
 define ensure_tool_venv
-	@$(UV) run which $(1) >/dev/null 2>&1 || { \
+	@$(UV_GATE) run -- which $(1) >/dev/null 2>&1 || { \
 	  printf "Error: '%s' is required in the virtualenv, but is not installed\n" "$(1)" >&2; \
 	  exit 1; \
 	}
@@ -281,11 +283,11 @@ DOCSTRING_TARGETS ?= lading tests scripts docs benchmarks
 # `lint-docstrings` target fails on: the rounded percentage alone can pass a
 # lone gap. The flags carry no nested-definition exemption.
 DOCSTRING_FLAGS ?= -vv --fail-under 100
-DOCSTRING_TOOL ?= $(UV) run interrogate
+DOCSTRING_TOOL ?= $(UV_GATE) run -- interrogate
 
 # Interrogate rounds its percentage to one decimal, so `--fail-under 100` alone
 # can pass a lone gap in a large repository; fail on any MISSED row as well.
-lint-docstrings: ## Enforce complete Python docstring coverage
+lint-docstrings: prepare ## Enforce complete Python docstring coverage
 	@report="$$($(DOCSTRING_TOOL) $(DOCSTRING_FLAGS) $(DOCSTRING_TARGETS))"; \
 	  status=$$?; \
 	  printf '%s\n' "$$report"; \
@@ -338,7 +340,7 @@ duplication-allow: ## Record one reasoned duplication exception
 			--reason "$${DUPLICATION_REASON}"
 
 typecheck: build $(UV) ## Run typechecking
-	$(UV_ENV) $(TY) check --python-version $(PYTHON_BASELINE) \
+	$(TY) check --python-version $(PYTHON_BASELINE) \
 		$(PYTHON_TYPE_PATHS) $(PYTHON_SOURCES)
 
 markdownlint: spelling $(MDLINT) ## Lint Markdown files and enforce spelling
@@ -346,7 +348,7 @@ markdownlint: spelling $(MDLINT) ## Lint Markdown files and enforce spelling
 		xargs -0 -r $(MDLINT)
 
 spelling: $(UV) ## Enforce en-GB-oxendict spelling
-	$(UV_ENV) $(TYPOS_CONFIG_BUILDER) gate --repository .
+	$(TYPOS_CONFIG_BUILDER) gate --repository .
 
 nixie: $(NIXIE) ## Validate Mermaid diagrams
 	nixie --no-sandbox
@@ -363,7 +365,7 @@ test: build $(UV) pytest makeutil test-workflow-contracts ## Run tests
 	# lines across 45 files were never run before this was added.
 	# docs/evidence holds comparison fixtures, not project code, and is
 	# excluded so doctest collection never imports it.
-	$(UV) run pytest -v --doctest-modules --ignore=docs/evidence
+	$(UV_GATE) run -- pytest -v --doctest-modules --ignore=docs/evidence
 
 # Model-check the bump_output pure-helper contracts (issue #95). Only the
 # string/count helpers are enumerated: CrossHair 0.0.107 cannot build a symbolic
@@ -372,9 +374,7 @@ test: build $(UV) pytest makeutil test-workflow-contracts ## Run tests
 # `_format_manifest_path` is excluded here and covered instead by the
 # Hypothesis property test in tests/unit.
 crosshair: build $(UV) ## Model-check bump_output pure-helper contracts (issue #95)
-	$(UV) run crosshair check \
-	  lading.commands.bump_output._build_changes_description \
-	  lading.commands.bump_output._format_header
+	$(UV_GATE) run -- crosshair check lading.commands.bump_output._build_changes_description lading.commands.bump_output._format_header
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \

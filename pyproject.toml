@@ -61,6 +61,7 @@ target-version = "py314"
 extend-exclude = [
     ".rules",
     "docs",
+    "scripts/uv_gate.py",
 ]
 
 [tool.ruff.format]
@@ -507,6 +508,7 @@ also_copy = [
     ".github/",
     "Makefile",
     ".gitignore",
+    "scripts/uv_gate.py",
 ]
 # lading/testing/ is test scaffolding (the cmd-mox command-runner adapter
 # and TOML assertion helpers used by the suite itself); mutating it wastes

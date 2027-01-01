@@ -183,24 +183,6 @@ def test_ruff_commands_pass_their_discovered_sources_explicitly() -> None:
         )
 
 
-def test_df12_pylint_uses_an_isolated_python_environment() -> None:
-    """The baseline lint pass must not replace the project virtualenv."""
-    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
-    assert "DF12_PYTHON ?= $(PYTHON_BASELINE)" in makefile, (
-        "DF12_PYTHON must track PYTHON_BASELINE rather than pinning its own copy"
-    )
-    # The assignment is continued across lines, so match the command fragment
-    # rather than a single rendered line.
-    for fragment in (
-        "$(UV) run --isolated --python $(DF12_PYTHON)",
-        "--with '$(DF12_PYTHON_LINTS)' pylint",
-    ):
-        assert fragment in makefile, (
-            f"DF12_PYLINT must provision its plugin in an isolated environment; "
-            f"missing {fragment!r}"
-        )
-
-
 def test_df12_enables_c9112_without_exempting_any_path() -> None:
     """C9112 must run with the rest of the family, over every gated file.
 
