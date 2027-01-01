@@ -1,9 +1,10 @@
 """Coordinate the CLI's ``lading publish`` workflow through ``run``.
 
 Validate inputs with ``publish_options`` and plan through ``publish_planning``.
-Use ``publish_digest_run`` and ``publish_digest_registry`` before pre-flight.
+Use ``publish_digest_run`` for the registry and digest checks of a digest run.
 After refreshing the plan, ``publish_staging`` copies the workspace for
-``publish_pipeline``, using ``publish_execution`` and ``publish_archive_check``.
+``publish_pipeline``, using ``publish_execution`` and ``publish_archive_check``,
+or for ``publish_digest_record`` when only recording digests.
 """
 
 import dataclasses as dc
@@ -15,8 +16,7 @@ from pathlib import Path
 
 from lading.commands import (
     publish_credentials,
-    publish_digest_files,
-    publish_digest_registry,
+    publish_digest_record,
     publish_digest_report,
     publish_digest_run,
     publish_execution,
@@ -89,9 +89,10 @@ def _execution_options(
         sccache_stats=options.sccache_stats,
         sccache_stats_json=options.sccache_stats_json,
         environ=os.environ,
-        locked=options.expect_digests is not None,
+        locked=options.digest_path is not None,
         verifier=verifier,
         archive_output=archive_output,
+        record_digests=publish_digest_record.record_path(options, run.root),
         redact=run.redact,
         measurements=measurements,
     )
@@ -281,25 +282,6 @@ def _validated_configuration(run: _PublicationRun) -> config_module.LadingConfig
     return configuration
 
 
-def _check_initial_digests(
-    run: _PublicationRun, planning: PublicationPlanning
-) -> tuple[ArchiveVerifier | None, WorkspaceGraph | None]:
-    """Read expectations first, then validate them against the initial plan."""
-    options = run.options
-    path, environment = options.expect_digests, options.cargo_environment
-    if path is None or environment is None:
-        return None, None
-    expected = publish_digest_files.load_expected_digests(
-        run.root / path, redact=run.redact
-    )
-    graph = options.workspace or planning.discover_workspace()
-    plan = planning.plan_from(graph)
-    verifier = publish_digest_run.check_and_create_verifier(
-        plan, expected, environment, options.published_digest_fetcher
-    )
-    return verifier, graph
-
-
 def _refreshed_workspace(
     run: _PublicationRun,
     planning: PublicationPlanning,
@@ -355,15 +337,12 @@ def _preflight_and_refresh_plan(
     graph = _refreshed_workspace(
         run,
         planning,
-        is_checked=verifier is not None,
+        is_checked=options.digest_path is not None,
         has_provenance=provenance is not None,
     )
     _verify_crate_versions(provenance, graph, planning.configuration)
     plan = planning.plan_from(graph)
-    if verifier is not None and options.cargo_environment is not None:
-        publish_digest_run.recheck_plan(
-            plan, verifier.expected, options.cargo_environment
-        )
+    publish_digest_run.recheck_digest_run(options, plan, verifier)
     # Both guards run as late as possible: the pre-flight and planning have
     # run, and staging is about to copy the working tree. A dirty tree would
     # publish uncommitted source, and a moved HEAD would publish a commit the
@@ -381,13 +360,15 @@ def _prepare_publication(run: _PublicationRun) -> _PreparedPublication:
     planning = PublicationPlanning(
         configuration,
         run.root,
-        locked=options.expect_digests is not None,
+        locked=options.digest_path is not None,
         runner=publish_execution.discovery_runner(
             run.scope, run.cargo_home, options.command_runner
         ),
         redact=run.redact,
     )
-    verifier, checked_graph = _check_initial_digests(run, planning)
+    verifier, checked_graph = publish_digest_run.begin_digest_run(
+        options, planning, redact=run.redact
+    )
     if options.live:
         initial_graph = (
             checked_graph or options.workspace or planning.discover_workspace()
@@ -441,7 +422,7 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
         ) as staged,
         private_output(
             staged.staging_root.parent,
-            checked=verifier is not None,
+            checked=run.options.digest_path is not None,
             cleanup=run.options.cleanup,
         ) as output,
     ):
@@ -451,10 +432,9 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
             _execution_options(run, verifier, measurements, output),
             configuration.publish.strip_patches,
         )
-        if verifier is not None and run.options.cargo_environment is not None:
-            publish_digest_registry.refuse_staged_defaults(
-                plan, staged.staging_root, run.options.cargo_environment
-            )
+        publish_digest_run.refuse_staged_defaults(
+            run.options, plan, staged.staging_root
+        )
         request = publish_pipeline._DispatchRequest(
             plan,
             staged.preparation,
@@ -462,12 +442,12 @@ def _stage_and_dispatch(run: _PublicationRun, prepared: _PreparedPublication) ->
             run.runner,
             prepared.ledger,
         )
-        publish_pipeline._dispatch_publication(request)
+        recorded = publish_digest_record.dispatch(request)
         plan_message = format_plan(
             plan, strip_patches=configuration.publish.strip_patches
         )
     return run.redact(
-        publish_digest_report.render_summary(plan_message, staged, verifier)
+        publish_digest_report.render_summary(plan_message, staged, verifier, recorded)
     )
 
 
@@ -551,7 +531,7 @@ def run(
     # checks and every error leaving this function are inside the scope.
     with (
         publish_digest_run.publication_scope(
-            effective_options.expect_digests,
+            effective_options.digest_path,
             effective_options.cargo_environment,
             parent=effective_options.scope,
         ) as scope,

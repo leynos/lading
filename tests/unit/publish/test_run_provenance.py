@@ -186,7 +186,7 @@ def _install_stages(monkeypatch: pytest.MonkeyPatch, context: _StageContext) -> 
         (publish_planning.PublicationPlanning, "plan_from"): context.plan,
         (publish_staging, "staged_workspace"): context.staged_workspace,
         (publish, "_apply_strip_patch_strategy"): context.noop,
-        (publish_pipeline, "_dispatch_publication"): context.dispatch,
+        (publish_pipeline, "dispatch_publication"): context.dispatch,
         (publish, "format_plan"): context.formatted_plan,
         (
             publish_digest_report,

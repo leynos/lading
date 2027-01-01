@@ -11,6 +11,7 @@ import time
 import typing as typ
 
 from lading.commands import publish_metrics
+from lading.commands.publish_digest_mode import DigestMode
 from lading.commands.publish_errors import ExpectedDigestsError, PublishPreflightError
 
 if typ.TYPE_CHECKING:
@@ -96,6 +97,13 @@ class PublishOptions:
         Optional explicit decision about verifying release provenance before a
         live publish. When ``None``, the ``publish.provenance.require_tag``
         setting decides. A dry run never applies the check.
+    record_digests : Path | None
+        Optional file to write the staged archives' digests to
+        (``--record-digests``). A relative path resolves against the workspace
+        root. The run stages and rewrites the workspace as any publish does,
+        packages every publishable crate in one ``cargo package`` run and
+        writes the file without calling ``cargo publish``. It excludes ``live``
+        and ``expect_digests``, and needs ``cargo_environment``.
     """
 
     allow_dirty: bool = True
@@ -116,6 +124,28 @@ class PublishOptions:
     published_digest_fetcher: PublishedDigestFetcher | None = None
     scope: SecretScope | None = dc.field(default=None, repr=False)
     require_tag: bool | None = None
+    record_digests: Path | None = None
+
+    @property
+    def digest_path(self) -> Path | None:
+        """The digest file this run records or checks, if it does either.
+
+        Either one fixes the lockfile and registry and hides registry tokens,
+        so that the archives recorded and checked are built alike.
+        """
+        return self.record_digests or self.expect_digests
+
+
+def _require_recording_options(options: PublishOptions) -> None:
+    """Refuse recording alongside a publication or a digest check."""
+    if options.record_digests is None:
+        return
+    conflict = "--live" if options.live else None
+    if options.expect_digests is not None:
+        conflict = DigestMode.CHECKING.flag
+    if conflict is not None:
+        message = f"{DigestMode.RECORDING.flag} cannot be combined with {conflict}"
+        raise ExpectedDigestsError(message)
 
 
 def validate_publication_options(
@@ -130,9 +160,11 @@ def validate_publication_options(
         )
         logger.error(message)
         raise PublishPreflightError(message)
-    if options.expect_digests is not None and options.cargo_environment is None:
+    _require_recording_options(options)
+    if options.digest_path is not None and options.cargo_environment is None:
+        mode = DigestMode.RECORDING if options.record_digests else DigestMode.CHECKING
         message = (
-            "--expect-digests needs the Cargo environment resolved by the "
+            f"{mode.flag} needs the Cargo environment resolved by the "
             "caller: pass PublishOptions.cargo_environment (the command line "
             "does this). Lading does not read the ambient environment here, and "
             "guessing could miss an alternate default registry."
@@ -165,6 +197,7 @@ class PublishExecutionOptions:
     locked: bool = False
     verifier: publish_archive_check.ArchiveVerifier | None = None
     archive_output: Path | None = None
+    record_digests: Path | None = None
     redact: cabc.Callable[[str], str] = str
     measurements: publish_metrics.PublishMetrics | None = None
 

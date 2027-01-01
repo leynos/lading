@@ -58,7 +58,7 @@ def test_run_never_stages_or_dispatches_after_preflight_failure(
 
     monkeypatch.setattr(publish_preflight, "_run_preflight_checks", fail_preflight)
     monkeypatch.setattr(publish_staging, "prepare_workspace", record_staging)
-    monkeypatch.setattr(publish_pipeline, "_dispatch_publication", record_dispatch)
+    monkeypatch.setattr(publish_pipeline, "dispatch_publication", record_dispatch)
 
     with pytest.raises(PublishPreflightError, match=detail):
         publish.run(root, configuration, workspace)

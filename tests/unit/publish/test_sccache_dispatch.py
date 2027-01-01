@@ -1,6 +1,6 @@
 """Pipeline integration tests for the sccache instrumentation (issue #252).
 
-With ``sccache_stats`` on, ``_dispatch_publication`` queries the wrapper
+With ``sccache_stats`` on, ``dispatch_publication`` queries the wrapper
 before the first cargo build and after every per-crate cargo invocation, in
 both the dry-run and live pipelines, logs one summary line per invocation,
 writes the report even when a crate fails, and never queries when the flag is
@@ -72,7 +72,7 @@ def _expected_sequence(*, live: bool, crate_count: int) -> list[str]:
 
 @dc.dataclass(frozen=True, slots=True)
 class _DispatchRun:
-    """Outcome of one instrumented ``_dispatch_publication`` call."""
+    """Outcome of one instrumented ``dispatch_publication`` call."""
 
     plan: publish_plan.PublishPlan
     runner: ScriptedRunner
@@ -95,7 +95,7 @@ def _run_instrumented_dispatch(
     options = publish_pipeline._PublishExecutionOptions(
         live=live, allow_dirty=True, sccache_stats=True, sccache_stats_json=report
     )
-    publish_pipeline._dispatch_publication(
+    publish_pipeline.dispatch_publication(
         publish_pipeline._DispatchRequest(
             plan=plan,
             preparation=preparation,
@@ -201,7 +201,7 @@ def test_dispatch_without_wrapper_warns_and_still_publishes(
         live=False, allow_dirty=True, sccache_stats=True
     )
 
-    publish_pipeline._dispatch_publication(
+    publish_pipeline.dispatch_publication(
         publish_pipeline._DispatchRequest(
             plan=plan,
             preparation=preparation,
@@ -264,7 +264,7 @@ def test_dispatch_reports_what_it_measured_when_a_crate_fails(
     )
 
     with pytest.raises(PublishPreflightError):
-        publish_pipeline._dispatch_publication(
+        publish_pipeline.dispatch_publication(
             publish_pipeline._DispatchRequest(
                 plan=plan,
                 preparation=preparation,
@@ -302,7 +302,7 @@ def test_dispatch_without_flag_never_queries(
     plan, preparation, _staging_root = publish_plan_and_prep
     runner = ScriptedRunner([])
 
-    publish_pipeline._dispatch_publication(
+    publish_pipeline.dispatch_publication(
         publish_pipeline._DispatchRequest(
             plan=plan,
             preparation=preparation,

@@ -217,6 +217,23 @@ def test_assign_version_still_inserts_a_missing_version() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        pytest.param("[package]\nversion.workspace = true\n", id="dotted-key"),
+        pytest.param("[package]\nversion = { workspace = true }\n", id="inline-table"),
+    ],
+)
+def test_assign_version_keeps_an_inherited_version(snippet: str) -> None:
+    """The manifest helper never replaces workspace inheritance."""
+    document = parse_toml(snippet)
+
+    changed = bump_toml.assign_version(document["package"], "2.0.0")
+
+    assert changed is False, "an inherited version must report no change"
+    assert document.as_string() == snippet, "the manifest must stay verbatim"
+
+
 def test_update_dependency_table_matches_keys_only() -> None:
     """``update_dependency_table`` ignores a ``package`` field rename.
 

@@ -56,8 +56,8 @@ def captured_options(
         del workspace_root, configuration, workspace_model
         assert options is not None, "the CLI must pass PublishOptions"
         scope = options.scope
-        assert (scope is not None) == (options.expect_digests is not None), (
-            "only checked publishes carry the parent scope"
+        assert (scope is not None) == (options.digest_path is not None), (
+            "only digest runs carry the parent scope"
         )
         captured["options"] = options
         if scope is not None:
@@ -355,3 +355,17 @@ def test_checked_logging_configuration_masks_its_exit_message(
     assert "Invalid LADING_LOG_LEVEL" in message, "report the invalid setting"
     assert REDACTED in message, "show the replacement"
     assert marker not in message, "hide the known value"
+
+
+def test_record_digests_reaches_the_command_with_a_resolved_environment(
+    tmp_path: Path, captured_options: dict[str, publish_command.PublishOptions]
+) -> None:
+    """``--record-digests`` is resolved and protected as a checked run is."""
+    assert _publish(tmp_path, "--record-digests", "digests.txt") == 0, (
+        "the recording run must succeed"
+    )
+
+    options = captured_options["options"]
+    assert options.record_digests == Path("digests.txt"), options
+    assert options.expect_digests is None, options
+    assert options.cargo_environment is not None, "recording needs the environment"
