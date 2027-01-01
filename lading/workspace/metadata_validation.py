@@ -51,7 +51,7 @@ def validate_reported_member_manifests(
         If a member identifier is missing from the package list.
     UnsafeBumpTargetError
         If a reported manifest escapes the workspace or is not regular.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     packages_by_id = _packages_by_id(metadata)
     member_ids = _metadata_sequence(
         metadata.get("workspace_members"), "workspace_members"
@@ -138,7 +138,7 @@ def _validate_member_manifest(
         If the manifest is not named ``Cargo.toml``.
     UnsafeBumpTargetError
         If the manifest escapes the workspace or a component is a symlink.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the shared helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by the shared helpers
     manifest_value = package.get("manifest_path")
     if not isinstance(manifest_value, str | os.PathLike):
         message = f"workspace member {member_id!r} manifest_path must be a path"

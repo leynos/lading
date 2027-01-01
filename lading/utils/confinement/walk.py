@@ -205,7 +205,7 @@ def confine_relative_path(
     ...     _ = (root / "Cargo.toml").write_text("", encoding="utf-8")
     ...     confine_relative_path(root, "Cargo.toml", key="manifest").path.name
     'Cargo.toml'
-    """  # ruff: ignore[docstring-extraneous-exception]  # delegated to the walk helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # delegated to the walk helpers
     walk = _ConfinementWalk(root=root, key=key, options=options or ConfineOptions())
     return walk.confine(pattern)
 

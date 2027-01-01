@@ -148,7 +148,7 @@ class ArchiveVerifier:
         ArchiveUnavailableError
             If the archive cannot be located or read, or was left unchanged.
             The crate is recorded as unavailable before the error propagates.
-        """  # ruff: ignore[docstring-extraneous-exception]  # raised through _apply_decision and _digest_archive
+        """  # ruff: ignore[extraneous-docstring-exception]  # raised through _apply_decision and _digest_archive
         try:
             actual = self._digest_archive(previous)
         except ArchiveUnavailableError:
@@ -196,7 +196,7 @@ class ArchiveVerifier:
         PublishedArchiveUnavailableError
             If the published archive cannot be fetched or hashed; the crate is
             recorded as unavailable first.
-        """  # ruff: ignore[docstring-extraneous-exception]  # raised by _apply_decision
+        """  # ruff: ignore[extraneous-docstring-exception]  # raised by _apply_decision
         try:
             published = self.fetch(crate.name, crate.version)
         except PublishedArchiveUnavailableError:
@@ -221,7 +221,7 @@ class ArchiveVerifier:
             If the published archive differs from the expectation.
         PublishedArchiveUnavailableError
             If the published archive cannot be fetched or hashed.
-        """  # ruff: ignore[docstring-extraneous-exception]  # raised by settle_published
+        """  # ruff: ignore[extraneous-docstring-exception]  # raised by settle_published
         if self.settle_published(crate) is PublishedDecision.PROCEED:
             self.recorder.record(
                 crate, ArchiveOutcome.UNAVAILABLE, "crates.io does not serve it"

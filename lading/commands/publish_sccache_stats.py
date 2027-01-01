@@ -273,7 +273,7 @@ def query_snapshot(
         :func:`_query`).
     SccacheStatsParseError
         If the output is not a JSON object.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by _query
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by _query
     run = partial(runner, cwd=cwd, controls=CaptureControls(echo_stdout=False))
     stdout = _query(wrapper, _SHOW_STATS_JSON_ARGS, run=run, redact=redact)
     try:
@@ -315,7 +315,7 @@ def query_text(
     SccacheQueryError
         If the binary cannot be run or exits non-zero (propagated from
         :func:`_query`).
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by _query
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by _query
     run = partial(runner, cwd=cwd, controls=CaptureControls(echo_stdout=False))
     return _query(wrapper, _SHOW_STATS_TEXT_ARGS, run=run, redact=redact)
 

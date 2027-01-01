@@ -138,7 +138,7 @@ def establish_cargo_trust(
         If a selected source is outside the approved boundary, a file cannot be
         read, includes are malformed, repeated, or cyclic, or the system
         location is present and cannot be cleared.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     refuse_system_config(probe_system_config if system_probe is None else system_probe)
     candidates = cargo_config_candidates(workspace_root, environ, resolve_home=False)
     # The ambient Cargo home is excluded by replacement: the session runs the
@@ -178,7 +178,7 @@ def _approved_sources(
     ------
     BumpPreflightError
         If any source lies outside the approved boundary.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by _require_applicable
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by _require_applicable
     approved: list[ConfigSource] = []
     for source in sources:
         _require_applicable(workspace_root, source, trust_workspace=trust_workspace)
@@ -206,7 +206,7 @@ def _require_applicable(
         If ``source`` is an ancestor or other non-approvable role, resolves
         outside the workspace, or is the workspace layer or an include without
         consent.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     if source.role not in _APPROVABLE_ROLES:
         _raise_role(workspace_root, source)
     if _within_workspace(workspace_root, source.path) is None:

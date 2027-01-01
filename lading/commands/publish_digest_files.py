@@ -44,7 +44,7 @@ def sha256_file(path: Path) -> str:
     ...     _ = target.write_bytes(b"")
     ...     sha256_file(target)[:8]
     'e3b0c442'
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by Path.open
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by Path.open
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         while chunk := stream.read(_READ_CHUNK_BYTES):

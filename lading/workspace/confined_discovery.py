@@ -91,7 +91,7 @@ def load_bump_workspace(
     >>> graph = load_bump_workspace()  # doctest: +SKIP
     >>> graph.workspace_root  # doctest: +SKIP
     PosixPath('/workspace')
-    """  # ruff: ignore[docstring-extraneous-exception]  # propagated from the helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # propagated from the helpers
     root = establish_workspace_root(workspace_root)
     members, excludes = _read_workspace_tables(root)
     declared = expand_member_patterns(root, members, excludes)

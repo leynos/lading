@@ -140,7 +140,7 @@ def require_fresh_trust(
         If a new system configuration appears, the selected chain differs from
         the recorded one, an approved file changed or vanished, or an absent
         optional include became active.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     probe = system_probe if system_probe is not None else snapshot.system_probe
     refuse_system_config(probe_system_config if probe is None else probe)
     if snapshot.candidates is not None:
@@ -214,7 +214,7 @@ def _require_unchanged_chain(
         whose bytes changed. A file that became unreadable or unparsable is also
         reported with the lockfile repair step, because the refusal can arrive
         after manifests were already rewritten.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     fresh = _reselect(candidates)
     recorded = {(source.role, source.path): source for source in snapshot.sources}
     for source in fresh.sources:

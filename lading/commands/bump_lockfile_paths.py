@@ -68,7 +68,7 @@ def resolve_lockfile_paths(
     # ["/workspace/Cargo.lock", "/workspace/fixtures/minimal/Cargo.lock"]
     ```
 
-    """  # ruff: ignore[docstring-extraneous-exception]  # delegated validator raises this documented error
+    """  # ruff: ignore[extraneous-docstring-exception]  # delegated validator raises this documented error
     manifests = resolve_manifest_paths(workspace_root, lockfile_manifests)
     return tuple(manifest.parent / "Cargo.lock" for manifest in manifests)
 

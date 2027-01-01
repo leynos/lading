@@ -79,7 +79,7 @@ def load_workspace(
     >>> graph = load_workspace()  # doctest: +SKIP
     >>> graph.crates  # doctest: +SKIP
     (...)
-    """  # ruff: ignore[docstring-extraneous-exception]  # propagated from load_cargo_metadata/build_workspace_graph
+    """  # ruff: ignore[extraneous-docstring-exception]  # propagated from load_cargo_metadata/build_workspace_graph
     from lading.workspace.metadata import MetadataQuery, load_cargo_metadata
 
     metadata = load_cargo_metadata(

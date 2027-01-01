@@ -153,7 +153,7 @@ def plan_lockfiles(
         set.
     BumpTargetExaminationError
         If a configured manifest or Cargo query cannot be examined.
-    """  # ruff: ignore[docstring-extraneous-exception]  # delegated to the helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # delegated to the helpers
     bindings = CargoBindings() if cargo is None else cargo
     environment = os.environ if bindings.environ is None else bindings.environ
     # Capture the operator's ambient override here, at the edge, so the check
