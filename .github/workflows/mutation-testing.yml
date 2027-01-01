@@ -20,6 +20,8 @@ jobs:
       id-token: write # OIDC workflow-source resolution
     uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@cf35217c1372ad9ab76a841fb642b84ee3b98da7
     with:
+      # The project requires Python 3.14; the shared default is 3.13.
+      python-version: "3.14"
       # Flat layout: the mutable source lives in lading/, not src/.
       paths: "lading/"
       # No src/ prefix to strip when translating changed files to
