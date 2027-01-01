@@ -487,6 +487,7 @@ per_condition_timeout = 30
 # additions, not the project.
 pytest_add_cli_args = [
     "--deselect=tests/workflow_contracts/test_lint_target.py::test_a_documented_package_passes_the_real_gate",
+    "--deselect=tests/workflow_contracts/test_lint_target.py::test_an_undocumented_function_fails_the_real_gate",
 ]
 source_paths = ["lading/"]
 pytest_add_cli_args_test_selection = ["tests/"]
