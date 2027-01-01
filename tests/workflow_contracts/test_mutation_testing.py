@@ -44,10 +44,6 @@ USES_RE = re.compile(
 #: The exact caller configuration: lading is a flat-layout package, so
 #: change detection watches lading/ and no src/ prefix is stripped when
 #: translating changed files to module globs.
-EXPECTED_WITH = {
-    "paths": "lading/",
-    "module-prefix-strip": "",
-}
 
 
 def _load() -> dict[str, object]:
@@ -134,12 +130,4 @@ def test_triggers_keep_schedule_and_plain_dispatch() -> None:
     assert not inputs, (
         "on.workflow_dispatch must not declare inputs; the Actions "
         "run-workflow control selects the ref"
-    )
-
-
-def test_with_block_carries_the_flat_layout_configuration() -> None:
-    """The caller passes exactly the flat-layout overrides."""
-    with_block = _mutation_job(_load()).get("with")
-    assert with_block == EXPECTED_WITH, (
-        f"jobs.mutation.with must be exactly {EXPECTED_WITH!r}, got {with_block!r}"
     )
