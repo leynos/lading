@@ -61,7 +61,9 @@ class _Workspace:
         """The adopting crate's README."""
         return self.root / "crates" / "alpha" / "README.md"
 
-    def bump(self, formatter: _Formatter, *, dry_run: bool = False) -> str:
+    def bump(
+        self, formatter: _Formatter, *, dry_run: bool = False, trusted: bool = True
+    ) -> str:
         """Run a bump with the formatter hook configured."""
         configuration = config_module.LadingConfig.from_mapping({
             "bump": {"readme": {"format_command": list(_COMMAND)}}
@@ -71,6 +73,7 @@ class _Workspace:
             "1.2.3",
             options=bump.BumpOptions(
                 dry_run=dry_run,
+                trust_readme_formatter=trusted,
                 rebuild_lockfiles=False,
                 configuration=configuration,
                 workspace=self.graph,
@@ -178,6 +181,31 @@ def test_a_dry_run_leaves_the_target_untouched(tmp_path: Path) -> None:
     assert workspace.readme.read_text(encoding="utf-8") == "stale\n", (
         "a dry run must not write the README"
     )
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["live", "dry-run"])
+def test_an_unapproved_formatter_stops_the_bump(
+    tmp_path: Path, *, dry_run: bool
+) -> None:
+    """Without the operator's flag nothing runs and nothing changes."""
+    workspace = _workspace(tmp_path)
+    workspace.readme.write_text("stale\n", encoding="utf-8")
+    formatter = _Formatter()
+
+    def tree() -> dict[Path, bytes]:
+        """Read every file in the workspace."""
+        return {p: p.read_bytes() for p in workspace.root.rglob("*") if p.is_file()}
+
+    before = tree()
+
+    with pytest.raises(bump.BumpOptionsError) as excinfo:
+        workspace.bump(formatter, dry_run=dry_run, trusted=False)
+
+    message = str(excinfo.value)
+    assert " ".join(_COMMAND) in message, "the refusal must name the command"
+    assert "--trust-readme-formatter" in message, "the refusal must name the flag"
+    assert not formatter.calls, "neither the formatter nor Cargo may run"
+    assert tree() == before, "a refused bump must change nothing"
 
 
 def test_a_root_package_readme_is_not_formatted(tmp_path: Path) -> None:

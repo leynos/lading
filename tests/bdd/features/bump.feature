@@ -136,11 +136,21 @@ Feature: Lading bump behaviour
     And cargo metadata describes a sample workspace
     And the workspace README has a line that rewriting pushes past 60 columns
     And a stand-in formatter wraps adopted READMEs at 60 columns
-    When I invoke lading bump 1.2.3 with that workspace
+    When I invoke lading bump 1.2.3 with that workspace using --trust-readme-formatter
     Then the CLI output lists README path "- crates/alpha/README.md (readme)"
     And the crate "alpha" README stays within 60 columns
     When I invoke lading bump 1.2.3 a second time
     Then the second bump leaves the adopted README untouched
+
+  Scenario: A configured formatter does not run without the operator's approval
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace README has a line that rewriting pushes past 60 columns
+    And a stand-in formatter wraps adopted READMEs at 60 columns
+    When I invoke lading bump 1.2.3 with that workspace
+    Then the CLI exits with code 1
+    And the stderr contains "--trust-readme-formatter"
+    And the crate "alpha" README has not been adopted
 
   Scenario: Bumping errors when workspace README is missing for opted-in crates
     Given a workspace directory with configuration

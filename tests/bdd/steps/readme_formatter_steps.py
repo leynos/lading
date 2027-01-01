@@ -73,7 +73,9 @@ def when_bump_again(
     from .test_common_steps import _run_cli
 
     adopted = (workspace_directory / "crates" / "alpha" / "README.md").read_bytes()
-    return adopted, _run_cli(repo_root, workspace_directory, "bump", version)
+    return adopted, _run_cli(
+        repo_root, workspace_directory, "bump", version, "--trust-readme-formatter"
+    )
 
 
 @then(parsers.parse('the crate "{crate}" README stays within {width:d} columns'))
@@ -86,6 +88,14 @@ def then_readme_within_width(workspace_directory: Path, crate: str, width: int) 
     assert max(map(len, text.splitlines())) <= width, (
         f"the adopted README must be wrapped at {width} columns:\n{text}"
     )
+
+
+@then(parsers.parse('the crate "{crate}" README has not been adopted'))
+def then_readme_not_adopted(workspace_directory: Path, crate: str) -> None:
+    """Assert a refused bump did not write the workspace README to the crate."""
+    readme = workspace_directory / "crates" / crate / "README.md"
+    text = readme.read_text(encoding="utf-8") if readme.exists() else ""
+    assert "docs/guide.md" not in text, f"the README was rewritten:\n{text}"
 
 
 @then("the second bump leaves the adopted README untouched")

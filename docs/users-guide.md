@@ -938,11 +938,12 @@ The flag trusts only the canonical workspace root's own configuration and its
 in-workspace includes; ancestor and system configuration stay refused even with
 it, while the ambient Cargo home is excluded by the private home. The decision
 cannot be granted from `lading.toml` or an environment variable, because the
-checkout must not authorize itself. The run logs the decision, every approved
-file and which file included it (never file contents), and re-reads each
-approved file before each Cargo launch, so an edit mid-run is caught. A planned
-write that would modify an approved file, or create a recorded optional include
-that was absent at the start, is rejected.
+checkout must not authorize itself. The README formatter has its own flag,
+`--trust-readme-formatter`, described under [`[bump.readme]`](#bumpreadme). The
+run logs the decision, every approved file and which file included it (never
+file contents), and re-reads each approved file before each Cargo launch, so an
+edit mid-run is caught. A planned write that would modify an approved file, or
+create a recorded optional include that was absent at the start, is rejected.
 
 This is a Cargo configuration boundary, not an OS sandbox. Approved settings
 may themselves run programs, a trusted installed toolchain is assumed, and a
@@ -2330,8 +2331,15 @@ The command follows these rules:
 - It is not applied when the root package adopts the README, because that file
   is the source itself.
 
-`lading.toml` names this program, and `bump` runs it with your environment.
-Read the setting before bumping a checkout you do not trust.
+`lading.toml` names this program, and `bump` would run it with your
+environment, so you must allow it on the command line. Without
+`--trust-readme-formatter`, a bump of a workspace that sets `format_command`,
+dry runs included, stops before it changes anything and names the command it
+would have run. Review the command, then rerun:
+
+```bash
+lading bump 1.2.3 --trust-readme-formatter
+```
 
 ### `[publish]`
 

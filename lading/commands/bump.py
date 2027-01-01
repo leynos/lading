@@ -33,6 +33,7 @@ from lading.utils.confinement import (
     confine_relative_path,
     establish_workspace_root,
 )
+from lading.utils.process import format_command
 from lading.workspace.graph_paths import graph_relative_manifest
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
@@ -84,6 +85,11 @@ class BumpOptions:
         a reviewed workspace configuration is loaded only when this is ``True``.
         It cannot be granted from ``lading.toml`` or an environment variable,
         because the checkout must not authorize itself.
+    trust_readme_formatter : bool, default False
+        Keyword-only. Allow the program named by
+        ``bump.readme.format_command`` to run. Without it, a run whose
+        configuration names one is refused, dry runs included, for the same
+        reason: ``lading.toml`` must not authorize itself.
 
     Notes
     -----
@@ -104,6 +110,7 @@ class BumpOptions:
     # existing positional BumpOptions call.
     diff: bool = dc.field(default=False, kw_only=True)
     trust_workspace_cargo_config: bool = dc.field(default=False, kw_only=True)
+    trust_readme_formatter: bool = dc.field(default=False, kw_only=True)
 
 
 def run(
@@ -153,11 +160,36 @@ def run(
     """
     resolved_options = BumpOptions() if options is None else options
     validate_bump_options(resolved_options)
+    _require_formatter_trust(resolved_options)
     if resolved_options.dry_run:
         return _run_initialised(workspace_root, resolved_options, target_version)
     root_path = establish_workspace_root(workspace_root)
     with bump_workspace_write_lock.workspace_write_lock(root_path):
         return _run_initialised(root_path, resolved_options, target_version)
+
+
+def _require_formatter_trust(options: BumpOptions) -> None:
+    """Refuse a configured README formatter the operator has not approved.
+
+    Called before the write lock, Cargo and any write, so a refused run
+    changes nothing.
+
+    Raises
+    ------
+    BumpOptionsError
+        If a formatter is configured without ``trust_readme_formatter``.
+    """
+    configuration = options.configuration
+    if configuration is None:
+        configuration = config_module.current_configuration()
+    command = configuration.bump.readme.format_command
+    if command and not options.trust_readme_formatter:
+        message = (
+            "lading.toml sets bump.readme.format_command, so this bump would run: "
+            f"{format_command(command)}\n"
+            "Review it and rerun with --trust-readme-formatter to allow it."
+        )
+        raise BumpOptionsError(message)
 
 
 def _run_initialised(

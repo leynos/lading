@@ -15,7 +15,9 @@ All notable changes to `lading` are recorded here. The format follows
 
 - `[bump.readme].format_command` runs a formatter on each README that
   `lading bump` adopts, on a temporary copy, so a formatted copy stays current
-  on the next bump.[^3]
+  on the next bump. The program comes from `lading.toml`, so `bump` refuses to
+  run, dry runs included, until it is allowed with
+  `--trust-readme-formatter`.[^3]
 
 - `lading bump` lists the previous-version references its documentation pass
   leaves behind, as `path:line` under

@@ -373,7 +373,7 @@ The `bump` command will synchronize versions across the workspace.
 **Command Signature:**
 
 ```shell
-lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
+lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config] [--trust-readme-formatter]
 ```
 
 - `<new_version>`: The new semantic version string (e.g., `1.2.3`). This is a
@@ -388,6 +388,10 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
   configuration, and the files it includes inside the workspace, for this run.
   Confinement is the default; see
   [ADR-019](adrs/adr-0019-confine-the-cargo-configuration-a-bump-may-load.md).
+- `--trust-readme-formatter`: Allow the program named by
+  `bump.readme.format_command` to run. A configured formatter without this flag
+  refuses the run, dry runs included, before the write lock, Cargo or any
+  write, because the checkout must not authorize itself.
 
 **Execution Flow:**
 

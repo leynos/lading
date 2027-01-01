@@ -92,7 +92,8 @@ def given_workspace_has_nested_tracked_lockfile(
 @when(
     parsers.re(
         r"I invoke lading bump (?P<version>\S+) with that workspace"
-        r"(?P<options>(?: using --dry-run(?: and --diff)?)?)"
+        r"(?P<options>(?: using (?:--dry-run(?: and --diff)?"
+        r"|--trust-readme-formatter))?)"
     ),
     target_fixture="cli_run",
 )
@@ -113,8 +114,8 @@ def when_invoke_lading_bump(
     repo_root : Path
         The repository root used as the subprocess working directory.
     options : str or None
-        The optional ``using --dry-run[ and --diff]`` suffix captured from the
-        step text.
+        The optional ``using --dry-run[ and --diff]`` or
+        ``using --trust-readme-formatter`` suffix captured from the step text.
 
     Returns
     -------
