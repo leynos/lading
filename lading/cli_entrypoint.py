@@ -169,7 +169,7 @@ def _main(argv: cabc.Sequence[str], *, scope: SecretScope | None) -> int:
     except KeyboardInterrupt:
         print_error("\nOperation cancelled by user.", redact=redact)
         return 130
-    except Exception as exc:  # ruff: ignore[blind-except] - fallback guard for CLI entry point
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - fallback guard for CLI entry point
         print_error(f"Unexpected error: {exc}", redact=redact)
         return 1
 

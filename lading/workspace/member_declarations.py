@@ -64,7 +64,7 @@ def expand_member_patterns(
         If a pattern is unsafe, a literal member is missing, a glob matches
         nothing, a matched directory is not a real directory, or a matched
         member has no regular ``Cargo.toml``.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by expand_confined_glob
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by expand_confined_glob
     excluded = _expand_exclusions(excludes)
     declared: dict[tuple[str, ...], str] = {}
     for index, pattern in enumerate(members):
@@ -161,7 +161,7 @@ def _examine_excluded_member(
         If the manifest cannot be examined.
     UnsafeBumpTargetError
         If the manifest is a symlink or is not a regular file.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by confinement
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by confinement
     manifest = match.path / _ROOT_MANIFEST
     try:
         os.lstat(manifest)

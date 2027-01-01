@@ -47,7 +47,7 @@ def establish_workspace_root(value: Path | str | None) -> Path:
         If the candidate cannot be resolved.
     UnsafeBumpTargetError
         If the candidate is not a directory.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     candidate = _candidate_root(value)
     resolved = _resolve_root(candidate)
     try:
@@ -106,7 +106,7 @@ def relative_to_root(root: Path, candidate: Path, *, key: str, label: str) -> Pa
     UnsafeBumpTargetError
         If ``candidate`` is on another drive, outside ``root``, resolves
         elsewhere through a symlink, or contains a parent-traversing ``..``.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     _require_same_drive(root, candidate, key=key, label=label)
     relative = _lexical_relative(root, candidate, key=key, label=label)
     _require_resolved_containment(candidate, root, key=key, label=label)

@@ -106,7 +106,7 @@ def validate_implicit_member_manifests(
     UnsafeBumpTargetError
         If a manifest is not a regular file or a dependency path traverses a
         symlinked component.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by helpers
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by helpers
     frontier = _initial_frontier(member_parts)
     discovery = _Discovery(
         root=root,

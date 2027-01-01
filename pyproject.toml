@@ -37,7 +37,7 @@ dev = [
     # PATH. Keeping them identical avoids version-skew lint failures such as
     # preview-only rules firing in one environment but not another. Bump both
     # sites together.
-    "ruff==0.16.10",
+    "ruff==0.17.8",
     "pyright",
     "pytest-timeout",
     "cmd-mox@git+https://github.com/leynos/cmd-mox@f583c279a15760aba5cfd9bddf1fbbe9b1f8c429",
@@ -109,14 +109,14 @@ select = [
     "C90",
     "PLR",
     "modified-iterating-set",
-    "no-classmethod-decorator",
-    "no-staticmethod-decorator",
+    "non-decorator-classmethod",
+    "non-decorator-staticmethod",
     "too-many-locals",
     "too-many-boolean-expressions",
     "too-many-nested-blocks",
     "non-augmented-assignment",
     "literal-membership",
-    "no-self-use",
+    "unused-self",
     "unnecessary-lambda",
     "none-not-at-end-of-union",
     "class-with-mixed-type-vars",
@@ -125,69 +125,69 @@ select = [
     "property-without-return",
 ]
 extend-ignore = [
-    "incorrect-blank-line-before-class",  # Conflicts with D211; prefer enforcing no blank line before class docstring.
-    "multi-line-summary-second-line",  # Conflicts with D212; keep summary on the first line.
+    "incorrect-blank-line-before-class-docstring",  # Conflicts with D211; prefer enforcing no blank line before class docstring.
+    "multiline-docstring-summary-on-first-line",  # Conflicts with D212; keep summary on the first line.
     "class-as-data-structure",  # Existing test doubles intentionally use lightweight classes.
-    "incorrect-section-order",  # Existing Google-style docstrings are not part of this lint import.
+    "incorrect-docstring-section-order",  # Existing Google-style docstrings are not part of this lint import.
     "repeated-append",  # Existing append groups can be modernised separately.
     "too-many-locals",  # Existing functions exceed the imported local-variable ceiling.
-    "no-self-use",  # Existing helper methods retain instance-oriented grouping.
+    "unused-self",  # Existing helper methods retain instance-oriented grouping.
     "unnecessary-lambda",  # Existing lambdas preserve local test monkeypatch clarity.
-    "missing-f-string-syntax",  # Existing template-string replacements intentionally use literals.
+    "possibly-missing-f-string-prefix",  # Existing template-string replacements intentionally use literals.
     "float-equality-comparison",  # Existing float comparisons are exact parser expectations.
     "suspicious-subprocess-import",  # Existing subprocess wrappers are the intended process boundary.
 "typing-only-standard-library-import",  # Type-only stdlib imports will be moved in a focused cleanup.
 ]
 [tool.ruff.lint.per-file-ignores]
-"**/test_*.py" = ["assert", "too-many-arguments", "too-many-positional-arguments", "magic-value-comparison", "no-self-use"]
+"**/test_*.py" = ["assert", "too-many-parameters", "too-many-positional-parameters", "magic-value-comparison", "unused-self"]
 # The bump CLI harness holds the shared rejection assertions used by the
 # command-level preflight suites. It is test support, so the same assertion
 # policy applies even though its filename does not start with ``test_``.
-"tests/unit/bump_cli_harness.py" = ["assert", "too-many-arguments", "too-many-positional-arguments", "magic-value-comparison"]
-"tests/bdd/steps/*.py" = ["assert", "too-many-arguments", "too-many-positional-arguments", "magic-value-comparison", "no-self-use"]
+"tests/unit/bump_cli_harness.py" = ["assert", "too-many-parameters", "too-many-positional-parameters", "magic-value-comparison"]
+"tests/bdd/steps/*.py" = ["assert", "too-many-parameters", "too-many-positional-parameters", "magic-value-comparison", "unused-self"]
 # The TOML-coercion helpers raise through the ``_reject`` factory, which
 # returns the caller-injected ``error`` (a ``LadingError`` subclass) for the
 # caller to raise. pydoclint (DOC501/DOC502) keys the ``Raises`` type token on
 # the syntactic raise-callable (``_reject``) and cannot resolve it to the real
 # exception, so it cannot express the accurate ``LadingError`` contract. Scope
 # those two rules off here so the docstrings can document the true exception.
-"lading/toml_coerce/_mappings.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
-"lading/toml_coerce/_scalars.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
+"lading/toml_coerce/_mappings.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
+"lading/toml_coerce/_scalars.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
 # The E2E helpers raise through ``E2EExpectationError`` factory classmethods
 # (e.g. ``raise E2EExpectationError.dependency_entry_not_string(entry)``).
 # pydoclint keys DOC501/DOC502 on the syntactic raise-callable (the factory
 # method name) and cannot resolve it to the real exception class, so it cannot
 # express the accurate ``E2EExpectationError`` contract. Scope those two rules
 # off here so the docstrings can document the true exception type.
-"tests/e2e/helpers/e2e_steps_helpers.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
-"tests/e2e/steps/test_e2e_steps.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
+"tests/e2e/helpers/e2e_steps_helpers.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
+"tests/e2e/steps/test_e2e_steps.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
 # These functions propagate exceptions from delegated helpers rather than
 # raising directly (e.g. subprocess_runner via split_command/_spawn_process,
 # transpose_readme_to_crate via _load_source_text). pydoclint (DOC501/DOC502)
 # only tracks direct raises, so it cannot express the accurate propagated
 # contract. Scope those two rules off so the docstrings can document the
 # exceptions a caller must still handle.
-"lading/runtime/subprocess_runner.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
-"lading/commands/bump_readme.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
+"lading/runtime/subprocess_runner.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
+"lading/commands/bump_readme.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
 # The tested-example loader delegates marker, duplicate and unterminated-fence
 # checks to private helpers; pydoclint tracks only direct raises, so it cannot
 # express the propagated ValueError contract.
-"tests/helpers/tested_examples.py" = ["docstring-extraneous-exception"]
+"tests/helpers/tested_examples.py" = ["extraneous-docstring-exception"]
 # ``_sequences.py`` raises through the ``_reject`` factory, which returns the
 # injected ``error`` (a ``LadingError`` subclass) for the caller to raise.
 # pydoclint keys DOC501/DOC502 on the syntactic raise-callable (``_reject``)
 # and cannot resolve it to the real exception, so scope the two rules off here
 # to document the true ``LadingError`` contract.
-"lading/toml_coerce/_sequences.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
+"lading/toml_coerce/_sequences.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
 # ``publish.py`` and ``publish_plan.py`` surface exceptions raised by delegated
 # helpers (PublishPreflightError, PublishPlanError, PublishPreparationError,
 # PublishError). pydoclint only tracks direct raises, so document the contract
 # callers must handle without DOC502 flagging the propagated entries.
-"lading/commands/publish.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
-"lading/commands/publish_plan.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
-"lading/testing/cmd_mox_runner.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
-"lading/commands/lockfile.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
-"lading/commands/bump_lockfiles.py" = ["docstring-missing-exception", "docstring-extraneous-exception"]
+"lading/commands/publish.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
+"lading/commands/publish_plan.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
+"lading/testing/cmd_mox_runner.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
+"lading/commands/lockfile.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
+"lading/commands/bump_lockfiles.py" = ["undocumented-raised-exception", "extraneous-docstring-exception"]
 # ``bump_output.py`` is entirely private helpers whose docstrings carry
 # load-bearing CrossHair ``pre:``/``post:`` contracts (model-checked by
 # ``make crosshair``). Those contracts keep the docstrings multi-line, so
@@ -196,7 +196,7 @@ extend-ignore = [
 # TC001 is scoped off for the same CrossHair reason: `DocumentationPreview` is
 # a real runtime import because the annotations on `BumpChanges` must resolve
 # for the model checker, which a typing-only import would silently prevent.
-"lading/commands/bump_output.py" = ["docstring-missing-returns", "typing-only-first-party-import"]
+"lading/commands/bump_output.py" = ["missing-docstring-returns-section", "typing-only-first-party-import"]
 # These test helpers annotate a return with a type used only in that
 # annotation, so Ruff would move the import into `TYPE_CHECKING`. The function
 # annotations evaluate at definition time, so a typing-only import would raise

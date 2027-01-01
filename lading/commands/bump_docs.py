@@ -188,7 +188,7 @@ def prepare_documentation_updates(
         file.
     BumpTargetExaminationError
         If a directory or selected file cannot be examined.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by expand_confined_glob
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by expand_confined_glob
     result = prepare_documentation_pass(workspace_root, documentation, request)
     return tuple(
         (update.path, update.proposed) for update in result.updates if update.changed
@@ -231,7 +231,7 @@ def prepare_documentation_pass(
         file.
     BumpTargetExaminationError
         If a directory or selected file cannot be examined.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by expand_confined_glob
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by expand_confined_glob
     dependency_targets = {name for name in request.updated_crates if name}
     excluded = _excluded_parts(workspace_root, documentation.exclude)
     updates: list[DocumentationUpdate] = []

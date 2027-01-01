@@ -107,7 +107,7 @@ def _scrub_object(value: object, redact: Redact) -> object:
     try:
         is_clean = _renders_clean(value, redact)
         text = f"{value}"
-    except Exception:  # ruff: ignore[blind-except] -- a value that cannot render itself
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception] -- a value that cannot render itself
         return "<unrenderable>"
     return value if is_clean else redact(text)
 
@@ -144,7 +144,7 @@ def _clean(exc: BaseException, redact: Redact, memo: Memo) -> BaseException:
         exc.__cause__, exc.__context__ = cause, context
         exc.__suppress_context__ = suppress
         is_clean = _renders_clean(exc, redact)
-    except Exception:  # ruff: ignore[blind-except] -- any failure must not let the original escape
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception] -- any failure must not let the original escape
         is_clean = False
     if is_clean:
         return exc
@@ -159,7 +159,7 @@ def _describe(exc: BaseException, redact: Redact) -> str:
     """Return ``"<TypeName>: <redacted text>"`` for ``exc``, however it renders."""
     try:
         text = f"{exc}"
-    except Exception:  # ruff: ignore[blind-except] -- an exception that cannot render itself
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception] -- an exception that cannot render itself
         text = "<unrenderable>"
     return redact(f"{type(exc).__name__}: {text}")
 

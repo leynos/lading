@@ -170,7 +170,7 @@ class LogRedaction:
             return self.make_record(logger, *args, **kwargs)
 
         self._installed_make_record = make_record
-        setattr(logging.Logger, "makeRecord", make_record)  # ruff: ignore[set-attr-with-constant] -- assignment changes the class method
+        setattr(logging.Logger, "makeRecord", make_record)  # ruff: ignore[setattr-with-constant] -- assignment changes the class method
 
     def register(self, scope: SecretScope) -> None:
         """Make a new invocation's secrets visible to the installed hooks."""
@@ -193,7 +193,7 @@ class LogRedaction:
         if logging.getLogRecordFactory() is self:
             logging.setLogRecordFactory(self._previous_factory)
         if logging.Logger.makeRecord is self._installed_make_record:
-            setattr(logging.Logger, "makeRecord", self._previous_make_record)  # ruff: ignore[set-attr-with-constant] -- restores the previous method
+            setattr(logging.Logger, "makeRecord", self._previous_make_record)  # ruff: ignore[setattr-with-constant] -- restores the previous method
         self.handler_filter.detach_all()
         return False
 

@@ -374,12 +374,10 @@ could not run never reports success.
 
 The relevant Makefile variables are:
 
-- `RUFF_VERSION` — pinned Ruff version; defaults to `0.16.10`. Keep it in sync
-  with the `ruff==` dev dependency in `pyproject.toml` and the
-  `uv tool install ruff==` step in `.github/workflows/ci.yml`, bumping all
-  three together to avoid version-skew lint failures. Dependabot moves the dev
-  dependency, so the other two follow it;
-  `tests/workflow_contracts/test_python_lint_gateway.py` fails if they drift.
+- `RUFF_VERSION` — the Ruff version, read from the `ruff==` dev dependency in
+  `pyproject.toml`, which Dependabot moves. It is written nowhere else. An
+  environment value overrides it, and `fmt`, `check-fmt` and `lint` fail if the
+  pin is missing.
 - `RUFF` — the pinned Ruff command
   (`uv tool run --from ruff==$(RUFF_VERSION) ruff`) that the `fmt`,
   `check-fmt`, and `lint` targets invoke.

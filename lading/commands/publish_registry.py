@@ -143,7 +143,7 @@ def _fetch_with_retries(
     ------
     PublishedArchiveUnavailableError
         If a failure is permanent, or the attempts or the budget run out.
-    """  # ruff: ignore[docstring-missing-exception, docstring-extraneous-exception]  # raised through _unavailable
+    """  # ruff: ignore[undocumented-raised-exception, extraneous-docstring-exception]  # raised through _unavailable
     failure: BaseException | None = None
     for attempt in range(1, ATTEMPTS + 1):
         if telemetry is not None:

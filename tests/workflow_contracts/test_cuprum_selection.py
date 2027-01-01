@@ -68,7 +68,7 @@ def _assert_script_path_pins(expected: str, script: Path) -> None:
     AssertionError
         If either the metadata or the lock disagrees with ``expected``, or the
         lock is missing.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the asserts below
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by the asserts below
     relative = script.relative_to(REPOSITORY_ROOT).as_posix()
     declared = pin_from(
         script_requirements(script.read_text(encoding="utf-8")),
@@ -156,7 +156,7 @@ def _committed(path: Path) -> str:
     AssertionError
         If Git cannot produce the blob, so that an environment problem is
         reported as such rather than as a stale lock.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the assert below
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by the assert below
     relative = path.relative_to(REPOSITORY_ROOT).as_posix()
     completed = test_commands.run(
         ["git", "show", f":{relative}"],
@@ -196,7 +196,7 @@ def _uv_lock_in(
         If uv reports the lock as stale. uv's own stderr is included, because
         the alternative is an opaque exit status that cannot be told apart
         from a network failure or a missing file.
-    """  # ruff: ignore[docstring-extraneous-exception]  # raised by the assert below
+    """  # ruff: ignore[extraneous-docstring-exception]  # raised by the assert below
     completed = test_commands.run(
         ["uv", "lock", *arguments, "--check"],
         cwd=cwd,
