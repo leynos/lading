@@ -140,9 +140,9 @@ def _rendered_check_fmt() -> str:
 def _formatter_command(rendered: str) -> str:
     """Return the one rendered line that runs the Markdown wrapper.
 
-    The wrapper is the only consumer invoked through ``uv run --script``; the
-    Ruff line also names ``scripts/format_markdown.py``, as a Python file it is
-    checking, which is why the marker is ``--script`` and not the path alone.
+    The wrapper runs through the uv gate's ``script`` command; the Ruff line
+    also names ``scripts/format_markdown.py``, as a Python file it is checking,
+    which is why the marker is the command and not the path alone.
 
     Returns
     -------
@@ -152,11 +152,11 @@ def _formatter_command(rendered: str) -> str:
     commands = [
         line
         for line in rendered.splitlines()
-        if "--script" in line and "format_markdown" in line
+        if "uv_gate.py script -- scripts/format_markdown.py" in line
     ]
     assert len(commands) == 1, (
-        "check-fmt must run scripts/format_markdown.py through `uv run "
-        "--script` exactly once:\n" + rendered
+        "check-fmt must run scripts/format_markdown.py through the uv gate "
+        "exactly once:\n" + rendered
     )
     return commands[0]
 
