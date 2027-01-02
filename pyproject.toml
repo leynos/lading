@@ -484,6 +484,15 @@ per_path_timeout = 4
 per_condition_timeout = 30
 
 [tool.mutmut]
+# This test runs the real lint gate over the tree. Against mutmut's copy it judges mutmut's
+# additions, not the project.
+pytest_add_cli_args = [
+    "--deselect=tests/workflow_contracts/test_lint_target.py::test_a_documented_package_passes_the_real_gate",
+    "--deselect=tests/workflow_contracts/test_lint_target.py::test_an_undocumented_function_fails_the_real_gate",
+    # Judges the project's own source, so against mutmut's copy it fails on
+    # mutmut's additions.
+    "--deselect=tests/workflow_contracts/test_lint_target.py::test_a_gap_hidden_by_rounding_still_fails_the_target",
+]
 source_paths = ["lading/"]
 pytest_add_cli_args_test_selection = ["tests/"]
 # mutmut copies only tests/, pyproject.toml, setup.cfg, and root test*.py
