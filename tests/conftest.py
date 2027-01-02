@@ -6,7 +6,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
-from hypothesis import settings
+from hypothesis import HealthCheck, settings
 
 from lading.utils import metrics
 
@@ -24,6 +24,20 @@ from lading.utils import metrics
 _INHERITED_HYPOTHESIS_PROFILE = settings.get_current_profile_name()
 settings.register_profile("lading", deadline=None)
 settings.load_profile("lading")
+
+#: mutmut runs the suite more than once in one process, so a property written as
+#: a method meets a second instance and fails ``differing_executors``. Only under
+#: mutmut, which sets ``MUTANT_UNDER_TEST``, is that check also suppressed.
+if "MUTANT_UNDER_TEST" in os.environ:
+    settings.register_profile(
+        "lading-mutmut",
+        parent=settings.get_profile("lading"),
+        suppress_health_check=(
+            *settings.get_profile("lading").suppress_health_check,
+            HealthCheck.differing_executors,
+        ),
+    )
+    settings.load_profile("lading-mutmut")
 
 
 @pytest.fixture(scope="session")
