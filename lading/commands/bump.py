@@ -7,6 +7,7 @@ module owns the ordered update sequence.
 """
 
 import collections.abc as cabc
+import contextlib
 import dataclasses as dc
 import logging
 import os
@@ -26,7 +27,7 @@ from lading.commands import (
     bump_workspace_write_lock,
 )
 from lading.commands.bump_output import _format_result_message
-from lading.exceptions import LadingError
+from lading.exceptions import ConfigurationNotLoadedError, LadingError
 from lading.utils.confinement import (
     BumpPreflightError,
     UnsafeBumpTargetError,
@@ -181,8 +182,11 @@ def _require_formatter_trust(options: BumpOptions) -> None:
     """
     configuration = options.configuration
     if configuration is None:
-        configuration = config_module.current_configuration()
-    command = configuration.bump.readme.format_command
+        # With none active the run fails on that itself, after the Cargo trust
+        # check and before any formatter, so there is nothing to refuse here.
+        with contextlib.suppress(ConfigurationNotLoadedError):
+            configuration = config_module.current_configuration()
+    command = configuration.bump.readme.format_command if configuration else ()
     if command and not options.trust_readme_formatter:
         message = (
             "lading.toml sets bump.readme.format_command, so this bump would run: "
