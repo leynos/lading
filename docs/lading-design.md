@@ -417,8 +417,7 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config] 
       of the versioning workflow, so the result can be reviewed and committed
       before publishing.
     - When `bump.readme.format_command` is set, format the rewritten text before
-      comparing it with the existing file
-      ([issue #469](https://github.com/leynos/lading/issues/469)).
+      comparing it with the existing file.[^1]
       `lading.commands.bump_readme_format` owns this step, and only README
       preparation calls it. It runs the command through the `CommandRunner` port
       on a temporary copy, so preparation stays read-only for the workspace and
@@ -2314,3 +2313,5 @@ records the original GitHub-only flow it amends. Operational detail is in the
 [developers' guide](developers-guide.md#publishing-a-release).
 
 [^fixture]: [ADR-0020](adrs/adr-0020-run-test-fixtures-through-cuprum.md)
+
+[^1]: [issue #469](https://github.com/leynos/lading/issues/469)

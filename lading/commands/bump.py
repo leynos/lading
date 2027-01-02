@@ -161,7 +161,7 @@ def run(
     """
     resolved_options = BumpOptions() if options is None else options
     validate_bump_options(resolved_options)
-    _require_formatter_trust(resolved_options)
+    resolved_options = _approve_formatter(resolved_options)
     if resolved_options.dry_run:
         return _run_initialised(workspace_root, resolved_options, target_version)
     root_path = establish_workspace_root(workspace_root)
@@ -169,21 +169,14 @@ def run(
         return _run_initialised(root_path, resolved_options, target_version)
 
 
-def _require_formatter_trust(options: BumpOptions) -> None:
-    """Refuse a configured README formatter the operator has not approved.
-
-    Called before the write lock, Cargo and any write, so a refused run
-    changes nothing.
-
-    Raises
-    ------
-    BumpOptionsError
-        If a formatter is configured without ``trust_readme_formatter``.
-    """
+def _approve_formatter(options: BumpOptions) -> BumpOptions:
+    """Refuse an unapproved README formatter; return ``options`` with its config."""
+    # Called before the write lock, Cargo and any write, so a refused run changes
+    # nothing. Filling in the active configuration means the run reads it once.
     configuration = options.configuration
     if configuration is None:
         # With none active the run fails on that itself, after the Cargo trust
-        # check and before any formatter, so there is nothing to refuse here.
+        # check and before any formatter.
         with contextlib.suppress(ConfigurationNotLoadedError):
             configuration = config_module.current_configuration()
     command = configuration.bump.readme.format_command if configuration else ()
@@ -194,6 +187,7 @@ def _require_formatter_trust(options: BumpOptions) -> None:
             "Review it and rerun with --trust-readme-formatter to allow it."
         )
         raise BumpOptionsError(message)
+    return dc.replace(options, configuration=configuration)
 
 
 def _run_initialised(

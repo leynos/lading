@@ -9,7 +9,11 @@ import pytest
 
 from lading import config as config_module
 from lading.commands import bump, bump_lockfiles
-from lading.commands.bump_readme_format import ReadmeFormatError, ReadmeFormatter
+from lading.commands.bump_readme_format import (
+    FORMAT_TIMEOUT_SECONDS,
+    ReadmeFormatError,
+    ReadmeFormatter,
+)
 from lading.exceptions import ConfigurationError
 from lading.runtime import CaptureControls, CommandSpawnError
 from lading.workspace import WorkspaceCrate, WorkspaceGraph
@@ -28,6 +32,8 @@ class _Formatter:
     exit_code: int = 0
     spawn_failure: bool = False
     calls: list[tuple[str, ...]] = dc.field(default_factory=list)
+    cwd: Path | None = None
+    controls: CaptureControls | None = None
 
     def __call__(
         self,
@@ -38,7 +44,8 @@ class _Formatter:
         controls: CaptureControls | None = None,
     ) -> tuple[int, str, str]:
         """Record the invocation and rewrite the file named last."""
-        del cwd, env, controls
+        del env
+        self.cwd, self.controls = cwd, controls
         self.calls.append(tuple(command))
         if self.spawn_failure:
             raise CommandSpawnError(command[0], FileNotFoundError("missing"))
@@ -246,18 +253,55 @@ def test_invalid_readme_settings_are_rejected(table: dict[str, typ.Any]) -> None
         config_module.LadingConfig.from_mapping({"bump": {"readme": table}})
 
 
-def test_the_scratch_copy_stays_outside_the_checkout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_scratch_copy_stays_outside_the_checkout(tmp_path: Path) -> None:
     """``TMPDIR`` inside the checkout must not put the copy there."""
     inside = tmp_path / "workspace" / "tmp"
     inside.mkdir(parents=True)
-    monkeypatch.setenv("TMPDIR", str(inside))
     formatter = _Formatter()
-    readme_formatter = ReadmeFormatter(_COMMAND, tmp_path / "workspace", formatter)
+    readme_formatter = ReadmeFormatter(
+        _COMMAND, tmp_path / "workspace", formatter, {"TMPDIR": str(inside)}
+    )
 
     readme_formatter.format(_ADOPTED, crate_name="alpha")
 
     (command,) = formatter.calls
     candidate = Path(command[-1]).resolve()
     assert not candidate.is_relative_to((tmp_path / "workspace").resolve()), candidate
+
+
+def test_the_formatter_runs_in_the_workspace_with_a_deadline(tmp_path: Path) -> None:
+    """The command runs at the root, quietly, and cannot stall the bump."""
+    formatter = _Formatter()
+    workspace = _workspace(tmp_path)
+
+    workspace.bump(formatter)
+
+    assert formatter.cwd == workspace.root, "it must run at the workspace root"
+    assert formatter.controls is not None, "capture controls must be passed"
+    assert formatter.controls.timeout == FORMAT_TIMEOUT_SECONDS, (
+        "a formatter that hangs must be stopped"
+    )
+    assert not formatter.controls.echo_stdout, "its output must not be echoed"
+    assert not formatter.controls.echo_stderr, "its errors must not be echoed"
+
+
+def test_an_active_configuration_is_held_to_the_same_approval(tmp_path: Path) -> None:
+    """A caller that passes no configuration is refused all the same."""
+    workspace = _workspace(tmp_path)
+    formatter = _Formatter()
+    configuration = config_module.LadingConfig.from_mapping({
+        "bump": {"readme": {"format_command": list(_COMMAND)}}
+    })
+
+    with (
+        config_module.use_configuration(configuration),
+        pytest.raises(bump.BumpOptionsError, match="--trust-readme-formatter"),
+    ):
+        bump.run(
+            workspace.root,
+            "1.2.3",
+            options=bump.BumpOptions(workspace=workspace.graph),
+        )
+
+    assert not formatter.calls, "the formatter must not run"
+    assert not workspace.readme.exists(), "nothing may be written"

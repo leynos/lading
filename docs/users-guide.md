@@ -2331,11 +2331,11 @@ The command follows these rules:
 - It is not applied when the root package adopts the README, because that file
   is the source itself.
 
-`lading.toml` names this program, and `bump` would run it with your
-environment, so you must allow it on the command line. Without
+`lading.toml` names this program, and `bump` would run it with the invoking
+process's environment, so explicit command-line approval is required. Without
 `--trust-readme-formatter`, a bump of a workspace that sets `format_command`,
 dry runs included, stops before it changes anything and names the command it
-would have run. Review the command, then rerun:
+would have run. Once the command has been reviewed, rerun with the flag:
 
 ```bash
 lading bump 1.2.3 --trust-readme-formatter
