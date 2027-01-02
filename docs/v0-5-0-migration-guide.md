@@ -109,6 +109,8 @@ its original form.
 adopts. A workspace without the key needs no change. A workspace that sets it
 must pass `--trust-readme-formatter` to every bump, dry runs included:
 
+<!-- tested-example: migration-readme-formatter-trust -->
+
 ```bash
 lading bump 1.2.3 --trust-readme-formatter
 ```
