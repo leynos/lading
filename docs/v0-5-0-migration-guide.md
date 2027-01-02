@@ -6,7 +6,9 @@ Maintainers of workspaces that configure `[bump.documentation]` and want to
 keep historical examples at their published versions should read this guide.
 Lading 0.5.0 adds two optional controls to the bump documentation pass:
 `[bump.documentation].exclude` globs and a per-fence `<!-- lading: no-bump -->`
-marker. A workspace that keeps its existing configuration needs no change.
+marker. It also adds an optional formatter for adopted READMEs,
+`[bump.readme].format_command`. A workspace that keeps its existing
+configuration needs no change.
 
 ## Impact at a glance
 
@@ -14,6 +16,7 @@ marker. A workspace that keeps its existing configuration needs no change.
 | -------- | ------------------- | ----------------------------------------------------------- |
 | Optional | Documentation files | Select a tree in `globs` and subtract files with `exclude`. |
 | Optional | Individual fences   | Mark a fence with `<!-- lading: no-bump -->`.               |
+| Optional | Adopted READMEs     | Set `format_command` and pass `--trust-readme-formatter`.   |
 
 _Table 1: Obligations when moving from v0.4.0 to v0.5.0._
 
@@ -99,6 +102,21 @@ Both controls affect documentation rewriting only. Workspace README adoption
 still copies the workspace `README.md` into every crate that sets
 `readme.workspace = true`, and a protected fence in that README is copied in
 its original form.
+
+## 3. Format adopted READMEs
+
+`[bump.readme].format_command` runs a formatter on each README that a bump
+adopts. A workspace without the key needs no change. A workspace that sets it
+must pass `--trust-readme-formatter` to every bump, dry runs included:
+
+<!-- tested-example: migration-readme-formatter-trust -->
+
+```bash
+lading bump 1.2.3 --trust-readme-formatter
+```
+
+The [users' guide](users-guide.md#bumpreadme) gives the rules the command must
+follow.
 
 ## What does not need to change
 

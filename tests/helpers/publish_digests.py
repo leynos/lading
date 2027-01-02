@@ -163,6 +163,13 @@ class FakeCargo:
         pending.write_bytes(payload)
         pending.replace(archive)
 
+    def _write_together(self, directory: Path, args: tuple[str, ...]) -> None:
+        """Write every ``-p`` crate's archive, as one recording run does."""
+        package_dir = self._target(directory, args) / "package"
+        names = [args[at + 1] for at, arg in enumerate(args) if arg == "-p"]
+        for name in names:
+            self._write(name, self.packaged.get(name), package_dir)
+
     def __call__(
         self,
         command: cabc.Sequence[str],
@@ -183,6 +190,8 @@ class FakeCargo:
             exit_code, stderr = self.failing[subcommand, cwd.name]
             return exit_code, "", stderr
         match subcommand:
+            case "package" if "-p" in command_tuple:
+                self._write_together(cwd, command_tuple)
             case "package":
                 payload = self.packaged.get(cwd.name)
                 self._write(
@@ -322,7 +331,8 @@ class PublishRig:
             command_runner=self.cargo,
             published_digest_fetcher=self.registry,
         )
-        if "expect_digests" in overrides and "cargo_environment" not in overrides:
+        is_digest_run = {"expect_digests", "record_digests"} & overrides.keys()
+        if is_digest_run and "cargo_environment" not in overrides:
             # A digest-checked run must be handed a resolved Cargo environment;
             # ``environment`` stands in for what the command line resolves.
             overrides["cargo_environment"] = environment or CargoEnvironment(

@@ -1276,6 +1276,17 @@ parametrized and property-based tests that must exercise arbitrary chain sizes.
 
 ## Bump command internals
 
+### README formatting
+
+`lading.commands.bump_readme_format.ReadmeFormatter` runs
+`bump.readme.format_command` over an adopted README on a temporary copy outside
+the workspace. It takes the command, the workspace root, a `CommandRunner` and
+the environment that names the temporary directory. Only README preparation in
+`bump_prepare` calls it, and `ReadmeFormatError` rejects the plan before any
+write. `bump.run` refuses a configured command unless
+`BumpOptions.trust_readme_formatter` is set, before the write lock, Cargo or
+any write.
+
 `lading.commands.bump` coordinates a prepare-then-commit workflow. Keep
 user-facing summary construction in `lading.commands.bump_output` rather than
 formatting messages inline in the workflow.
@@ -2019,6 +2030,10 @@ defaults are:
   value, Cargo's home, and the registry token values to hide) resolved once by
   `lading.cli` so the publish command stays free of ambient state. It is
   required with `expect_digests`, which refuses to run without it.
+- `record_digests=None` — a file to write the staged archives' digests to
+  (`--record-digests`), instead of publishing. It turns on the same lockfile,
+  registry and discovery restrictions as `expect_digests`, needs
+  `cargo_environment`, and excludes `live` and `expect_digests` (issue #472).
 - `published_digest_fetcher=None` — replaces the crates.io download used to
   compare an already-published version. Tests pass a fake so nothing reaches
   the network.
@@ -2443,13 +2458,13 @@ workspace-relative values and depends on neither the filesystem nor the command
 layer. `publish_manifest.py` owns the `publish.strip_patches` staging-time
 manifest mutation, and `publish_staged_readme.py` points each adopting crate's
 staged manifest at the README it adopted, reusing the manifest reader and
-writer in `publish_manifest`. Only `publish.py` calls it, on a staged copy,
-after patch stripping. These operations run before any `cargo package` or
-`cargo publish` command, so the command runner works against a prepared
-snapshot rather than the source workspace. Workspace README adoption is not
-performed here; the `lading bump` command transposes the workspace README into
-each opted-in crate before publication, and publish staging never creates or
-rewrites a README file.
+writer in `publish_manifest`. Only `publish_staged_dispatch.py` calls it, on a
+staged copy, after patch stripping. These operations run before any
+`cargo package` or `cargo publish` command, so the command runner works against
+a prepared snapshot rather than the source workspace. Workspace README adoption
+is not performed here; the `lading bump` command transposes the workspace
+README into each opted-in crate before publication, and publish staging never
+creates or rewrites a README file.
 
 `publish_diagnostics.py` owns compiletest failure enrichment. When a cargo
 pre-flight test failure mentions compiletest-style `*.stderr` artefacts, the
@@ -2475,11 +2490,31 @@ evidence is unambiguous. A missing, mismatched, or conflicting line returns
 `_handle_index_missing_version` wrapper that picks the phase's error class), so
 `publish_pipeline.py` keeps only the sequencing.
 
+`publish_cargo_phase.py` is the seam shared by the two callers that run Cargo
+inside a publish: `publish_pipeline` and `publish_digest_record`. It owns
+`cargo_flags()`, `run_recorded_cargo()` (the timed call, reported to the
+sccache session, with its `CargoContext`), `begin_phase()`, `record_phase()` and
+`sccache_session()` (which begins the session and finishes it however the run
+ends). Each takes only what it uses, so a caller needs no pipeline state. Code
+that chooses which crates to package or publish stays with its caller.
+
 `publish_index_check.py` owns crates.io index-lookup downgrade decisions after
 output has crossed that adapter boundary. It receives `CargoIndexLookupFailure`
 instances, applies crate-name canonicalization, and decides whether an index
 miss is out-of-plan and fatal, in-plan but still fatal, or in-plan and
 downgraded by `allow_unpublished_workspace_deps` during dry-run publication.
+
+`publish.py` coordinates a run. `publish_release_gate.py` holds a live publish
+to its release provenance, `publish_staged_dispatch.py` stages a prepared
+publication and dispatches it, and `publish_run_state.py` holds what those
+stages share. Their entry points are:
+
+- `publish_release_gate`: `verify_provenance` (taking a `ProvenanceRequest`
+  and returning `ProvenanceEvidence`), `verify_crate_versions` and
+  `confirm_verified_head`.
+- `publish_run_state`: the `PublicationRun` and `PreparedPublication` records,
+  and the `check_working_tree` guard.
+- `publish_staged_dispatch`: `stage_and_dispatch`.
 
 `publish_digests.py`, `publish_archive_check.py`, `publish_archive_outcomes.py`
 and the `publish_registry` modules implement `--expect-digests` (issue
@@ -2536,20 +2571,46 @@ discovery. A checked live run passes the initial graph to both digest
 validation and the credential gate. It discovers a fresh graph after pre-flight
 and rechecks the plan against the existing expectations.
 
+`publish_digest_record.package_and_record` implements `--record-digests` (issue
+[#472](https://github.com/leynos/lading/issues/472); [ADR-021](adrs/adr-0021-record-digests-through-publish-staging.md)).
+The coordinator calls `publish_digest_record.dispatch`, which runs it in place
+of `publish_pipeline.dispatch_publication`, after the same pre-flight, staging
+and manifest rewrites. Any step that changes what `cargo package` reads must
+therefore run before that branch, so recording and checking cannot drift apart.
+`publish_cargo_phase.run_workspace_package()` builds the flags with
+`cargo_flags()` and times the call with `run_recorded_cargo()`. The recorder
+packages all publishable crates in that one invocation, hashes them from the
+private output and writes the file through
+`publish_digest_files.write_digests`, the only writer of that format beside
+`publish_digests.format_digest_text`. It returns a `RecordedDigests` value,
+which `publish_digest_report.recorded_summary()` renders when
+`render_summary()` receives it as `recorded=`. `PublishOptions.digest_path` is
+the single test for "this run records or checks digests"; use it for anything
+both kinds of run need, such as `--locked` and token redaction.
+
 `publish_execution` selects runners for Cargo invocations and workspace
-discovery. The coordinator reads expectations before discovery for the initial
-check, then passes the concrete plan to
+discovery. `publish_digest_run.begin_digest_run` reads expectations before
+discovery for the initial check, then passes the concrete plan to
 `publish_digest_run.check_and_create_verifier`. `publish_digest_registry`
 checks the checkout and staged registry defaults.
 `publish_digest_config.CargoEnvironment` carries the caller-resolved default,
 Cargo home and known values. `effective_default_registry` selects the effective
 default and `refuse_alternate_default_at` refuses every non-empty registry
-other than crates.io. The registry adapter supplies the paths and configuration
-values for both checkout and staged workspaces. `publish_cargo_config_files`
-supplies lazy filesystem reads. The registry policy checks
-`CARGO_REGISTRY_DEFAULT`, then configuration files from the invocation
-directory through its ancestors, then Cargo home. Where a directory has both
-Cargo configuration files, the extensionless one wins.
+other than crates.io.
+
+`publish_digest_run.check_recording_plan` applies the registry checks to a
+recording run, `recheck_digest_run` repeats them on the graph found after the
+pre-flight, and `refuse_staged_defaults` repeats the default-registry check
+from the staged paths. `require_crates_io_crates` formats the refusal for the
+crates that `publish_digests.crates_limited_elsewhere()` returns. These guards,
+and those in `publish_digest_registry` and `publish_digest_config`, take a
+`publish_digest_mode.DigestMode` as `mode=`, which also holds the option
+spelling their messages show. The registry adapter supplies the paths and
+configuration values for both checkout and staged workspaces.
+`publish_cargo_config_files` supplies lazy filesystem reads. The registry
+policy checks `CARGO_REGISTRY_DEFAULT`, then configuration files from the
+invocation directory through its ancestors, then Cargo home. Where a directory
+has both Cargo configuration files, the extensionless one wins.
 
 `lading.cli_environment.read_cargo_environment` returns the Cargo environment
 and credential-file failures. `lading.cli_redaction.protected_environment`
@@ -2643,6 +2704,9 @@ reaches crates.io). `tests/helpers/publish_digests.py` provides `FakeCargo`,
 a subprocess or socket; the behavioural scenarios in
 `tests/bdd/features/publish_expect_digests.feature` use them because a download
 cannot be injected into the CLI subprocess the other publish scenarios run.
+`tests/helpers/cargo_workspace.py` builds real Cargo and Git workspaces for the
+staged-README and record-digests scenarios; `warm_cargo_home()` there pays
+Cargo's first-use cost before any timed test.
 
 `publish_sccache_stats.py`, `publish_sccache_report.py`, and
 `publish_sccache.py` implement the opt-in compiler-cache instrumentation (issue
@@ -2655,13 +2719,14 @@ hits, misses, errors). `publish_sccache_report.py` owns `SccacheLedger`, the
 pure reducer (baseline, previous snapshot, records, `attribute()`, `delta`,
 `report()`), and the report formatting and atomic-serialization helpers.
 `publish_sccache.py` owns `SccacheSession`, which sequences the side effects
-around that bookkeeping: `_dispatch_publication` creates the session via
-`create_session()` after pre-flight (a report path alone opts in), `begin()`s
-before the first cargo build, `record()`s after every per-crate cargo
-invocation (one snapshot, one ledger entry, one log line), and `finish()`es in a
-`finally` with the pipeline delta, the human-readable mirror, and the optional
-atomically written JSON report. Every failure in the session is a WARNING that
-disables further queries; the session never raises into the pipeline.
+around that bookkeeping: `dispatch_publication` enters
+`publish_cargo_phase.sccache_session()`, which creates the session after
+pre-flight (a report path alone opts in), `begin()`s it before the first cargo
+build, `record()`s after every per-crate cargo invocation (one snapshot, one
+ledger entry, one log line), and `finish()`es in a `finally` with the pipeline
+delta, the human-readable mirror, and the optional atomically written JSON
+report. Every failure in the session is a WARNING that disables further
+queries; the session never raises into the pipeline.
 
 ### CLI publish API (`lading.cli.publish`)
 
@@ -2694,6 +2759,7 @@ Cyclopts does not expose it as a CLI option.
 | `keep_staging`                     | `--keep-staging`                           | `False` | `LADING_KEEP_STAGING`       |
 | `summary_json`                     | `--summary-json`                           | `None`  | `LADING_SUMMARY_JSON`       |
 | `expect_digests`                   | `--expect-digests`                         | `None`  | —                           |
+| `record_digests`                   | `--record-digests`                         | `None`  | —                           |
 
 `cli_publish_options.publish_options(flags, command_runner, checked, environ)`
 translates the bundle into `PublishOptions`: the tri-state `forbid_dirty` is
@@ -2755,10 +2821,11 @@ rediscovers the workspace after pre-flight and validates the final plan against
 the expectations. The run checks the working tree before staging when the
 chosen policy requires a clean checkout.
 
-`_stage_and_dispatch` opens the staged workspace, strips configured patches and
-checks registry selection from the staged crate directories. It gives the run's
-outcome ledger to `publish_pipeline._dispatch_publication` and renders the
-staging and archive summaries after cleanup.
+`publish_staged_dispatch.stage_and_dispatch` opens the staged workspace, strips
+configured patches and checks registry selection from the staged crate
+directories. It gives the run's outcome ledger to
+`publish_pipeline.dispatch_publication` and renders the staging and archive
+summaries after cleanup.
 
 The live pipeline runs packaging and publication for each crate in plan order.
 When an archive already served by crates.io matches the expectation, the
@@ -2776,10 +2843,10 @@ environment for pre-flight. Its `_CargoPreflightOptions` carries extra Cargo
 arguments, test exclusions, unit-test-only narrowing, environment overrides,
 stderr-tail limits and the checked diagnostic redactor.
 
-Design review (issue #72): `_dispatch_publication` and
+Design review (issue #72): `dispatch_publication` and
 `_PublicationPipelineState` were assessed after contradictory static-analysis
 advice (one finding asked for the extraction; another called the bundle and the
-wrapper unnecessary). Both stay. `_dispatch_publication` owns the pipeline-mode
+wrapper unnecessary). Both stay. `dispatch_publication` owns the pipeline-mode
 logging and the dry-run two-phase sequencing, keeps `run()` linear, and is the
 seam the dispatch tests exercise directly. `_PublicationPipelineState` keeps
 the per-crate helper signatures within the four-argument lint ceiling and pins
@@ -2789,10 +2856,11 @@ immutable for the pipeline's lifetime. The state also carries the injectable
 invocation with, `position(crate)` renders the crate's `n/total` place in
 `plan.publishable` for the progress lines, and the optional `sccache` field
 holds the `SccacheSession` for the run (`None` unless instrumentation is on).
-`_dispatch_publication` owns that session's lifecycle: `create_session()` after
-pre-flight, `begin()` before the first cargo build, one `record()` call from
-`_package_crate` and `_publish_crate` after each cargo invocation, and
-`finish()` in a `finally` once both pipeline branches return.
+`dispatch_publication` enters `publish_cargo_phase.sccache_session()` for that
+lifecycle: it creates the session after pre-flight, calls `begin()` before the
+first cargo build and `finish()` in a `finally` once both pipeline branches
+return. `_package_crate` and `_publish_crate` make one `record()` call after
+each cargo invocation.
 
 Publication dispatch deliberately differs by mode. Dry-run mode keeps the
 historical two-phase pipeline: package every publishable crate, then run
@@ -2978,6 +3046,12 @@ responsibilities live in dedicated modules, imported by their original homes:
   rewrites as `FIXTURE_MANIFEST` proposals on the bump plan.
 - `lading.commands.publish_pipeline` — per-crate package and publish execution,
   result handling, and live/dry-run dispatch (imported by `publish`).
+- `lading.commands.publish_release_gate` — release-provenance checks around the
+  pre-flight and before staging (imported by `publish`).
+- `lading.commands.publish_run_state` — the records and worktree guard that the
+  publish stages share (imported by `publish`).
+- `lading.commands.publish_staged_dispatch` — staged manifest preparation,
+  dispatch and the run summary (imported by `publish`).
 - `lading.commands.publish_staging` — workspace copy preparation, cleanup, and
   staged crate path resolution (imported by `publish`).
 - `lading.workspace.graph_build` — builders converting `cargo metadata`
@@ -3535,7 +3609,7 @@ observations.
 ### Per-crate publication helpers
 
 `lading.commands.publish_pipeline` owns `_package_crate`, `_publish_crate`,
-`_PublicationPipelineState`, and `_dispatch_publication`.
+`_PublicationPipelineState`, and `dispatch_publication`.
 
 `_package_crate` receives the crate, publication state and runner. It returns a
 `_PhaseCompletion` carrying a `PhaseResult`. A matching registry archive makes
@@ -3553,7 +3627,7 @@ decision directly between the two steps before it proceeds to the next crate.
 Infrastructure stays at the call boundary: `_CommandRunner` is passed directly
 to each pipeline/helper function rather than being bundled into the state.
 
-`_dispatch_publication` selects the live or dry-run pipeline and delegates
+`dispatch_publication` selects the live or dry-run pipeline and delegates
 accordingly. It is the sole branch that decides between the interleaved
 per-crate flow and the historical two-phase batch flow, keeping `run()` free of
 that decision.
@@ -3586,3 +3660,23 @@ change what the lint reports). CI installs the same pinned versions with the
 `install-yaml-lint` action of `leynos/shared-actions` before it runs
 `make lint`. The `YAMLLINT` and `ACTIONLINT` variables name the commands when
 they are not on `PATH`.
+
+## Running uv through the helper
+
+Every `uv` call in the Makefile goes through `scripts/uv_gate.py`, a copy of
+the helper in
+[shared-actions](https://github.com/leynos/shared-actions/tree/main/uv_gate),
+with two exceptions, which do not use the helper: the spelling baseline
+requires typos-config-builder at a release tag to be called directly; and
+`uv build` builds release artefacts in its own environment. The helper cleans
+the environment, uses the global uv cache, runs offline first, and goes online
+at most once, only when uv proves a cache entry, a managed Python or a Git
+source is missing. The copy is vendored byte for byte and is never edited in
+place: the concordat `uv-gate-baseline` rule audits its digest, so the
+repository's file-length and scripting-stack conventions do not apply to it,
+and Ruff excludes it. `make prepare` installs the locked environment, and every
+gate that runs the project depends on it. A caller's `UV=/path/to/uv` is
+honoured by putting that uv's directory on `PATH`, so the executable must be
+named `uv`. A Git-sourced tool that is not cached yet needs uv 0.11.28 or
+newer; with an older uv, running the tool once with `uvx` warms the cache.
+`uv.lock` changes only through a manual `uv lock`; the gates never change it.

@@ -71,6 +71,7 @@ def publish_options(
         # staged copy is the exception, so the flag names the exception.
         cleanup=not flags.keep_staging,
         expect_digests=flags.expect_digests,
+        record_digests=flags.record_digests,
         # Read here, at the composition root, so the publish command stays
         # free of ambient state. Only an expectation run consults it.
         cargo_environment=None if checked is None else checked.environment,

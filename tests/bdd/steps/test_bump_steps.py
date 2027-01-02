@@ -92,7 +92,8 @@ def given_workspace_has_nested_tracked_lockfile(
 @when(
     parsers.re(
         r"I invoke lading bump (?P<version>\S+) with that workspace"
-        r"(?P<options>(?: using --dry-run(?: and --diff)?)?)"
+        r"(?P<options>(?: using (?:--dry-run(?: and --diff)?"
+        r"|--trust-readme-formatter))?)"
     ),
     target_fixture="cli_run",
 )
@@ -113,8 +114,8 @@ def when_invoke_lading_bump(
     repo_root : Path
         The repository root used as the subprocess working directory.
     options : str or None
-        The optional ``using --dry-run[ and --diff]`` suffix captured from the
-        step text.
+        The optional ``using --dry-run[ and --diff]`` or
+        ``using --trust-readme-formatter`` suffix captured from the step text.
 
     Returns
     -------
@@ -220,6 +221,23 @@ def then_cli_output_lists_manifest_paths(
     assert manifest_lines == expected_lines, (
         "the output must list the changed manifests as bullet lines in order"
     )
+
+
+@then(parsers.parse('the CLI output lists only the manifest path "{only}"'))
+def then_cli_output_lists_only_manifest_path(
+    cli_run: dict[str, typ.Any],
+    only: str,
+) -> None:
+    """Assert that exactly one manifest is listed as updated."""
+    assert cli_run["returncode"] == 0, (
+        f"listing manifest paths requires a successful run:\n{cli_run['stderr']}"
+    )
+    manifest_lines = [
+        line.strip()
+        for line in cli_run["stdout"].splitlines()
+        if line.strip().startswith("- ") and line.strip().endswith("Cargo.toml")
+    ]
+    assert manifest_lines == [only], "only the root manifest must be listed"
 
 
 @then(parsers.parse('the workspace file "{relative_path}" contains exactly:'))

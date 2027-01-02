@@ -76,6 +76,15 @@ TRUST_WORKSPACE_CARGO_CONFIG_PARAMETER = Parameter(
     ),
 )
 
+TRUST_README_FORMATTER_PARAMETER = Parameter(
+    name="trust-readme-formatter",
+    help=(
+        "Allow this bump to run the program named by "
+        "bump.readme.format_command in lading.toml. A bump of a workspace "
+        "that configures one, dry runs included, refuses without this flag."
+    ),
+)
+
 LIVE_PARAMETER = Parameter(
     name="live",
     help="Run cargo publish without --dry-run; default behaviour is dry-run.",
@@ -172,6 +181,17 @@ EXPECT_DIGESTS_PARAMETER = Parameter(
     ),
 )
 
+RECORD_DIGESTS_PARAMETER = Parameter(
+    name="record-digests",
+    help=(
+        "Stage the workspace as a publish does, package every publishable "
+        "crate and write their SHA-256 digests to this file for "
+        "--expect-digests. Nothing is published. Implies --locked and supports "
+        "crates.io only. Cannot be combined with --live or --expect-digests. A "
+        "relative path resolves against the workspace root."
+    ),
+)
+
 CLEAN_LOCATION_PARAMETER = Parameter(
     name="location",
     help=(
@@ -220,6 +240,8 @@ class BumpFlags:
     True
     >>> BumpFlags().trust_workspace_cargo_config
     False
+    >>> BumpFlags().trust_readme_formatter
+    False
     """
 
     dry_run: typ.Annotated[bool, DRY_RUN_PARAMETER] = False
@@ -228,6 +250,9 @@ class BumpFlags:
     trust_workspace_cargo_config: typ.Annotated[
         bool, TRUST_WORKSPACE_CARGO_CONFIG_PARAMETER
     ] = False
+    trust_readme_formatter: typ.Annotated[bool, TRUST_README_FORMATTER_PARAMETER] = (
+        False
+    )
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -254,6 +279,8 @@ class PublishFlags:
     False
     >>> PublishFlags().expect_digests is None
     True
+    >>> PublishFlags().record_digests is None
+    True
     """
 
     forbid_dirty: typ.Annotated[bool | None, FORBID_DIRTY_PARAMETER] = None
@@ -269,6 +296,7 @@ class PublishFlags:
     expect_digests: typ.Annotated[Path | None, EXPECT_DIGESTS_PARAMETER] = None
     # Appended last so every existing positional caller keeps its field.
     require_tag: typ.Annotated[bool | None, REQUIRE_TAG_PARAMETER] = None
+    record_digests: typ.Annotated[Path | None, RECORD_DIGESTS_PARAMETER] = None
 
 
 # These aliases remain public for integrations that import CLI annotations.

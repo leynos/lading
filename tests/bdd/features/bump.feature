@@ -131,6 +131,27 @@ Feature: Lading bump behaviour
     When I invoke lading bump 1.2.3 with that workspace
     Then the crate "alpha" README contains "../../docs/v0-6-0-migration-guide.md"
 
+  Scenario: A formatter keeps a second bump from rewriting an adopted README
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace README has a line that rewriting pushes past 60 columns
+    And a stand-in formatter wraps adopted READMEs at 60 columns
+    When I invoke lading bump 1.2.3 with that workspace using --trust-readme-formatter
+    Then the CLI output lists README path "- crates/alpha/README.md (readme)"
+    And the crate "alpha" README stays within 60 columns
+    When I invoke lading bump 1.2.3 a second time
+    Then the second bump leaves the adopted README untouched
+
+  Scenario: A configured formatter does not run without the operator's approval
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the workspace README has a line that rewriting pushes past 60 columns
+    And a stand-in formatter wraps adopted READMEs at 60 columns
+    When I invoke lading bump 1.2.3 with that workspace
+    Then the CLI exits with code 1
+    And the stderr contains "--trust-readme-formatter"
+    And the crate "alpha" README has not been adopted
+
   Scenario: Bumping errors when workspace README is missing for opted-in crates
     Given a workspace directory with configuration
     And cargo metadata describes a sample workspace
@@ -214,3 +235,13 @@ Feature: Lading bump behaviour
     When I invoke lading bump 1.2.3 with that workspace using --dry-run and --diff
     Then the CLI output contains "Documentation diff:"
     And the CLI output contains "No TOML fence or Cargo command needed updating in 1 documentation file(s)."
+
+  Scenario: Bumping leaves a member that inherits the workspace version untouched
+    Given a workspace directory with configuration
+    And cargo metadata describes a sample workspace
+    And the crate "alpha" inherits its version from the workspace
+    When I invoke lading bump 1.2.3 with that workspace
+    Then the bump command reports manifest updates for "1.2.3"
+    And the CLI output lists only the manifest path "- Cargo.toml"
+    And the workspace manifest version is "1.2.3"
+    And the crate "alpha" manifest still inherits the workspace version

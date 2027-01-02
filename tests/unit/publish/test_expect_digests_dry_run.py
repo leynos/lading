@@ -6,7 +6,7 @@ import typing as typ
 import msgspec
 import pytest
 
-from lading.commands import publish_digests
+from lading.commands import publish_digest_run
 from lading.commands.publish_digest_config import CargoEnvironment
 from lading.commands.publish_errors import ArchiveMismatchError, ExpectedDigestsError
 from lading.commands.publish_plan import plan_publication
@@ -165,9 +165,9 @@ def test_crate_limited_to_another_registry_is_refused(
         with pytest.raises(
             ExpectedDigestsError, match=r"beta \(publish = \['internal'\]\)"
         ):
-            publish_digests.require_crates_io_crates(plan)
+            publish_digest_run.require_crates_io_crates(plan)
     else:
-        publish_digests.require_crates_io_crates(plan)
+        publish_digest_run.require_crates_io_crates(plan)
 
 
 def test_publish_dry_run_downgrade_marks_the_crate_unverified(

@@ -14,7 +14,7 @@ from pathlib import PurePosixPath
 
 from tomlkit.exceptions import TOMLKitError
 
-from lading.commands import bump_docs, bump_readme
+from lading.commands import bump_docs, bump_readme, bump_readme_format
 from lading.commands.bump_manifests import (
     _WORKSPACE_SELECTORS,
     ManifestRenderOptions,
@@ -270,8 +270,8 @@ def prepare_readmes(context: _BumpContext, builder: PlanBuilder) -> None:
     Raises
     ------
     ReadmeTranspositionError
-        If the workspace README is missing or a crate lies outside the
-        workspace root.
+        If the workspace README is missing, a crate lies outside the
+        workspace root, or the configured formatter fails.
     """  # ruff: ignore[extraneous-docstring-exception]  # propagated from bump_readme
     opted_in = [
         crate for crate in context.workspace.crates if crate.readme_is_workspace
@@ -306,6 +306,14 @@ def _prepare_readme(
         source_text,
         crate_relative_path=relative_crate,
     )
+    command = context.configuration.bump.readme.format_command
+    # A root package's "adopted" README is the workspace README itself, which
+    # is the source rather than a copy, so it is left as it is.
+    if command and relative_crate.parts:
+        formatter = bump_readme_format.ReadmeFormatter(
+            command, context.root_path, context.runner
+        )
+        content = formatter.format(content, crate_name=crate.name)
     pattern = PurePosixPath(relative_crate.as_posix(), "README.md").as_posix()
     destination = confine_relative_path(
         context.root_path,

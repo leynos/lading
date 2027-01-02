@@ -8,9 +8,7 @@ and ``cargo publish`` is recorded as successful.
 
 import dataclasses as dc
 import json
-import os
 import shutil
-import subprocess
 import typing as typ
 from pathlib import Path
 
@@ -20,6 +18,12 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from lading import config as config_module
 from lading.commands import publish
 from lading.workspace import load_workspace
+from tests.helpers.cargo_workspace import (
+    captured,
+    create_adopting_workspace,
+    run_checked,
+    run_command,
+)
 
 from .test_common_steps import _FEATURES_DIR
 
@@ -73,46 +77,10 @@ class _Publication:
         is_package = argv[:2] == ("cargo", "package")
         if is_package:
             argv = (*argv, "--list", "--offline")
-        completed = _run(argv, cwd or self.root, env)
+        completed = run_command(argv, cwd or self.root, env)
         if is_package:
-            self.package_stderr.append(completed.stderr)
-        return completed.returncode, completed.stdout, completed.stderr
-
-
-def _run(
-    argv: cabc.Sequence[str],
-    cwd: Path,
-    env: cabc.Mapping[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run a fixture command and capture its output."""
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv from the test
-        tuple(argv),
-        cwd=cwd,
-        env={**os.environ, **(env or {})},
-        capture_output=True,
-        encoding="utf-8",
-        check=False,
-    )
-
-
-def _run_checked(cwd: Path, *argv: str) -> str:
-    """Run a fixture command that must succeed and return its output."""
-    completed = _run(argv, cwd)
-    assert completed.returncode == 0, completed.stderr
-    return completed.stdout
-
-
-def _write_member(root: Path, name: str, readme_line: str, readme: str) -> None:
-    """Write one library member and the README its manifest relies on."""
-    member = root / name
-    (member / "src").mkdir(parents=True)
-    (member / "src" / "lib.rs").write_text("", encoding="utf-8")
-    (member / readme).write_text(f"# {name}\n", encoding="utf-8")
-    (member / "Cargo.toml").write_text(
-        f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n'
-        f'license = "ISC"\ndescription = "fixture"\n{readme_line}\n',
-        encoding="utf-8",
-    )
+            self.package_stderr.append(captured(completed)[2])
+        return captured(completed)
 
 
 @given(
@@ -128,33 +96,7 @@ def given_adopting_workspace(
     monkeypatch.setenv("CARGO_HOME", str(cargo_home))
     monkeypatch.setenv("CARGO_NET_OFFLINE", "true")
     root = tmp_path / "workspace"
-    root.mkdir()
-    (root / "Cargo.toml").write_text(
-        '[workspace]\nmembers = ["adopter", "own"]\nresolver = "2"\n'
-        '[workspace.package]\nreadme = "README.md"\n',
-        encoding="utf-8",
-    )
-    (root / "README.md").write_text("# workspace\n", encoding="utf-8")
-    # The source-tree `cargo package` control below writes its build output.
-    (root / ".gitignore").write_text("target/\n", encoding="utf-8")
-    _write_member(root, "adopter", "readme.workspace = true", "README.md")
-    _write_member(root, "own", 'readme = "OWN.md"', "OWN.md")
-    _run_checked(root, "cargo", "generate-lockfile")
-    _run_checked(root, "git", "init", "--quiet")
-    _run_checked(root, "git", "add", "--all")
-    _run_checked(
-        root,
-        "git",
-        "-c",
-        "user.name=test",
-        "-c",
-        "user.email=test@example.com",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "--quiet",
-        "--message=fixture",
-    )
+    create_adopting_workspace(root)
     return _Publication(root=root, build_directory=tmp_path / "build")
 
 
@@ -192,7 +134,7 @@ def then_staged_metadata_readme(
 ) -> None:
     """Assert what Cargo itself reads from the staged manifest."""
     metadata = json.loads(
-        _run_checked(
+        run_checked(
             publication.staging_root,
             "cargo",
             "metadata",
@@ -208,7 +150,7 @@ def then_staged_metadata_readme(
 @then("cargo package no longer warns about the adopted README")
 def then_package_does_not_warn(publication: _Publication) -> None:
     """Assert the warning the working tree provokes is gone from the copy."""
-    source = _run(
+    source = run_command(
         ("cargo", "package", "--list", "--offline"), publication.root / "adopter"
     )
     assert _SHADOWED_WARNING in source.stderr, source.stderr
@@ -230,5 +172,5 @@ def then_dirty_allowance(publication: _Publication, told: str) -> None:
 @then("the working tree is unchanged")
 def then_working_tree_unchanged(publication: _Publication) -> None:
     """Assert staging never wrote to the source checkout."""
-    status = _run_checked(publication.root, "git", "status", "--porcelain")
+    status = run_checked(publication.root, "git", "status", "--porcelain")
     assert not status, status

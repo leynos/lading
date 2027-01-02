@@ -35,3 +35,12 @@ def test_hidden_for_hides_nothing_without_the_option(tmp_path: Path) -> None:
 
     with hidden_for(("publish",), environ) as scope:
         assert scope is None, "an ordinary run hides nothing"
+
+
+def test_hidden_for_protects_a_recording_run(tmp_path: Path) -> None:
+    """``--record-digests`` hides tokens as ``--expect-digests`` does."""
+    environ = {"CARGO_REGISTRY_TOKEN": _GIVEN, "CARGO_HOME": str(tmp_path)}
+
+    with hidden_for(("publish", "--record-digests=d.txt"), environ) as scope:
+        assert scope is not None, "a recording run must supply a scope"
+        assert _GIVEN not in scope.redact(_GIVEN), "the token must be hidden"

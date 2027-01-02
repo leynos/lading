@@ -60,6 +60,27 @@ def _candidate_files(start: Path, cargo_home: Path | None) -> cabc.Iterator[Path
             yield path
 
 
+def member_config_files(staging_root: Path, crate_root: Path) -> cabc.Iterator[Path]:
+    """Yield the configuration from ``crate_root`` up to, not at, the root.
+
+    Yields
+    ------
+    Path
+        The file Cargo reads in each directory that has one, nearest to the
+        crate first.
+
+    Raises
+    ------
+    ExpectedDigestsError
+        If a configured path cannot be inspected or is not a regular file.
+    """  # ruff: ignore[extraneous-docstring-exception] -- raised by _config_in
+    for directory in (crate_root, *crate_root.parents):
+        if directory == staging_root:
+            return
+        if path := _config_in(directory / ".cargo"):
+            yield path
+
+
 def _default_from(config_file: Path) -> str | None:
     """Return the ``[registry] default`` ``config_file`` sets, if any."""
     try:

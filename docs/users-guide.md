@@ -438,6 +438,15 @@ To update the workspace and member crate manifests to `1.2.3`:
 lading bump 1.2.3
 ```
 
+A member crate that inherits its version, written as `version.workspace = true`
+or `version = { workspace = true }`, keeps that declaration.
+`[workspace.package].version` is the only place the bump writes for such a
+crate, so its manifest is not rewritten for the version and is listed as
+updated only when something else in it changes, such as an internal dependency
+requirement. A literal `version` string is rewritten as usual. Earlier releases
+replaced the inherited declaration with a literal version; restore
+`version.workspace = true` by hand in any manifest affected.
+
 To preview changes without writing any files:
 
 <!-- tested-example: users-guide-example-14 -->
@@ -585,6 +594,24 @@ Markdown links so they still resolve from the crate directory. Such adopted
 READMEs appear in the output with the `(readme)` suffix described above.
 `lading publish` then names each adopted copy in the staged manifest; see
 [The README crates.io renders](#the-readme-cratesio-renders).
+
+The `../` prefixes lengthen lines, so an adopted README can break a Markdown
+line-length rule that the workspace README passes. Reformatting the copy by
+hand does not last, because the next bump finds that it differs and overwrites
+it. Configure a formatter to have lading produce the formatted copy itself:
+
+<!-- tested-example: users-guide-readme-format-command -->
+
+```toml
+[bump.readme]
+format_command = ["mdtablefix", "--in-place", "--wrap", "--renumber", "--breaks", "--ellipsis", "--fences"]
+```
+
+For each adopted README, lading rewrites the links, writes the result to a
+temporary file, runs the command with that file's path appended, and compares
+the formatted text with the crate's README. A copy that is already formatted is
+left alone, so a repeated bump changes nothing. See
+[`[bump.readme]`](#bumpreadme) for the rules the command must follow.
 
 If `bump.documentation.globs` is configured, `lading` also searches those
 Markdown files for TOML code fences and updates version values that refer to
@@ -911,11 +938,12 @@ The flag trusts only the canonical workspace root's own configuration and its
 in-workspace includes; ancestor and system configuration stay refused even with
 it, while the ambient Cargo home is excluded by the private home. The decision
 cannot be granted from `lading.toml` or an environment variable, because the
-checkout must not authorize itself. The run logs the decision, every approved
-file and which file included it (never file contents), and re-reads each
-approved file before each Cargo launch, so an edit mid-run is caught. A planned
-write that would modify an approved file, or create a recorded optional include
-that was absent at the start, is rejected.
+checkout must not authorize itself. The README formatter has its own flag,
+`--trust-readme-formatter`, described under [`[bump.readme]`](#bumpreadme). The
+run logs the decision, every approved file and which file included it (never
+file contents), and re-reads each approved file before each Cargo launch, so an
+edit mid-run is caught. A planned write that would modify an approved file, or
+create a recorded optional include that was absent at the start, is rejected.
 
 This is a Cargo configuration boundary, not an OS sandbox. Approved settings
 may themselves run programs, a trusted installed toolchain is assumed, and a
@@ -1406,9 +1434,9 @@ check that `publish.stage_exclude` does not omit it.
 Two consequences follow from the staged manifest differing from the checkout:
 
 - The packaged `Cargo.toml.orig`, and therefore the archive's SHA-256, differs
-  from that of a plain `cargo package` run in the checkout. A
-  [recorded digest](#checking-archives-against-recorded-digests) for an
-  inheriting crate must come from an archive built in a staged copy.
+  from that of a plain `cargo package` run in the checkout. Record
+  [expected digests](#recording-the-expected-digests) with
+  `lading publish --record-digests`, which builds from the same staged copy.
 - When `publish.stage_exclude` keeps `.git` in the copy, Cargo would refuse the
   rewrite as an uncommitted change, so Lading passes `--allow-dirty` to
   `cargo package` and `cargo publish`. Cargo then marks the archive's
@@ -1590,7 +1618,9 @@ upload, when it cannot be undone:
 lading publish --live --expect-digests digests.txt
 ```
 
-`digests.txt` is `sha256sum` output: one
+Write `digests.txt` with
+[`lading publish --record-digests`](#recording-the-expected-digests).
+`digests.txt` is in `sha256sum` format: one
 `<64 hex digits>  <name>-<version>.crate` entry per line, with two spaces
 between the digest and the name. Blank lines are ignored; hex digits may be
 either case.
@@ -1695,28 +1725,66 @@ Workspace discovery runs `cargo metadata --locked` for the same reason as the
 and checks the new plan against the recorded digests. An auxiliary build that
 changes a crate name or version stops the run before staging.
 
-The digests describe archives built from one commit. A package built in a
-checkout and one built by lading in its staged copy normally agree, but lading
-does not promise it: if they differ, the run stops at the first crate with the
-mismatch error rather than uploading either. `--keep-staging` retains lading's
-staged workspace for comparison. The private `.lading-cargo-*` directory
-contains the package archive under `package` and the publish archive under
-`package/tmp-crate` on current Cargo.
+The digests describe archives built from one commit. A plain `cargo package` in
+the checkout does not always build the bytes lading uploads, because lading
+packages a staged copy and rewrites some of its manifests (patch stripping, and
+[the adopted README](#the-readme-cratesio-renders)).
+Record them with lading, as below. A difference stops the run at the first
+crate with the mismatch error rather than uploading it.
 
-A crate that sets `readme.workspace = true` is the exception: the two never
-agree, because lading rewrites that key in the staged manifest
-([The README crates.io renders](#the-readme-cratesio-renders)). Record its
-digest from an archive built by a `lading publish --keep-staging` dry run of
-the same commit and staging configuration, not by `cargo package` in the
-checkout. The workflow below therefore suits only workspaces without such
-crates.
+##### Recording the expected digests
 
-With `--expect-digests`, lading always hides the exact values of
-`CARGO_REGISTRY_TOKEN` and `CARGO_REGISTRIES_<NAME>_TOKEN` from everything it
-relays from a subprocess to the console, every log record and error lading
-prints (a filter on the log handlers and the error printer catch what a
-specific formatter missed), the command line and the debug environment log it
-writes, the spawn errors it raises, the failure messages it builds from
+```bash
+lading publish --record-digests digests.txt
+```
+
+The run goes through the same pre-flight, staging and manifest rewrites as any
+publish. It then packages every publishable crate in one `cargo package` run,
+with `--locked --registry crates-io`, and writes the file that
+`--expect-digests` reads. It never runs `cargo publish` and needs no registry
+credential. One run for all the crates means a crate can depend on a sibling
+version that is not on crates.io yet. The summary lists what was written:
+
+```plaintext
+Archive digests recorded to /work/digests.txt:
+- wireframe-0.4.0.crate 3f4a0c9e5b7d1a28...
+```
+
+A relative path resolves against the workspace root. Lading writes the file
+only after every archive has been packaged and hashed; a failed run leaves no
+new file. It refuses `--record-digests` together with `--live` or
+`--expect-digests`, and under the same registry conditions as
+`--expect-digests`.
+
+Record and check under the same conditions, or the digests will differ:
+
+- the same commit, with no uncommitted changes (a dry run allows them; pass
+  `--forbid-dirty` to refuse);
+- the same `publish` configuration, including `stage_exclude`, `strip_patches`
+  and `exclude`;
+- the same Cargo version, which decides how an archive is laid out.
+
+Keep the file outside the checkout in the publishing job. A live publish
+refuses a dirty working tree, and an untracked digest file counts.
+
+Recording packages every crate in one run from the workspace root, so Cargo
+does not read a `.cargo/config.toml` that sits in a crate's directory or in one
+between it and the root, although publishing that crate does. Lading refuses to
+record when a publishable crate has such a file; move the settings to the
+workspace root.
+
+If a release stops part way, publish again with the file already recorded
+rather than recording a new one. `--keep-staging` retains lading's staged
+workspace to investigate a mismatch. During a checked run the private
+`.lading-cargo-*` directory contains the package archive under `package` and
+the publish archive under `package/tmp-crate` on current Cargo.
+
+With `--expect-digests` or `--record-digests`, lading always hides the exact
+values of `CARGO_REGISTRY_TOKEN` and `CARGO_REGISTRIES_<NAME>_TOKEN` from
+everything it relays from a subprocess to the console, every log record and
+error lading prints (a filter on the log handlers and the error printer catch
+what a specific formatter missed), the command line and the debug environment
+log it writes, the spawn errors it raises, the failure messages it builds from
 captured output, the arguments quoted in a failed auxiliary pre-flight
 command's error, and the output of the workspace discovery a programmatic
 caller triggers. What lading parses, such as `cargo metadata` JSON, is captured
@@ -1755,10 +1823,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo package --locked --workspace
-      - run: |
-          cd target/package
-          sha256sum *.crate > ../../digests.txt
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.14'
+      - run: python -m pip install 'lading>=0.4.0b2,<0.5'
+      - run: lading publish --forbid-dirty --record-digests digests.txt
       - uses: actions/upload-artifact@v4
         with:
           name: digests
@@ -1776,6 +1845,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: digests
+          path: ${{ runner.temp }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.14'
@@ -1786,12 +1856,12 @@ jobs:
       - uses: rust-lang/crates-io-auth-action@v1
         id: auth
       # The token reaches this step, and only this step.
-      - run: lading publish --live --expect-digests digests.txt
+      - run: lading publish --live --expect-digests "$RUNNER_TEMP/digests.txt"
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 ```
 
-Run the example once a Lading 0.4 release that provides `--expect-digests` is
+Run the example once a Lading 0.4 release that provides `--record-digests` is
 available on PyPI. The install range starts at 0.4.0b2 to exclude the earlier
 beta. Only the `publish` job holds a credential. Lading checks the
 `cargo package` archive against what the `package` job recorded before
@@ -1802,10 +1872,9 @@ until that upload has happened: a difference introduced then is detected only
 after the upload, when it cannot be undone. The token is exchanged after lading
 is installed and is exposed to the `lading publish` step alone, but that step
 still runs the pre-flight builds and Cargo's verification build with the token
-in their environment; `--skip-preflight` removes the first of these. The
-packaging commands are an illustration, and the action tags should be pinned to
-commit hashes in a real workflow: use whatever produces the archives your
-release uploads.
+in their environment; `--skip-preflight` removes the first of these. The action
+tags should be pinned to commit hashes in a real workflow. Both jobs must use
+the same Rust toolchain.
 
 #### Dry-run limitations with unpublished workspace dependencies
 
@@ -1977,6 +2046,9 @@ string_values = [
 globs = ["README.md", "docs/**/*.md"]
 command_languages = ["console", "sh", "bash", "shell"]
 
+[bump.readme]
+format_command = ["mdtablefix", "--in-place", "--wrap"]
+
 [publish]
 exclude = ["some-internal-tooling-crate"]
 order = ["core", "utils", "app"]
@@ -2024,6 +2096,7 @@ stderr_tail_lines = 40
   `--no-rebuild-lockfiles` to skip regeneration for a single run, or
   `--rebuild-lockfiles` to force regeneration when `rebuild_lockfiles` is
   configured as `false`.
+- `readme`: table, described under [`[bump.readme]`](#bumpreadme).
 - `manifest_rewrites`: array of `[[bump.manifest_rewrites]]` tables, default
   `[]`. Each table opts selected non-member manifests into dependency and
   string-value rewrites. Configure relative `paths` or globs and, when needed,
@@ -2235,6 +2308,38 @@ manifest.
   [Keep historical examples at their published versions](#keep-historical-examples-at-their-published-versions).
   This key was introduced in lading 0.5.0; earlier releases reject it as
   unknown.
+
+### `[bump.readme]`
+
+- `format_command`: array of strings, optional, absent by default. A program and
+  its arguments, run on each README that `bump` adopts from the workspace,
+  after link rewriting. The array must not be empty, and a single string is
+  rejected. Without this key the rewritten text is used as it is.
+
+The command follows these rules:
+
+- It edits a file in place. Lading appends the path of a temporary file named
+  `README.md`, outside the workspace, as the final argument, and reads that
+  file back. Output written to standard output is not used.
+- It runs without a shell, with the workspace root as its working directory. A
+  formatter that looks for its configuration beside the file it formats will
+  not find the workspace's configuration, so pass the configuration explicitly.
+- It must exit with status zero within 60 seconds. Otherwise the bump stops with
+  a `Preflight error:` diagnostic and no file is written.
+- It also runs under `--dry-run`, so that the preview matches a live run. Only
+  the temporary file is written.
+- It is not applied when the root package adopts the README, because that file
+  is the source itself.
+
+`lading.toml` names this program, and `bump` would run it with the invoking
+process's environment, so explicit command-line approval is required. Without
+`--trust-readme-formatter`, a bump of a workspace that sets `format_command`,
+dry runs included, stops before it changes anything and names the command it
+would have run. Once the command has been reviewed, rerun with the flag:
+
+```bash
+lading bump 1.2.3 --trust-readme-formatter
+```
 
 ### `[publish]`
 

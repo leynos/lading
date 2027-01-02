@@ -128,9 +128,9 @@ lading [--workspace-root <path>] <subcommand> [options]
   programmatically. Table-specific records live beside it:
   `lading.config_documentation` owns the `[bump.documentation]` table,
   `lading.config_manifest_rewrites` owns the configured non-member rewrite
-  records and `lading.config_publish_preflight` owns the publish and preflight
-  records, while `lading/config.py` re-exports them and assembles
-  `LadingConfig`.
+  records, `lading.config_publish_preflight` owns the publish and preflight
+  records and `lading.config_bump_readme` owns the `[bump.readme]` table, while
+  `lading/config.py` re-exports them and assembles `LadingConfig`.
 - The `cyclopts.App` is constructed with `result_action="return_value"`, so a
   command's return value reaches `_dispatch_and_print` unchanged. That
   function, and `main()` around it, own printing and exit codes: a string
@@ -212,9 +212,13 @@ graph TD
     A["CLI: lading publish"] --> B["Module: lading.commands.publish"]
     B --> C["Module: lading.commands.publish_plan (publish_plan.py)"]
     C --> C1["Build PublishPlan with publishable_names"]
-    B --> S["Module: lading.commands.publish_staging (publish_staging.py)"]
+    B --> G1["Module: lading.commands.publish_release_gate (publish_release_gate.py)"]
+    G1 --> G2["Release provenance and crate-version checks"]
+    B --> T["Module: lading.commands.publish_staged_dispatch (publish_staged_dispatch.py)"]
+    B --> U["Module: lading.commands.publish_run_state (publish_run_state.py)"]
+    T --> S["Module: lading.commands.publish_staging (publish_staging.py)"]
     S --> S1["Copy workspace and resolve staged crate paths"]
-    B --> D["Module: lading.commands.publish_manifest (publish_manifest.py)"]
+    T --> D["Module: lading.commands.publish_manifest (publish_manifest.py)"]
     D --> D1["_apply_strip_patch_strategy(staging_root, plan, strategy)"]
     D1 --> D2{"strip_patches configuration"}
     D2 -->|"False"| E["Skip manifest modification"]
@@ -224,10 +228,10 @@ graph TD
     G --> H
     H --> I["Updated staged manifest used for publish"]
 
-    B --> A1["Module: lading.commands.publish_staged_readme (publish_staged_readme.py)"]
+    T --> A1["Module: lading.commands.publish_staged_readme (publish_staged_readme.py)"]
     A1 --> A2["Name each adopted README in its staged manifest"]
 
-    B --> P["Module: lading.commands.publish_pipeline (publish_pipeline.py)"]
+    T --> P["Module: lading.commands.publish_pipeline (publish_pipeline.py)"]
     P --> P1["Dispatch live or dry-run package/publish pipeline"]
     P --> J["Module: lading.commands.publish_execution (publish_execution.py)"]
     J --> K["invoke and redacting_invoke: subprocess error adaptation"]
@@ -373,7 +377,7 @@ The `bump` command will synchronize versions across the workspace.
 **Command Signature:**
 
 ```shell
-lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
+lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config] [--trust-readme-formatter]
 ```
 
 - `<new_version>`: The new semantic version string (e.g., `1.2.3`). This is a
@@ -388,6 +392,10 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
   configuration, and the files it includes inside the workspace, for this run.
   Confinement is the default; see
   [ADR-019](adrs/adr-0019-confine-the-cargo-configuration-a-bump-may-load.md).
+- `--trust-readme-formatter`: Allow the program named by
+  `bump.readme.format_command` to run. A configured formatter without this flag
+  refuses the run, dry runs included, before the write lock, Cargo or any
+  write, because the checkout must not authorize itself.
 
 **Execution Flow:**
 
@@ -412,6 +420,16 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
       overwriting any existing file when content changes. This action is part
       of the versioning workflow, so the result can be reviewed and committed
       before publishing.
+    - When `bump.readme.format_command` is set, format the rewritten text before
+      comparing it with the existing file.[^1]
+      `lading.commands.bump_readme_format` owns this step, and only README
+      preparation calls it. It runs the command through the `CommandRunner` port
+      on a temporary copy, so preparation stays read-only for the workspace and
+      a failure rejects the plan before any write. A dry run executes the
+      formatter too, on that copy, so that its preview matches a live run. The
+      Cargo session passes
+      non-Cargo programs to the caller's runner unchanged. A root package's
+      README is the source, so it is not formatted.
 
 5. **Update Documentation Files:** _(deferred to Step 2.2)_
 
@@ -473,9 +491,11 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
   non-excluded crate and the existing value is a string. The documentation pass
   never inserts a missing key, never replaces an inherited
   (`version.workspace = true`, inline `{ workspace = true }`) or non-string
-  value, and does not re-version an unrelated example manifest. Manifests keep
-  using `bump_toml.assign_version`, which inserts or replaces as before; the
-  documentation pass uses the replace-only `bump_toml.replace_string_version`.
+  value, and does not re-version an unrelated example manifest. Manifests use
+  `bump_toml.assign_version`, which inserts a missing version and replaces a
+  differing one but leaves an inherited `{ workspace = true }` version alone
+  (issue #468); the documentation pass uses the replace-only
+  `bump_toml.replace_string_version`.
 - The `[package].name` gate applies to `[workspace.package]` too. A fence that
   documents only a virtual workspace root has no package name, so it cannot be
   distinguished from an arbitrary workspace example, and its
@@ -992,7 +1012,7 @@ lading publish [--live] [--forbid-dirty | --no-forbid-dirty] [--keep-staging]
 
     Any `PublishPreflightError` aborts execution before `plan_publication`,
     `publish_staging.staged_workspace`, or
-    `publish_pipeline._dispatch_publication` run.
+    `publish_pipeline.dispatch_publication` run.
 
 3. **Discover Workspace:** Build the internal workspace model.
 4. **Determine Publishable Crates:**
@@ -1155,6 +1175,7 @@ sequenceDiagram
     participant publish_worktree
     participant publish_preflight
     participant publish_plan
+    participant publish_staged_dispatch
     participant publish_staging
     participant publish_pipeline
     participant publish_execution
@@ -1172,12 +1193,14 @@ sequenceDiagram
     else rc == 0
         publish.py->>publish_plan: plan_publication(workspace, configuration, workspace_root)
         publish_plan-->>publish.py: PublishPlan
-        publish.py->>publish_staging: staged_workspace(plan)
-        publish_staging-->>publish.py: PublishPreparation
-        publish.py->>publish_pipeline: _dispatch_publication(plan, preparation)
+        publish.py->>publish_staged_dispatch: stage_and_dispatch(run, prepared)
+        publish_staged_dispatch->>publish_staging: staged_workspace(plan)
+        publish_staging-->>publish_staged_dispatch: PublishPreparation
+        publish_staged_dispatch->>publish_pipeline: dispatch_publication(plan, preparation)
         publish_pipeline->>publish_execution: _run_timed_cargo(cargo package/publish, ...)
         publish_execution-->>publish_pipeline: _TimedCargoResult (exit code, streams, elapsed seconds)
-        publish_pipeline-->>publish.py: Success
+        publish_pipeline-->>publish_staged_dispatch: Success
+        publish_staged_dispatch-->>publish.py: run summary
         publish.py-->>Caller: Success
     end
 ```
@@ -1242,6 +1265,14 @@ _Figure 2: Publish pre-flight sequence from checks through crate publication._
    outcomes shown in the publish summary; the crates.io download is an
    injectable port. See
    [ADR-016](adrs/adr-0016-verify-archives-against-expected-digests.md).
+
+4. **Record the expected digests (optional):** With `--record-digests PATH`, a
+   dry run follows the same pre-flight, staging and manifest rewrites, then
+   packages every publishable crate in one `cargo package` run and writes the
+   `sha256sum`-format file step 3 reads, without calling `cargo publish`.
+   Recording and checking share the staging code, so an unchanged commit gives
+   matching digests. See
+   [ADR-021](adrs/adr-0021-record-digests-through-publish-staging.md).
 
 ### Publish outcome ledger and finalizer
 
@@ -2291,3 +2322,5 @@ records the original GitHub-only flow it amends. Operational detail is in the
 [developers' guide](developers-guide.md#publishing-a-release).
 
 [^fixture]: [ADR-0020](adrs/adr-0020-run-test-fixtures-through-cuprum.md)
+
+[^1]: [issue #469](https://github.com/leynos/lading/issues/469)

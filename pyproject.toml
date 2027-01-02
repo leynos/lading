@@ -61,6 +61,7 @@ target-version = "py314"
 extend-exclude = [
     ".rules",
     "docs",
+    "scripts/uv_gate.py",
 ]
 
 [tool.ruff.format]
@@ -516,6 +517,7 @@ also_copy = [
     ".github/",
     "Makefile",
     ".gitignore",
+    "scripts/uv_gate.py",
 ]
 # lading/testing/ is test scaffolding (the cmd-mox command-runner adapter
 # and TOML assertion helpers used by the suite itself); mutating it wastes
@@ -579,6 +581,73 @@ exclude = ["**/tests/**"]
 
 [[tool.duplication_gate.allow]]
 members = [
+    "lading/commands/publish_digest_record.py",
+    "lading/commands/publish_archive_check.py",
+    "lading/commands/publish_pipeline.py",
+]
+reason = "Type-checking import blocks only: the recorder, the archive verifier and the publication pipeline each list the types they annotate. Their behaviour differs, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/publish_run_state.py",
+    "lading/commands/publish_cargo_phase.py",
+    "lading/commands/publish_provenance_checks.py",
+    "lading/commands/bump_manifest_rewrite_strings.py",
+    "lading/commands/bump_manifests.py",
+    "lading/commands/bump_plan.py",
+    "lading/commands/bump_cargo_wiring.py",
+    "lading/commands/publish_release_gate.py",
+    "lading/commands/publish_plan.py",
+    "lading/testing/toml_utils.py",
+]
+reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/publish_run_state.py",
+    "lading/commands/publish_cargo_phase.py",
+    "lading/commands/publish_provenance_checks.py",
+    "lading/commands/bump_manifest_rewrite_strings.py",
+    "lading/commands/bump_plan.py",
+]
+reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/bump_cargo_wiring.py",
+    "lading/commands/bump_manifests.py",
+    "lading/commands/publish_release_gate.py",
+    "lading/commands/publish_plan.py",
+    "lading/testing/toml_utils.py",
+]
+reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/publish_options.py",
+    "lading/commands/publish_staged_dispatch.py",
+    "lading/commands/bump_prepare_manifest_rewrites.py",
+    "lading/commands/publish_digest_run.py",
+    "lading/commands/bump_pipeline.py",
+]
+reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/publish_preflight.py",
+    "lading/commands/publish_run_state.py",
+]
+reason = "Two one-line redact accessors on unrelated frozen requests: the pre-flight request and the publication run each expose their own secret scope's redactor. A shared base would couple the two for one conditional expression."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/publish_pipeline.py",
+    "lading/commands/publish_result.py",
+]
+reason = "Module import lists. The sequencing module and the result classifier both name the outcome types and labels of publish_outcomes beside their own collaborators; there is no statement to extract, and a re-export module would only move the same names."
+
+[[tool.duplication_gate.allow]]
+members = [
     "lading/toml_coerce/_mappings.py",
     "lading/toml_coerce/_sequences.py",
 ]
@@ -598,8 +667,9 @@ members = [
     "lading/commands/bump_plan.py",
     "lading/commands/bump_manifest_rewrite_strings.py",
     "lading/commands/publish_provenance_checks.py",
+    "lading/commands/publish_cargo_phase.py",
 ]
-reason = "Type-checking import blocks, each listing the annotations its own module resolves under TYPE_CHECKING. The bump plan names its preview, lockfile-plan and confined-path types; the rewrite-string helpers name their tomlkit and configuration types; the provenance checks name their repository, configuration and workspace types. The sets barely overlap, so the shared region is the `if typ.TYPE_CHECKING:` preamble itself rather than any shared logic. Extracting that preamble would force three unrelated layers onto one typing module and would not remove the imports below it."
+reason = "Type-checking import blocks, each listing the annotations its own module resolves under TYPE_CHECKING. The bump plan names its preview, lockfile-plan and confined-path types; the rewrite-string helpers name their tomlkit and configuration types; the provenance checks name their repository, configuration and workspace types; the Cargo phase seam names its runner, ledger and sccache types. The sets barely overlap, so the shared region is the `if typ.TYPE_CHECKING:` preamble itself rather than any shared logic. Extracting that preamble would force unrelated layers onto one typing module and would not remove the imports below it."
 
 [[tool.duplication_gate.allow]]
 members = [
@@ -708,8 +778,8 @@ reason = "Two-line empty-input guards only: each helper returns early when it ha
 members = ["lading/commands/publish_execution.py", "lading/commands/publish_provenance_repository.py"]
 reason = "Import preamble only: both modules import the same runner controls and command errors from lading.runtime, so the multi-line from-import coincides. Their responsibilities differ (cargo publication execution versus Git provenance evidence), and sharing the preamble would add a common imports module without behavioural value."
 [[tool.duplication_gate.allow]]
-members = ["lading/commands/publish.py", "lading/config_validation.py"]
-reason = "Two-line absence guards only: each helper returns early when the input it needs is absent, and the two publish helpers guard unrelated stages (the advisory crate-version check and the last-moment HEAD guard) that run at different points in the workflow. The two guards sit in one module but prove different things at different times, and the other module validates unrelated input (TOML mapping keys). Extracting a shared guard would couple independent publish stages and an unrelated module for two lines."
+members = ["lading/commands/publish_release_gate.py", "lading/config_validation.py"]
+reason = "Two-line absence guards only: each helper returns early when the input it needs is absent, and the two release-gate helpers guard unrelated stages (the advisory crate-version check and the last-moment HEAD guard) that run at different points in the workflow. The two guards sit in one module but prove different things at different times, and the other module validates unrelated input (TOML mapping keys). Extracting a shared guard would couple independent publish stages and an unrelated module for two lines."
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/bump.py", "lading/commands/publish_result.py"]
 reason = "Type-checking import blocks only: each lists the context, configuration, workspace and runner types that module alone annotates with, in the conventional grouped order, followed by the module logger. The bump orchestration and the Cargo-result classifier share no behaviour; a shared typing module would couple bump to publish, the cross-layer coupling these blocks avoid."
@@ -723,6 +793,12 @@ reason = "Import preamble only: the include-graph traversal and the freshness re
 members = ["lading/commands/bump_cargo_temp.py", "lading/commands/clean.py"]
 reason = "A two-line 'is it a directory' guard only: the temp-parent selector returns False for a non-directory candidate, and the staging-copy inspector returns False for a non-directory staging entry. The surrounding predicates and their subjects differ (a temporary search root versus a staging directory named with the staging prefix), so a shared guard would couple Cargo session setup to workspace cleanup for two lines."
 
+[[tool.duplication_gate.allow]]
+unit = "lading/commands/publish_options.py"
+reason = "Field declarations only: PublishOptions is the public caller contract and PublishExecutionOptions the internal per-Cargo-command flags; their defaulted Path and bool fields look alike but a shared base would couple the public options to the pipeline."
+[[tool.duplication_gate.allow]]
+members = ["lading/commands/publish_digest_record.py", "lading/commands/publish_digest_run.py", "lading/commands/bump_prepare_manifest_rewrites.py", "lading/commands/bump_pipeline.py"]
+reason = "Import preamble only: the two digest modules and the two bump modules each open with imports and a TYPE_CHECKING block; there is no shared behaviour to extract."
 [tool.df12_skylos]
 roots = ["lading"]
 python = "3.14"

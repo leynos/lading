@@ -138,6 +138,8 @@ selection.
   copy must be byte-identical for the workflow to pass. Lading does not promise
   that; when they differ the run stops at the first crate rather than
   uploading, and `--keep-staging` retains lading's archive for comparison.
+  [ADR-021](adr-0021-record-digests-through-publish-staging.md) adds
+  `--record-digests`, so the expected file can be built from the staged copy.
 - The download adds one request per crate to every run that sets the option,
   including dry runs.
 - The post-upload comparison cannot prevent an upload; it only makes a
