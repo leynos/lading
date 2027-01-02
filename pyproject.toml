@@ -580,16 +580,55 @@ reason = "Type-checking import blocks only: the recorder, the archive verifier a
 
 [[tool.duplication_gate.allow]]
 members = [
+    "lading/commands/publish_run_state.py",
     "lading/commands/publish_cargo_phase.py",
     "lading/commands/publish_provenance_checks.py",
     "lading/commands/bump_manifest_rewrite_strings.py",
     "lading/commands/bump_manifests.py",
     "lading/commands/bump_plan.py",
     "lading/commands/bump_cargo_wiring.py",
+    "lading/commands/publish_release_gate.py",
     "lading/commands/publish_plan.py",
     "lading/testing/toml_utils.py",
 ]
 reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/publish_run_state.py",
+    "lading/commands/publish_cargo_phase.py",
+    "lading/commands/publish_provenance_checks.py",
+    "lading/commands/bump_manifest_rewrite_strings.py",
+    "lading/commands/bump_plan.py",
+]
+reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/bump_cargo_wiring.py",
+    "lading/commands/bump_manifests.py",
+    "lading/commands/publish_release_gate.py",
+    "lading/commands/publish_plan.py",
+    "lading/testing/toml_utils.py",
+]
+reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/publish_options.py",
+    "lading/commands/publish_staged_dispatch.py",
+    "lading/commands/bump_prepare_manifest_rewrites.py",
+    "lading/commands/publish_digest_run.py",
+    "lading/commands/bump_pipeline.py",
+]
+reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/publish_preflight.py",
+    "lading/commands/publish_run_state.py",
+]
+reason = "Two one-line redact accessors on unrelated frozen requests: the pre-flight request and the publication run each expose their own secret scope's redactor. A shared base would couple the two for one conditional expression."
 
 [[tool.duplication_gate.allow]]
 members = [
@@ -730,8 +769,8 @@ reason = "Two-line empty-input guards only: each helper returns early when it ha
 members = ["lading/commands/publish_execution.py", "lading/commands/publish_provenance_repository.py"]
 reason = "Import preamble only: both modules import the same runner controls and command errors from lading.runtime, so the multi-line from-import coincides. Their responsibilities differ (cargo publication execution versus Git provenance evidence), and sharing the preamble would add a common imports module without behavioural value."
 [[tool.duplication_gate.allow]]
-members = ["lading/commands/publish.py", "lading/config_validation.py"]
-reason = "Two-line absence guards only: each helper returns early when the input it needs is absent, and the two publish helpers guard unrelated stages (the advisory crate-version check and the last-moment HEAD guard) that run at different points in the workflow. The two guards sit in one module but prove different things at different times, and the other module validates unrelated input (TOML mapping keys). Extracting a shared guard would couple independent publish stages and an unrelated module for two lines."
+members = ["lading/commands/publish_release_gate.py", "lading/config_validation.py"]
+reason = "Two-line absence guards only: each helper returns early when the input it needs is absent, and the two release-gate helpers guard unrelated stages (the advisory crate-version check and the last-moment HEAD guard) that run at different points in the workflow. The two guards sit in one module but prove different things at different times, and the other module validates unrelated input (TOML mapping keys). Extracting a shared guard would couple independent publish stages and an unrelated module for two lines."
 [[tool.duplication_gate.allow]]
 members = ["lading/commands/bump.py", "lading/commands/publish_result.py"]
 reason = "Type-checking import blocks only: each lists the context, configuration, workspace and runner types that module alone annotates with, in the conventional grouped order, followed by the module logger. The bump orchestration and the Cargo-result classifier share no behaviour; a shared typing module would couple bump to publish, the cross-layer coupling these blocks avoid."
