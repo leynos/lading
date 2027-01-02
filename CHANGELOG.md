@@ -53,6 +53,22 @@ All notable changes to `lading` are recorded here. The format follows
 - `WorkspaceCrate.publish_registries` carries the registries named by a
   manifest's `publish` key, or `None` when the key does not restrict them.
 
+- `lading bump --dry-run --diff` shows what would change inside each
+  documentation file.[^4]
+- `bump.documentation.command_languages` opts fence languages into rewriting of
+  Cargo install commands.[^5]
+- `bump.documentation.exclude` globs and the `<!-- lading: no-bump -->` fence
+  marker keep chosen documentation at its published versions.[^6]
+- `[[bump.manifest_rewrites]]` updates configured manifests that are not
+  workspace members.[^7]
+- `publish.stage_exclude` leaves configured paths out of the staged copy. The
+  default is `[".git"]`, and a configured list replaces it.[^8]
+- `lading publish` reports each crate's version and outcome in logs and
+  metrics, and `--summary-json PATH` writes them to a file.[^9]
+- A live publish checks registry credentials before the pre-flight.[^10]
+- `--require-tag`, or `publish.provenance.require_tag`, verifies release
+  provenance before a live publish.[^11]
+
 ### Changed
 
 - **Breaking:** `lading bump` now confines the Cargo configuration a release
@@ -66,30 +82,53 @@ All notable changes to `lading` are recorded here. The format follows
   offline run keeps that policy. A reviewed workspace configuration is loaded
   only with the new `--trust-workspace-cargo-config` flag, which cannot be set
   from `lading.toml` or the environment. See the
-  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^4]
+  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^12]
 
 - `lading bump` reports a git-tracked `Cargo.lock` beside a workspace member
   instead of leaving it silently stale. Cargo reads the outer workspace
   lockfile for a member manifest, so the member's own file is not regenerated;
   the result body now names it as not regenerated, and says which lockfile
   Cargo reads instead. The users' guide sentence describing automatic lockfile
-  refresh now matches this behaviour.[^5]
+  refresh now matches this behaviour.[^13]
+
+- **Breaking:** `lading publish --live` now requires a clean working tree;
+  `--no-forbid-dirty` opts out. Dry runs still allow a dirty tree.[^14]
+- The documentation pass changes a package version only for a crate being
+  bumped.[^15]
+- The documentation pass also covers `[workspace.*]` and `[target.*]` dependency
+  tables.[^16]
+- The documentation pass identifies a renamed dependency by its `package`
+  field.[^17]
+- Lading runs commands through Cuprum `0.2.0b3`.[^18]
 
 ### Fixed
 
 - `lading publish` sends crates.io the README a crate adopted rather than the
   workspace README. In the staged copy only, an inherited `readme` key becomes
   `readme = "README.md"`, and staging fails when the adopted copy is
-  missing.[^6]
+  missing.[^19]
 - `lading bump` leaves a member's inherited version
   (`version.workspace = true` or `version = { workspace = true }`) in place
   instead of replacing it with a literal, and no longer lists that manifest as
-  updated unless something else in it changes.[^7]
+  updated unless something else in it changes.[^20]
 
 [^1]: [leynos/lading#472](https://github.com/leynos/lading/issues/472).
 [^2]: [ADR-021](docs/adrs/adr-0021-record-digests-through-publish-staging.md).
 [^3]: [leynos/lading#469](https://github.com/leynos/lading/issues/469).
-[^4]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
-[^5]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
-[^6]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
-[^7]: [leynos/lading#468](https://github.com/leynos/lading/issues/468).
+[^4]: [leynos/lading#373](https://github.com/leynos/lading/issues/373).
+[^5]: [leynos/lading#371](https://github.com/leynos/lading/issues/371).
+[^6]: [leynos/lading#372](https://github.com/leynos/lading/issues/372).
+[^7]: [leynos/lading#260](https://github.com/leynos/lading/issues/260).
+[^8]: [leynos/lading#262](https://github.com/leynos/lading/issues/262).
+[^9]: [leynos/lading#380](https://github.com/leynos/lading/issues/380).
+[^10]: [leynos/lading#376](https://github.com/leynos/lading/issues/376).
+[^11]: [leynos/lading#379](https://github.com/leynos/lading/issues/379).
+[^12]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
+[^13]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
+[^14]: [leynos/lading#378](https://github.com/leynos/lading/issues/378).
+[^15]: [leynos/lading#368](https://github.com/leynos/lading/issues/368).
+[^16]: [leynos/lading#370](https://github.com/leynos/lading/issues/370).
+[^17]: [leynos/lading#369](https://github.com/leynos/lading/issues/369).
+[^18]: [leynos/lading#450](https://github.com/leynos/lading/issues/450).
+[^19]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
+[^20]: [leynos/lading#468](https://github.com/leynos/lading/issues/468).
