@@ -8,6 +8,12 @@ import typing as typ
 
 from cyclopts.config import Toml
 
+from lading.config_bump_readme import (
+    BUMP_README_TOML_KEYS as BUMP_README_TOML_KEYS,
+)
+from lading.config_bump_readme import (
+    ReadmeConfig as ReadmeConfig,
+)
 from lading.config_documentation import (
     BUMP_DOCUMENTATION_TOML_KEYS as BUMP_DOCUMENTATION_TOML_KEYS,
 )
@@ -70,6 +76,7 @@ BUMP_TOML_KEYS: typ.Final[frozenset[str]] = frozenset({
     "documentation",
     "lockfile_manifests",
     "manifest_rewrites",
+    "readme",
     "rebuild_lockfiles",
 })
 
@@ -91,6 +98,8 @@ class BumpConfig:
     manifest_rewrites : tuple[ManifestRewriteConfig, ...]
         Allowlisted non-member manifests and rewrite rules. An empty tuple
         disables configured non-member manifest rewrites.
+    readme : ReadmeConfig
+        Settings applied to adopted workspace READMEs.
     """
 
     exclude: tuple[str, ...] = ()
@@ -98,6 +107,7 @@ class BumpConfig:
     rebuild_lockfiles: bool = True
     documentation: DocumentationConfig = dc.field(default_factory=DocumentationConfig)
     manifest_rewrites: tuple[ManifestRewriteConfig, ...] = ()
+    readme: ReadmeConfig = dc.field(default_factory=ReadmeConfig)
 
     @classmethod
     def from_mapping(cls, mapping: cabc.Mapping[str, typ.Any] | None) -> BumpConfig:
@@ -142,6 +152,9 @@ class BumpConfig:
             ),
             documentation=DocumentationConfig.from_mapping(
                 _optional_mapping(mapping.get("documentation"), "bump.documentation")
+            ),
+            readme=ReadmeConfig.from_mapping(
+                _optional_mapping(mapping.get("readme"), "bump.readme")
             ),
         )
 

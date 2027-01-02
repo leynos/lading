@@ -13,6 +13,12 @@ All notable changes to `lading` are recorded here. The format follows
   reads, so recording and checking build the same bytes. The documented two-job
   workflow uses it, and keeps the file outside the publishing checkout.[^1][^2]
 
+- `[bump.readme].format_command` runs a formatter on each README that
+  `lading bump` adopts, on a temporary copy, so a formatted copy stays current
+  on the next bump. The program comes from `lading.toml`, so `bump` refuses to
+  run, dry runs included, until it is allowed with
+  `--trust-readme-formatter`.[^3]
+
 - `lading bump` lists the previous-version references its documentation pass
   leaves behind, as `path:line` under
   `Remaining references to <version> (review by hand):`, in live and dry runs.
@@ -60,29 +66,30 @@ All notable changes to `lading` are recorded here. The format follows
   offline run keeps that policy. A reviewed workspace configuration is loaded
   only with the new `--trust-workspace-cargo-config` flag, which cannot be set
   from `lading.toml` or the environment. See the
-  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^3]
+  [v0.6.0 migration guide](docs/v0-6-0-migration-guide.md).[^4]
 
 - `lading bump` reports a git-tracked `Cargo.lock` beside a workspace member
   instead of leaving it silently stale. Cargo reads the outer workspace
   lockfile for a member manifest, so the member's own file is not regenerated;
   the result body now names it as not regenerated, and says which lockfile
   Cargo reads instead. The users' guide sentence describing automatic lockfile
-  refresh now matches this behaviour.[^4]
+  refresh now matches this behaviour.[^5]
 
 ### Fixed
 
 - `lading publish` sends crates.io the README a crate adopted rather than the
   workspace README. In the staged copy only, an inherited `readme` key becomes
   `readme = "README.md"`, and staging fails when the adopted copy is
-  missing.[^5]
+  missing.[^6]
 - `lading bump` leaves a member's inherited version
   (`version.workspace = true` or `version = { workspace = true }`) in place
   instead of replacing it with a literal, and no longer lists that manifest as
-  updated unless something else in it changes.[^6]
+  updated unless something else in it changes.[^7]
 
 [^1]: [leynos/lading#472](https://github.com/leynos/lading/issues/472).
 [^2]: [ADR-021](docs/adrs/adr-0021-record-digests-through-publish-staging.md).
-[^3]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
-[^4]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
-[^5]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
-[^6]: [leynos/lading#468](https://github.com/leynos/lading/issues/468).
+[^3]: [leynos/lading#469](https://github.com/leynos/lading/issues/469).
+[^4]: [leynos/lading#438](https://github.com/leynos/lading/issues/438).
+[^5]: [leynos/lading#451](https://github.com/leynos/lading/issues/451).
+[^6]: [leynos/lading#470](https://github.com/leynos/lading/issues/470).
+[^7]: [leynos/lading#468](https://github.com/leynos/lading/issues/468).

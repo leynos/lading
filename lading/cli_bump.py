@@ -91,5 +91,6 @@ def run_bump(invocation: BumpInvocation) -> str:
                     runner=active_runner
                 ),
                 trust_workspace_cargo_config=flags.trust_workspace_cargo_config,
+                trust_readme_formatter=flags.trust_readme_formatter,
             ),
         )

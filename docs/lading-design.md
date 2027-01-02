@@ -128,9 +128,9 @@ lading [--workspace-root <path>] <subcommand> [options]
   programmatically. Table-specific records live beside it:
   `lading.config_documentation` owns the `[bump.documentation]` table,
   `lading.config_manifest_rewrites` owns the configured non-member rewrite
-  records and `lading.config_publish_preflight` owns the publish and preflight
-  records, while `lading/config.py` re-exports them and assembles
-  `LadingConfig`.
+  records, `lading.config_publish_preflight` owns the publish and preflight
+  records and `lading.config_bump_readme` owns the `[bump.readme]` table, while
+  `lading/config.py` re-exports them and assembles `LadingConfig`.
 - The `cyclopts.App` is constructed with `result_action="return_value"`, so a
   command's return value reaches `_dispatch_and_print` unchanged. That
   function, and `main()` around it, own printing and exit codes: a string
@@ -377,7 +377,7 @@ The `bump` command will synchronize versions across the workspace.
 **Command Signature:**
 
 ```shell
-lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
+lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config] [--trust-readme-formatter]
 ```
 
 - `<new_version>`: The new semantic version string (e.g., `1.2.3`). This is a
@@ -392,6 +392,10 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
   configuration, and the files it includes inside the workspace, for this run.
   Confinement is the default; see
   [ADR-019](adrs/adr-0019-confine-the-cargo-configuration-a-bump-may-load.md).
+- `--trust-readme-formatter`: Allow the program named by
+  `bump.readme.format_command` to run. A configured formatter without this flag
+  refuses the run, dry runs included, before the write lock, Cargo or any
+  write, because the checkout must not authorize itself.
 
 **Execution Flow:**
 
@@ -416,6 +420,16 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config]
       overwriting any existing file when content changes. This action is part
       of the versioning workflow, so the result can be reviewed and committed
       before publishing.
+    - When `bump.readme.format_command` is set, format the rewritten text before
+      comparing it with the existing file.[^1]
+      `lading.commands.bump_readme_format` owns this step, and only README
+      preparation calls it. It runs the command through the `CommandRunner` port
+      on a temporary copy, so preparation stays read-only for the workspace and
+      a failure rejects the plan before any write. A dry run executes the
+      formatter too, on that copy, so that its preview matches a live run. The
+      Cargo session passes
+      non-Cargo programs to the caller's runner unchanged. A root package's
+      README is the source, so it is not formatted.
 
 5. **Update Documentation Files:** _(deferred to Step 2.2)_
 
@@ -2308,3 +2322,5 @@ records the original GitHub-only flow it amends. Operational detail is in the
 [developers' guide](developers-guide.md#publishing-a-release).
 
 [^fixture]: [ADR-0020](adrs/adr-0020-run-test-fixtures-through-cuprum.md)
+
+[^1]: [issue #469](https://github.com/leynos/lading/issues/469)

@@ -57,6 +57,7 @@ pytest_plugins = (
     "tests.bdd.steps.documentation_command_fixtures",
     "tests.bdd.steps.manifest_fixtures",
     "tests.bdd.steps.metadata_fixtures",
+    "tests.bdd.steps.readme_formatter_steps",
     "tests.bdd.steps.test_bump_steps",
     "tests.bdd.steps.test_bump_lockfile_steps",
     "tests.bdd.steps.test_documentation_steps",

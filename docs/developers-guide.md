@@ -1276,6 +1276,17 @@ parametrized and property-based tests that must exercise arbitrary chain sizes.
 
 ## Bump command internals
 
+### README formatting
+
+`lading.commands.bump_readme_format.ReadmeFormatter` runs
+`bump.readme.format_command` over an adopted README on a temporary copy outside
+the workspace. It takes the command, the workspace root, a `CommandRunner` and
+the environment that names the temporary directory. Only README preparation in
+`bump_prepare` calls it, and `ReadmeFormatError` rejects the plan before any
+write. `bump.run` refuses a configured command unless
+`BumpOptions.trust_readme_formatter` is set, before the write lock, Cargo or
+any write.
+
 `lading.commands.bump` coordinates a prepare-then-commit workflow. Keep
 user-facing summary construction in `lading.commands.bump_output` rather than
 formatting messages inline in the workflow.

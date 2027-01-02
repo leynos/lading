@@ -7,6 +7,7 @@ module owns the ordered update sequence.
 """
 
 import collections.abc as cabc
+import contextlib
 import dataclasses as dc
 import logging
 import os
@@ -26,13 +27,15 @@ from lading.commands import (
     bump_workspace_write_lock,
 )
 from lading.commands.bump_output import _format_result_message
-from lading.exceptions import LadingError
+from lading.exceptions import ConfigurationNotLoadedError, LadingError
+from lading.runtime import subprocess_runner
 from lading.utils.confinement import (
     BumpPreflightError,
     UnsafeBumpTargetError,
     confine_relative_path,
     establish_workspace_root,
 )
+from lading.utils.process import format_command
 from lading.workspace.graph_paths import graph_relative_manifest
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
@@ -84,6 +87,11 @@ class BumpOptions:
         a reviewed workspace configuration is loaded only when this is ``True``.
         It cannot be granted from ``lading.toml`` or an environment variable,
         because the checkout must not authorize itself.
+    trust_readme_formatter : bool, default False
+        Keyword-only. Allow the program named by
+        ``bump.readme.format_command`` to run. Without it, a run whose
+        configuration names one is refused, dry runs included, for the same
+        reason: ``lading.toml`` must not authorize itself.
 
     Notes
     -----
@@ -104,6 +112,7 @@ class BumpOptions:
     # existing positional BumpOptions call.
     diff: bool = dc.field(default=False, kw_only=True)
     trust_workspace_cargo_config: bool = dc.field(default=False, kw_only=True)
+    trust_readme_formatter: bool = dc.field(default=False, kw_only=True)
 
 
 def run(
@@ -153,11 +162,33 @@ def run(
     """
     resolved_options = BumpOptions() if options is None else options
     validate_bump_options(resolved_options)
+    resolved_options = _approve_formatter(resolved_options)
     if resolved_options.dry_run:
         return _run_initialised(workspace_root, resolved_options, target_version)
     root_path = establish_workspace_root(workspace_root)
     with bump_workspace_write_lock.workspace_write_lock(root_path):
         return _run_initialised(root_path, resolved_options, target_version)
+
+
+def _approve_formatter(options: BumpOptions) -> BumpOptions:
+    """Refuse an unapproved README formatter; return ``options`` with its config."""
+    # Called before the write lock, Cargo and any write, so a refused run changes
+    # nothing. Filling in the active configuration means the run reads it once.
+    configuration = options.configuration
+    if configuration is None:
+        # With none active the run fails on that itself, after the Cargo trust
+        # check and before any formatter.
+        with contextlib.suppress(ConfigurationNotLoadedError):
+            configuration = config_module.current_configuration()
+    command = configuration.bump.readme.format_command if configuration else ()
+    if command and not options.trust_readme_formatter:
+        message = (
+            "lading.toml sets bump.readme.format_command, so this bump would run: "
+            f"{format_command(command)}\n"
+            "Review it and rerun with --trust-readme-formatter to allow it."
+        )
+        raise BumpOptionsError(message)
+    return dc.replace(options, configuration=configuration)
 
 
 def _run_initialised(
@@ -257,6 +288,13 @@ def _initialize_bump_context(
         excluded=excluded,
         updated_crate_names=updated_crate_names,
         trust=trust,
+        # The session confines Cargo only, so other programs reach the
+        # caller's runner unchanged.
+        runner=(
+            bump_cargo_wiring.base_runner(resolved_options) or subprocess_runner
+            if session is None
+            else session.runner
+        ),
     )
 
 

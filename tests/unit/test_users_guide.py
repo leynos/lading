@@ -25,7 +25,8 @@ def test_users_guide_documents_all_supported_config_keys() -> None:
     """Guard against documentation drift when the config schema changes."""
     content = Path("docs/users-guide.md").read_text(encoding="utf-8")
 
-    supported_keys = set(config_module.BUMP_TOML_KEYS) - {"documentation"}
+    supported_keys = set(config_module.BUMP_TOML_KEYS) - {"documentation", "readme"}
+    supported_keys.update(config_module.BUMP_README_TOML_KEYS)
     supported_keys.update(config_module.BUMP_DOCUMENTATION_TOML_KEYS)
     supported_keys.update(config_module.PUBLISH_TOML_KEYS)
     supported_keys.update(config_module.PROVENANCE_TOML_KEYS)
@@ -34,6 +35,7 @@ def test_users_guide_documents_all_supported_config_keys() -> None:
     required_terms = (
         "[bump]",
         "[bump.documentation]",
+        "[bump.readme]",
         "[publish]",
         "[publish.provenance]",
         "[preflight]",

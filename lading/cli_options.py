@@ -76,6 +76,15 @@ TRUST_WORKSPACE_CARGO_CONFIG_PARAMETER = Parameter(
     ),
 )
 
+TRUST_README_FORMATTER_PARAMETER = Parameter(
+    name="trust-readme-formatter",
+    help=(
+        "Allow this bump to run the program named by "
+        "bump.readme.format_command in lading.toml. A bump of a workspace "
+        "that configures one, dry runs included, refuses without this flag."
+    ),
+)
+
 LIVE_PARAMETER = Parameter(
     name="live",
     help="Run cargo publish without --dry-run; default behaviour is dry-run.",
@@ -231,6 +240,8 @@ class BumpFlags:
     True
     >>> BumpFlags().trust_workspace_cargo_config
     False
+    >>> BumpFlags().trust_readme_formatter
+    False
     """
 
     dry_run: typ.Annotated[bool, DRY_RUN_PARAMETER] = False
@@ -239,6 +250,9 @@ class BumpFlags:
     trust_workspace_cargo_config: typ.Annotated[
         bool, TRUST_WORKSPACE_CARGO_CONFIG_PARAMETER
     ] = False
+    trust_readme_formatter: typ.Annotated[bool, TRUST_README_FORMATTER_PARAMETER] = (
+        False
+    )
 
 
 @dc.dataclass(frozen=True, slots=True)

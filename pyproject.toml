@@ -584,6 +584,21 @@ members = [
     "lading/commands/publish_cargo_phase.py",
     "lading/commands/publish_provenance_checks.py",
     "lading/commands/bump_manifest_rewrite_strings.py",
+    "lading/commands/bump_manifests.py",
+    "lading/commands/bump_plan.py",
+    "lading/commands/bump_cargo_wiring.py",
+    "lading/commands/publish_release_gate.py",
+    "lading/commands/publish_plan.py",
+    "lading/testing/toml_utils.py",
+]
+reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
+
+[[tool.duplication_gate.allow]]
+members = [
+    "lading/commands/publish_run_state.py",
+    "lading/commands/publish_cargo_phase.py",
+    "lading/commands/publish_provenance_checks.py",
+    "lading/commands/bump_manifest_rewrite_strings.py",
     "lading/commands/bump_plan.py",
 ]
 reason = "Type-checking import blocks only: each module lists the types it alone annotates with. The modules serve unrelated bump, publish and testing paths, and a shared typing module would couple them without providing an operation."
