@@ -600,6 +600,7 @@ reason = "Type-checking import blocks only: each module lists the types it alone
 
 [[tool.duplication_gate.allow]]
 members = [
+    "lading/commands/publish_options.py",
     "lading/commands/publish_staged_dispatch.py",
     "lading/commands/bump_prepare_manifest_rewrites.py",
     "lading/commands/publish_digest_run.py",

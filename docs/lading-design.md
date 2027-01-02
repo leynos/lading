@@ -212,9 +212,13 @@ graph TD
     A["CLI: lading publish"] --> B["Module: lading.commands.publish"]
     B --> C["Module: lading.commands.publish_plan (publish_plan.py)"]
     C --> C1["Build PublishPlan with publishable_names"]
-    B --> S["Module: lading.commands.publish_staging (publish_staging.py)"]
+    B --> G1["Module: lading.commands.publish_release_gate (publish_release_gate.py)"]
+    G1 --> G2["Release provenance and crate-version checks"]
+    B --> T["Module: lading.commands.publish_staged_dispatch (publish_staged_dispatch.py)"]
+    B --> U["Module: lading.commands.publish_run_state (publish_run_state.py)"]
+    T --> S["Module: lading.commands.publish_staging (publish_staging.py)"]
     S --> S1["Copy workspace and resolve staged crate paths"]
-    B --> D["Module: lading.commands.publish_manifest (publish_manifest.py)"]
+    T --> D["Module: lading.commands.publish_manifest (publish_manifest.py)"]
     D --> D1["_apply_strip_patch_strategy(staging_root, plan, strategy)"]
     D1 --> D2{"strip_patches configuration"}
     D2 -->|"False"| E["Skip manifest modification"]
@@ -224,10 +228,10 @@ graph TD
     G --> H
     H --> I["Updated staged manifest used for publish"]
 
-    B --> A1["Module: lading.commands.publish_staged_readme (publish_staged_readme.py)"]
+    T --> A1["Module: lading.commands.publish_staged_readme (publish_staged_readme.py)"]
     A1 --> A2["Name each adopted README in its staged manifest"]
 
-    B --> P["Module: lading.commands.publish_pipeline (publish_pipeline.py)"]
+    T --> P["Module: lading.commands.publish_pipeline (publish_pipeline.py)"]
     P --> P1["Dispatch live or dry-run package/publish pipeline"]
     P --> J["Module: lading.commands.publish_execution (publish_execution.py)"]
     J --> K["invoke and redacting_invoke: subprocess error adaptation"]
@@ -1157,6 +1161,7 @@ sequenceDiagram
     participant publish_worktree
     participant publish_preflight
     participant publish_plan
+    participant publish_staged_dispatch
     participant publish_staging
     participant publish_pipeline
     participant publish_execution
@@ -1174,12 +1179,14 @@ sequenceDiagram
     else rc == 0
         publish.py->>publish_plan: plan_publication(workspace, configuration, workspace_root)
         publish_plan-->>publish.py: PublishPlan
-        publish.py->>publish_staging: staged_workspace(plan)
-        publish_staging-->>publish.py: PublishPreparation
-        publish.py->>publish_pipeline: dispatch_publication(plan, preparation)
+        publish.py->>publish_staged_dispatch: stage_and_dispatch(run, prepared)
+        publish_staged_dispatch->>publish_staging: staged_workspace(plan)
+        publish_staging-->>publish_staged_dispatch: PublishPreparation
+        publish_staged_dispatch->>publish_pipeline: dispatch_publication(plan, preparation)
         publish_pipeline->>publish_execution: _run_timed_cargo(cargo package/publish, ...)
         publish_execution-->>publish_pipeline: _TimedCargoResult (exit code, streams, elapsed seconds)
-        publish_pipeline-->>publish.py: Success
+        publish_pipeline-->>publish_staged_dispatch: Success
+        publish_staged_dispatch-->>publish.py: run summary
         publish.py-->>Caller: Success
     end
 ```

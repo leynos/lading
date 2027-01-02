@@ -2496,7 +2496,14 @@ downgraded by `allow_unpublished_workspace_deps` during dry-run publication.
 `publish.py` coordinates a run. `publish_release_gate.py` holds a live publish
 to its release provenance, `publish_staged_dispatch.py` stages a prepared
 publication and dispatches it, and `publish_run_state.py` holds what those
-stages share.
+stages share. Their entry points are:
+
+- `publish_release_gate`: `verify_provenance` (taking a `ProvenanceRequest`
+  and returning `ProvenanceEvidence`), `verify_crate_versions` and
+  `confirm_verified_head`.
+- `publish_run_state`: the `PublicationRun` and `PreparedPublication` records,
+  and the `check_working_tree` guard.
+- `publish_staged_dispatch`: `stage_and_dispatch`.
 
 `publish_digests.py`, `publish_archive_check.py`, `publish_archive_outcomes.py`
 and the `publish_registry` modules implement `--expect-digests` (issue
@@ -3028,6 +3035,12 @@ responsibilities live in dedicated modules, imported by their original homes:
   rewrites as `FIXTURE_MANIFEST` proposals on the bump plan.
 - `lading.commands.publish_pipeline` — per-crate package and publish execution,
   result handling, and live/dry-run dispatch (imported by `publish`).
+- `lading.commands.publish_release_gate` — release-provenance checks around the
+  pre-flight and before staging (imported by `publish`).
+- `lading.commands.publish_run_state` — the records and worktree guard that the
+  publish stages share (imported by `publish`).
+- `lading.commands.publish_staged_dispatch` — staged manifest preparation,
+  dispatch and the run summary (imported by `publish`).
 - `lading.commands.publish_staging` — workspace copy preparation, cleanup, and
   staged crate path resolution (imported by `publish`).
 - `lading.workspace.graph_build` — builders converting `cargo metadata`

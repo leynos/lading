@@ -32,7 +32,19 @@ LOGGER = logging.getLogger("lading.commands.publish")
 
 @dc.dataclass(frozen=True, slots=True)
 class ProvenanceRequest:
-    """Bundle the release-provenance inputs this publish run was configured with."""
+    """Bundle the release-provenance inputs this publish run was configured with.
+
+    Attributes
+    ----------
+    options : PublishOptions
+        The options of this publish run.
+    configuration : config_module.LadingConfig
+        The loaded lading configuration.
+    runner : CommandRunner | None
+        The injected command runner, or ``None`` for the subprocess runner.
+    workspace : WorkspaceGraph | None
+        The graph the caller supplied, if any.
+    """
 
     options: PublishOptions
     configuration: config_module.LadingConfig
@@ -42,7 +54,15 @@ class ProvenanceRequest:
 
 @dc.dataclass(frozen=True, slots=True)
 class ProvenanceEvidence:
-    """What a successful release-provenance check proved for this run."""
+    """What a successful release-provenance check proved for this run.
+
+    Attributes
+    ----------
+    release : publish_provenance.VerifiedRelease
+        The version and commit the release was verified at.
+    repository : CargoReleaseProvenanceRepository
+        The repository port the check used, kept for the later ``HEAD`` check.
+    """
 
     release: publish_provenance.VerifiedRelease
     repository: CargoReleaseProvenanceRepository
@@ -127,7 +147,17 @@ def verify_crate_versions(
     workspace: WorkspaceGraph,
     configuration: config_module.LadingConfig,
 ) -> None:
-    """Run the advisory crate-version check when provenance ran."""
+    """Run the advisory crate-version check when provenance ran.
+
+    Parameters
+    ----------
+    evidence : ProvenanceEvidence | None
+        The result of :func:`verify_provenance`; ``None`` skips the check.
+    workspace : WorkspaceGraph
+        The graph whose crate versions are compared with the release version.
+    configuration : config_module.LadingConfig
+        The loaded lading configuration.
+    """
     if evidence is None:
         return
     publish_provenance.verify_crate_versions(
@@ -136,7 +166,13 @@ def verify_crate_versions(
 
 
 def confirm_verified_head(evidence: ProvenanceEvidence | None) -> None:
-    """Refuse a moved ``HEAD`` immediately before staging copies the tree."""
+    """Refuse a moved ``HEAD`` immediately before staging copies the tree.
+
+    Parameters
+    ----------
+    evidence : ProvenanceEvidence | None
+        The result of :func:`verify_provenance`; ``None`` skips the check.
+    """
     if evidence is None:
         return
     publish_provenance.confirm_verified_head(

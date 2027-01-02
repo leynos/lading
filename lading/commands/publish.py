@@ -42,6 +42,7 @@ from lading.commands.publish_planning import (
 from lading.commands.publish_run_state import (
     PreparedPublication,
     PublicationRun,
+    check_working_tree,
 )
 from lading.utils.log_redaction import protect_process_logging
 from lading.utils.path import normalize_workspace_root
@@ -90,7 +91,7 @@ def _validated_configuration(run: PublicationRun) -> config_module.LadingConfig:
     if options.live and options.allow_dirty:
         LOGGER.warning(_DIRTY_LIVE_PUBLISH_WARNING)
     if not options.allow_dirty:
-        run.check_working_tree(configuration)
+        check_working_tree(run.root, run.runner, configuration)
     return configuration
 
 
@@ -162,7 +163,7 @@ def _preflight_and_refresh_plan(
     # publish uncommitted source, and a moved HEAD would publish a commit the
     # provenance check never proved.
     if not options.allow_dirty:
-        run.check_working_tree(planning.configuration)
+        check_working_tree(run.root, run.runner, planning.configuration)
     publish_release_gate.confirm_verified_head(provenance)
     return plan
 
@@ -205,7 +206,6 @@ def _prepare_publication(run: PublicationRun) -> PreparedPublication:
         plan,
         verifier,
         PublishLedger(live=run.options.live, crates=plan.publishable),
-        provenance,
     )
 
 

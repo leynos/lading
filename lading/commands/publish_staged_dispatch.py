@@ -27,12 +27,14 @@ if typ.TYPE_CHECKING:
 
     from lading import config as config_module
     from lading.commands.publish_archive_check import ArchiveVerifier
+    from lading.commands.publish_digest_record import RecordedDigests
     from lading.commands.publish_metrics import PublishMetrics
     from lading.commands.publish_plan import PublishPlan
     from lading.commands.publish_run_state import (
         PreparedPublication,
         PublicationRun,
     )
+    from lading.commands.publish_staging import StagedWorkspace
 
 
 def _execution_options(
@@ -73,8 +75,39 @@ def _prepare_staged_manifests(
     return execution
 
 
+def _render_result(
+    run: PublicationRun,
+    prepared: PreparedPublication,
+    staged: StagedWorkspace,
+    recorded: RecordedDigests | None,
+) -> str:
+    """Render the redacted summary of a dispatched publication."""
+    plan_message = format_plan(
+        prepared.plan,
+        strip_patches=prepared.configuration.publish.strip_patches,
+    )
+    return run.redact(
+        publish_digest_report.render_summary(
+            plan_message, staged, prepared.verifier, recorded
+        )
+    )
+
+
 def stage_and_dispatch(run: PublicationRun, prepared: PreparedPublication) -> str:
-    """Stage, verify the staged registry selection, and dispatch publication."""
+    """Stage, verify the staged registry selection, and dispatch publication.
+
+    Parameters
+    ----------
+    run : PublicationRun
+        The stable inputs of this run.
+    prepared : PreparedPublication
+        The plan, configuration, verifier and ledger that preparation produced.
+
+    Returns
+    -------
+    str
+        The redacted summary of the plan, the staging and any recorded digests.
+    """
     plan, verifier = prepared.plan, prepared.verifier
     configuration = prepared.configuration
     with (
@@ -107,9 +140,4 @@ def stage_and_dispatch(run: PublicationRun, prepared: PreparedPublication) -> st
             prepared.ledger,
         )
         recorded = publish_digest_record.dispatch(request)
-        plan_message = format_plan(
-            plan, strip_patches=configuration.publish.strip_patches
-        )
-    return run.redact(
-        publish_digest_report.render_summary(plan_message, staged, verifier, recorded)
-    )
+    return _render_result(run, prepared, staged, recorded)
