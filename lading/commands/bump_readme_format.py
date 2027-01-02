@@ -22,6 +22,7 @@ from lading.runtime import CaptureControls, CommandError
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     import collections.abc as cabc
+    import contextlib
 
     from lading.runtime import CommandRunner
 
@@ -61,6 +62,9 @@ class ReadmeFormatter:
     environ : collections.abc.Mapping[str, str]
         Environment that names the temporary directory; ``os.environ`` unless
         given.
+    temporary_directory : collections.abc.Callable[..., ContextManager[str]]
+        Factory of the scratch directory; ``tempfile.TemporaryDirectory``
+        unless given.
 
     Examples
     --------
@@ -75,6 +79,9 @@ class ReadmeFormatter:
     workspace_root: Path
     runner: CommandRunner
     environ: cabc.Mapping[str, str] = dc.field(default_factory=lambda: os.environ)
+    temporary_directory: cabc.Callable[..., contextlib.AbstractContextManager[str]] = (
+        tempfile.TemporaryDirectory
+    )
 
     def format(self, content: str, *, crate_name: str) -> str:
         """Return ``content`` as the configured formatter leaves it.
@@ -106,7 +113,7 @@ class ReadmeFormatter:
         try:
             # ``TMPDIR`` may point into the checkout; the copy must not.
             parent = select_temp_parent(self.workspace_root, self.environ)
-            with tempfile.TemporaryDirectory(
+            with self.temporary_directory(
                 prefix="lading-readme-", dir=parent
             ) as scratch:
                 require_outside_workspace(Path(scratch), self.workspace_root)

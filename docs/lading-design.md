@@ -425,7 +425,9 @@ lading bump <new_version> [--dry-run] [--diff] [--trust-workspace-cargo-config] 
       `lading.commands.bump_readme_format` owns this step, and only README
       preparation calls it. It runs the command through the `CommandRunner` port
       on a temporary copy, so preparation stays read-only for the workspace and
-      a failure rejects the plan before any write. The Cargo session passes
+      a failure rejects the plan before any write. A dry run executes the
+      formatter too, on that copy, so that its preview matches a live run. The
+      Cargo session passes
       non-Cargo programs to the caller's runner unchanged. A root package's
       README is the source, so it is not formatted.
 

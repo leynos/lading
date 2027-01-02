@@ -11,6 +11,7 @@ import dataclasses as dc
 import typing as typ
 
 from lading.commands import bump_toml, bump_toml_dependencies
+from lading.runtime import subprocess_runner
 
 if typ.TYPE_CHECKING:  # pragma: no cover - import-time typing aids only
     from pathlib import Path
@@ -58,7 +59,7 @@ class _BumpContext:
     excluded: frozenset[str]
     updated_crate_names: frozenset[str]
     trust: CargoTrustSnapshot | None = None
-    runner: CommandRunner | None = None
+    runner: CommandRunner = subprocess_runner
 
 
 def _determine_package_selectors(

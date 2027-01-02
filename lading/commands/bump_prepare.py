@@ -26,7 +26,6 @@ from lading.commands.bump_manifests import (
 )
 from lading.commands.bump_plan import WriteCategory
 from lading.commands.bump_preview import DocumentationPreview
-from lading.runtime import subprocess_runner
 from lading.utils.confinement import (
     BumpPreflightError,
     BumpTargetExaminationError,
@@ -312,7 +311,7 @@ def _prepare_readme(
     # is the source rather than a copy, so it is left as it is.
     if command and relative_crate.parts:
         formatter = bump_readme_format.ReadmeFormatter(
-            command, context.root_path, context.runner or subprocess_runner
+            command, context.root_path, context.runner
         )
         content = formatter.format(content, crate_name=crate.name)
     pattern = PurePosixPath(relative_crate.as_posix(), "README.md").as_posix()

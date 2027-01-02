@@ -28,6 +28,7 @@ from lading.commands import (
 )
 from lading.commands.bump_output import _format_result_message
 from lading.exceptions import ConfigurationNotLoadedError, LadingError
+from lading.runtime import subprocess_runner
 from lading.utils.confinement import (
     BumpPreflightError,
     UnsafeBumpTargetError,
@@ -290,7 +291,7 @@ def _initialize_bump_context(
         # The session confines Cargo only, so other programs reach the
         # caller's runner unchanged.
         runner=(
-            bump_cargo_wiring.base_runner(resolved_options)
+            bump_cargo_wiring.base_runner(resolved_options) or subprocess_runner
             if session is None
             else session.runner
         ),

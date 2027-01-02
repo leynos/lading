@@ -293,15 +293,24 @@ def test_an_active_configuration_is_held_to_the_same_approval(tmp_path: Path) ->
         "bump": {"readme": {"format_command": list(_COMMAND)}}
     })
 
+    def tree() -> dict[Path, bytes]:
+        """Read every file in the workspace."""
+        return {p: p.read_bytes() for p in workspace.root.rglob("*") if p.is_file()}
+
+    before = tree()
+    options = bump.BumpOptions(
+        workspace=workspace.graph,
+        lockfile_repository=bump_lockfiles.CargoLockfileRepository(runner=formatter),
+    )
+
     with (
         config_module.use_configuration(configuration),
-        pytest.raises(bump.BumpOptionsError, match="--trust-readme-formatter"),
+        pytest.raises(bump.BumpOptionsError) as excinfo,
     ):
-        bump.run(
-            workspace.root,
-            "1.2.3",
-            options=bump.BumpOptions(workspace=workspace.graph),
-        )
+        bump.run(workspace.root, "1.2.3", options=options)
 
-    assert not formatter.calls, "the formatter must not run"
-    assert not workspace.readme.exists(), "nothing may be written"
+    message = str(excinfo.value)
+    assert " ".join(_COMMAND) in message, "the refusal must name the command"
+    assert "--trust-readme-formatter" in message, "the refusal must name the flag"
+    assert not formatter.calls, "neither the formatter nor Cargo may run"
+    assert tree() == before, "a refused bump must change nothing"
